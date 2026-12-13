@@ -6,7 +6,7 @@
 // - Thinking block running/settled fold control & reduced-motion preference
 // - Default OFF (`enabled: false`): zero cost and zero slot swap until enabled.
 
-import { serviceOf } from '../services.js'
+import { isReactComponent, serviceOf } from '../services.js'
 
 export const TWEAKEROO_SMOOTH_STREAM_KEY = 'dsh-tweakeroo:smooth-stream'
 
@@ -343,7 +343,7 @@ export function installSmoothStreamEngine(ctx, smoothStore) {
     }
     if (restoreSwap) return
     const entries = slots.entries('conversation.chat.node') || []
-    const target = entries.find((entry) => entry?.options?.key === 'assistant-step' && typeof entry.component === 'function')
+    const target = entries.find((entry) => entry?.options?.key === 'assistant-step' && isReactComponent(entry.component))
     if (!target) return
 
     const originalComponent = target.component

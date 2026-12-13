@@ -26,6 +26,7 @@ const CLIENT_MODULES = [
   'src/client/ui/primitives.js',
   'src/client/ui/SmoothStreamTab.js',
   'src/client/ui/ArchiveCleanerTab.js',
+  'src/client/ui/LanAccessCard.js',
   'src/client/ui/GeneralTab.js',
   'src/client/ui/NotifySoundTab.js',
   'src/client/ui/ContextRulesTab.js',

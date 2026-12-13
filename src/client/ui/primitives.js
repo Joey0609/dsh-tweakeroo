@@ -264,22 +264,42 @@ export function createUiPrimitives(R) {
     const SPRING_TRANSITION = 'transform 260ms cubic-bezier(0.32, 1.45, 0.56, 1), width 260ms cubic-bezier(0.32, 1.45, 0.56, 1), box-shadow 180ms ease'
 
     const measureSlots = () => {
+      const track = trackRef.current
+      if (track && typeof track.offsetWidth === 'number' && track.offsetWidth <= 0) return null
       const slots = []
       for (let i = 0; i < options.length; i++) {
         const btn = btnRefs.current[i]
         if (btn && typeof btn.offsetLeft === 'number' && btn.offsetWidth > 0) {
-          slots.push({ left: btn.offsetLeft - 2, width: btn.offsetWidth })
+          slots.push({ left: Math.max(0, btn.offsetLeft - 2), width: btn.offsetWidth })
         }
       }
       return slots.length === options.length ? slots : null
     }
 
+    const syncPillBox = () => {
+      const slots = measureSlots()
+      if (slots && slots[activeIndex]) {
+        const target = slots[activeIndex]
+        setPillBox((prev) => (prev && prev.left === target.left && prev.width === target.width ? prev : target))
+      }
+    }
+
     if (typeof R.useEffect === 'function') {
       R.useEffect(() => {
-        const slots = measureSlots()
-        if (slots && slots[activeIndex]) {
-          const target = slots[activeIndex]
-          setPillBox((prev) => (prev && prev.left === target.left && prev.width === target.width ? prev : target))
+        syncPillBox()
+        let rafId = null
+        if (typeof requestAnimationFrame === 'function') {
+          rafId = requestAnimationFrame(syncPillBox)
+        }
+        let ro = null
+        const track = trackRef.current
+        if (track && typeof ResizeObserver === 'function') {
+          ro = new ResizeObserver(syncPillBox)
+          ro.observe(track)
+        }
+        return () => {
+          if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId)
+          if (ro) ro.disconnect()
         }
       }, [activeIndex, options.map((o) => String(o.label)).join('|')])
     }

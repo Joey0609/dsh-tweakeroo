@@ -6,6 +6,7 @@ export const TEMP_WORKSPACE_ROUTE = '/plugins/tweakeroo/temp-workspace'
 export const ARCHIVE_CLEANER_ROUTE = '/plugins/tweakeroo/archive-cleaner'
 export const PASTE_DOCK_ROUTE = '/plugins/tweakeroo/paste-dock'
 export const SOUNDS_ROUTE = '/plugins/tweakeroo/sounds'
+export const LAN_ACCESS_ROUTE = '/plugins/tweakeroo/lan-access'
 
 function sendJson(res, status, body) {
   const payload = JSON.stringify(body)
@@ -60,6 +61,7 @@ export function registerHttpRoutes(webServer, {
   archiveCleanerSvc,
   pasteDockSvc,
   soundSvc,
+  lanAccessSvc,
 }) {
   if (!webServer || typeof webServer.register !== 'function') return () => {}
   const disposers = []
@@ -69,6 +71,9 @@ export function registerHttpRoutes(webServer, {
       path,
       handler: async (req, res) => {
         const method = String(req?.method ?? 'GET').toUpperCase()
+        if (lanAccessSvc && req?.socket?.localPort) {
+          lanAccessSvc.noteTargetPort(req.socket.localPort)
+        }
         if (method === 'OPTIONS') {
           res.writeHead(204)
           res.end()
@@ -271,6 +276,49 @@ export function registerHttpRoutes(webServer, {
       if (body.action === 'delete') {
         const result = soundSvc.remove(body.filename)
         sendJson(res, 200, { ok: true, ...result, items: soundSvc.list() })
+        return
+      }
+      sendJson(res, 400, { ok: false, error: 'unknown action' })
+      return
+    }
+    sendJson(res, 405, { ok: false, error: 'method not allowed' })
+  })
+
+  // 7. LAN Access reverse proxy & password gate
+  add(LAN_ACCESS_ROUTE, async (req, res, method) => {
+    if (!lanAccessSvc) {
+      sendJson(res, 503, { ok: false, error: 'lan-access service unavailable' })
+      return
+    }
+    if (method === 'GET') {
+      sendJson(res, 200, { ok: true, status: lanAccessSvc.getStatus() })
+      return
+    }
+    if (method === 'POST') {
+      const body = await readJsonBody(req)
+      if (body.action === 'toggle') {
+        const status = await lanAccessSvc.setEnabled(body.enabled === true)
+        sendJson(res, 200, { ok: true, status })
+        return
+      }
+      if (body.action === 'set-port') {
+        const status = await lanAccessSvc.setPort(body.port)
+        sendJson(res, 200, { ok: true, status })
+        return
+      }
+      if (body.action === 'set-password') {
+        const status = lanAccessSvc.setPassword(body.password)
+        sendJson(res, 200, { ok: true, status })
+        return
+      }
+      if (body.action === 'clear-password') {
+        const status = lanAccessSvc.setPassword('')
+        sendJson(res, 200, { ok: true, status })
+        return
+      }
+      if (body.action === 'select-ip') {
+        const status = lanAccessSvc.setSelectedIp(body.ip)
+        sendJson(res, 200, { ok: true, status })
         return
       }
       sendJson(res, 400, { ok: false, error: 'unknown action' })

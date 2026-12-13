@@ -6,6 +6,7 @@ import { apiGet, apiPost, serviceOf } from '../services.js'
 import { startTempWorkspaceSession, rememberTempWorkspaceRoot } from '../tweaks/temp-workspace-ui.js'
 import { createSmoothStreamCard } from './SmoothStreamTab.js'
 import { createArchiveCleanerCard } from './ArchiveCleanerTab.js'
+import { createLanAccessCard } from './LanAccessCard.js'
 
 const TEMP_WS_ROUTE = '/plugins/tweakeroo/temp-workspace'
 
@@ -47,6 +48,7 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
   const { SettingCard, SettingRow, Divider, ToggleSwitch, SegmentedControl, ActionButton, Collapsible } = ui
   const SmoothStreamCard = createSmoothStreamCard(R, ui, smoothStore)
   const ArchiveCleanerCard = createArchiveCleanerCard(R, ui)
+  const LanAccessCard = createLanAccessCard(R, ui)
 
   return function GeneralTab({ state }) {
     useLocaleRevision(R)
@@ -304,15 +306,15 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
             }),
             h(Divider),
             h(SettingRow, {
-              title: t('general.paste.badgeFormat'),
-              description: t('general.paste.badgeFormatDesc'),
+              title: t('general.paste.submitMode'),
+              description: t('general.paste.submitModeDesc'),
               control: h(SegmentedControl, {
-                value: pasteState.badgeFormat ?? 'at-path',
+                value: pasteState.submitMode ?? 'inline',
                 options: [
-                  { value: 'at-path', label: '@pastes/...' },
-                  { value: 'bracket', label: '[paste: ...]' },
+                  { value: 'inline', label: t('general.paste.submitMode.inline') },
+                  { value: 'file-path', label: t('general.paste.submitMode.filePath') },
                 ],
-                onChange: (badgeFormat) => pasteStore?.update({ badgeFormat }),
+                onChange: (submitMode) => pasteStore?.update({ submitMode }),
               }),
             }),
           ),
@@ -340,17 +342,17 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
             null,
             h(Divider),
             h(SettingRow, {
-              title: t('general.effort.style'),
-              description: t('general.effort.styleDesc'),
+              title: t('general.effort.accent'),
+              description: t('general.effort.accentDesc'),
               control: h(SegmentedControl, {
-                value: effortState.style ?? 'codex',
+                value: effortState.accent ?? 'violet',
                 options: [
-                  { value: 'codex', label: t('general.effort.style.codex') },
-                  { value: 'mosaic', label: t('general.effort.style.mosaic') },
-                  { value: 'neon', label: t('general.effort.style.neon') },
-                  { value: 'aurora', label: t('general.effort.style.aurora') },
+                  { value: 'violet', label: t('general.effort.accent.violet') },
+                  { value: 'cyan', label: t('general.effort.accent.cyan') },
+                  { value: 'pink', label: t('general.effort.accent.pink') },
+                  { value: 'amber', label: t('general.effort.accent.amber') },
                 ],
-                onChange: (style) => effortStore?.update({ style }),
+                onChange: (accent) => effortStore?.update({ accent }),
               }),
             }),
             h(Divider),
@@ -365,21 +367,6 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
                   { value: 'diamond', label: t('general.effort.knob.diamond') },
                 ],
                 onChange: (knobShape) => effortStore?.update({ knobShape }),
-              }),
-            }),
-            h(Divider),
-            h(SettingRow, {
-              title: t('general.effort.accent'),
-              description: t('general.effort.accentDesc'),
-              control: h(SegmentedControl, {
-                value: effortState.accent ?? 'violet',
-                options: [
-                  { value: 'violet', label: t('general.effort.accent.violet') },
-                  { value: 'cyan', label: t('general.effort.accent.cyan') },
-                  { value: 'pink', label: t('general.effort.accent.pink') },
-                  { value: 'amber', label: t('general.effort.accent.amber') },
-                ],
-                onChange: (accent) => effortStore?.update({ accent }),
               }),
             }),
             h(Divider),
@@ -401,6 +388,9 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
 
       // Card 6: Archive Cleaner (standalone expandable card)
       h(ArchiveCleanerCard),
+
+      // Card 7: LAN Access (standalone expandable card)
+      h(LanAccessCard),
     )
   }
 }

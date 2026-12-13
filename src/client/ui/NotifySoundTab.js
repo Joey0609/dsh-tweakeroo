@@ -6,6 +6,7 @@ import {
   BUILTIN_SOUND_IDS,
   SOUNDS_API_ROUTE,
   playNotificationSound,
+  sendDesktopNotification,
 } from '../tweaks/notify-sound-engine.js'
 
 function formatSize(bytes) {
@@ -30,8 +31,8 @@ export function createNotifySoundTab(R, ui, notifyStore) {
       ? R.useSyncExternalStore(notifyStore.subscribe, notifyStore.getSnapshot)
       : (notifyStore ? notifyStore.getSnapshot() : {
         turnCompleteNotify: 'off',
-        approvalNotify: false,
-        questionNotify: false,
+        approvalNotify: 'off',
+        questionNotify: 'off',
         soundTrigger: 'always',
         soundVolume: 0.7,
         soundTurnComplete: 'none',
@@ -40,6 +41,7 @@ export function createNotifySoundTab(R, ui, notifyStore) {
       })
 
     const [perm, setPerm] = R.useState(getNotificationPermission)
+    const [testNotice, setTestNotice] = R.useState('')
     const [customSounds, setCustomSounds] = R.useState([])
     const [uploading, setUploading] = R.useState(false)
     const [uploadNotice, setUploadNotice] = R.useState('')
@@ -160,6 +162,40 @@ export function createNotifySoundTab(R, ui, notifyStore) {
       )
     }
 
+    const onTestNotification = R.useCallback(async () => {
+      setTestNotice('')
+      if (typeof Notification === 'undefined') {
+        setTestNotice(t('notify.desktop.testUnsupported'))
+        return
+      }
+      let currentPerm = Notification.permission
+      if (currentPerm === 'default' && typeof Notification.requestPermission === 'function') {
+        try {
+          currentPerm = await Notification.requestPermission()
+          setPerm(currentPerm || getNotificationPermission())
+        } catch {
+          currentPerm = getNotificationPermission()
+        }
+      } else {
+        setPerm(currentPerm)
+      }
+      if (currentPerm !== 'granted') {
+        setTestNotice(t('notify.desktop.permDenied'))
+        return
+      }
+      const ok = sendDesktopNotification({
+        title: t('notify.desktop.testTitle'),
+        body: t('notify.desktop.testBody'),
+      })
+      setTestNotice(ok ? t('notify.desktop.testSent') : t('notify.desktop.testUnsupported'))
+    }, [])
+
+    const notifyModeOptions = [
+      { value: 'off', label: t('notify.desktop.modeOff') },
+      { value: 'unfocused', label: t('notify.desktop.modeUnfocused') },
+      { value: 'always', label: t('notify.desktop.modeAlways') },
+    ]
+
     const volumePct = Math.round((cfg.soundVolume ?? 0.7) * 100)
 
     return h(
@@ -177,26 +213,31 @@ export function createNotifySoundTab(R, ui, notifyStore) {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
+              gap: 8,
               padding: '12px 16px 6px',
             },
           },
           h('div', { style: { fontSize: 13, fontWeight: 600 } }, t('notify.desktop.sectionTitle')),
-          perm === 'default'
-            ? h(ActionButton, { label: t('notify.desktop.requestPerm'), onClick: ensurePermission })
-            : (perm === 'denied'
-              ? h('span', { style: { fontSize: 11.5, color: '#dc2626' } }, t('notify.desktop.permDenied'))
-              : null),
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+            testNotice
+              ? h('span', { style: { fontSize: 11.5, color: perm === 'denied' ? '#dc2626' : 'var(--ds-accent-primary, #2563eb)' } }, testNotice)
+              : (perm === 'denied'
+                ? h('span', { style: { fontSize: 11.5, color: '#dc2626' } }, t('notify.desktop.permDenied'))
+                : null),
+            perm === 'default'
+              ? h(ActionButton, { label: t('notify.desktop.requestPerm'), onClick: ensurePermission })
+              : null,
+            h(ActionButton, { label: t('notify.desktop.testBtn'), onClick: onTestNotification }),
+          ),
         ),
         h(SettingRow, {
           title: t('notify.desktop.turnComplete'),
           description: t('notify.desktop.turnCompleteDesc'),
           control: h(SegmentedControl, {
             value: cfg.turnCompleteNotify ?? 'off',
-            options: [
-              { value: 'off', label: t('notify.desktop.modeOff') },
-              { value: 'unfocused', label: t('notify.desktop.modeUnfocused') },
-              { value: 'always', label: t('notify.desktop.modeAlways') },
-            ],
+            options: notifyModeOptions,
             onChange: (turnCompleteNotify) => {
               if (turnCompleteNotify !== 'off') ensurePermission()
               patch({ turnCompleteNotify })
@@ -207,11 +248,11 @@ export function createNotifySoundTab(R, ui, notifyStore) {
         h(SettingRow, {
           title: t('notify.desktop.approval'),
           description: t('notify.desktop.approvalDesc'),
-          control: h(ToggleSwitch, {
-            checked: cfg.approvalNotify === true,
-            ariaLabel: t('notify.desktop.approval'),
+          control: h(SegmentedControl, {
+            value: cfg.approvalNotify ?? 'off',
+            options: notifyModeOptions,
             onChange: (approvalNotify) => {
-              if (approvalNotify) ensurePermission()
+              if (approvalNotify !== 'off') ensurePermission()
               patch({ approvalNotify })
             },
           }),
@@ -220,11 +261,11 @@ export function createNotifySoundTab(R, ui, notifyStore) {
         h(SettingRow, {
           title: t('notify.desktop.question'),
           description: t('notify.desktop.questionDesc'),
-          control: h(ToggleSwitch, {
-            checked: cfg.questionNotify === true,
-            ariaLabel: t('notify.desktop.question'),
+          control: h(SegmentedControl, {
+            value: cfg.questionNotify ?? 'off',
+            options: notifyModeOptions,
             onChange: (questionNotify) => {
-              if (questionNotify) ensurePermission()
+              if (questionNotify !== 'off') ensurePermission()
               patch({ questionNotify })
             },
           }),

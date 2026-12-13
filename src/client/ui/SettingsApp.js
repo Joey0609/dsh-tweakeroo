@@ -1,10 +1,81 @@
-// Main "更多设置" (More Settings) shell with Q-bounce draggable top pill slider tabs.
+// Main "更多设置" (More Settings) shell with Q-bounce draggable top pill slider tabs
+// and instant cross-tab settings search.
 
 import { t, useLocaleRevision } from '../i18n.js'
 import { createUiPrimitives } from './primitives.js'
 import { createGeneralTab } from './GeneralTab.js'
 import { createNotifySoundTab } from './NotifySoundTab.js'
 import { createContextRulesTab } from './ContextRulesTab.js'
+
+export const SETTINGS_SEARCH_INDEX = Object.freeze([
+  // General tab
+  { id: 'sort-recency', tab: 'general', titleKey: 'general.recentSort.title', descKey: 'general.recentSort.desc', keywords: 'workspace sort recency 工作区 排序 最近更新 侧边栏' },
+  { id: 'folder-pin', tab: 'general', titleKey: 'general.pinButton.title', descKey: 'general.pinButton.desc', keywords: 'pin folder bookmark 置顶 文件夹 侧边栏' },
+  { id: 'time-context', tab: 'general', titleKey: 'general.timeCtx.title', descKey: 'general.timeCtx.desc', keywords: 'time-context prompt inject 时间 上下文 注入 移除' },
+  { id: 'temp-workspace', tab: 'general', titleKey: 'general.tempWs.title', descKey: 'general.tempWs.desc', keywords: 'temp workspace chat folder 无工作区 临时 对话 目录' },
+  { id: 'paste-dock', tab: 'general', titleKey: 'general.paste.title', descKey: 'general.paste.desc', keywords: 'paste dock attachment txt 大段 粘贴 附件 卡片' },
+  { id: 'effort-slider', tab: 'general', titleKey: 'general.effort.title', descKey: 'general.effort.desc', keywords: 'effort slider mosaic neon aurora starfield 推理 等级 滑块 滑条 马赛克 星空' },
+  { id: 'smooth-stream', tab: 'general', titleKey: 'smooth.enabled.title', descKey: 'smooth.enabled.desc', keywords: 'smooth stream typewriter fade scroll 丝滑 流式 打字机 渐变' },
+  { id: 'archive-cleaner', tab: 'general', titleKey: 'archive.enabled.title', descKey: 'archive.enabled.desc', keywords: 'archive cleaner expired auto delete 归档 清理 过期 定时' },
+  { id: 'lan-access', tab: 'general', titleKey: 'lan.title', descKey: 'lan.desc', keywords: 'lan wifi qr code port 3081 password 局域网 二维码 扫码 端口 密码 手机' },
+  { id: 'lan-port', tab: 'general', titleKey: 'lan.portTitle', descKey: 'lan.portDesc', keywords: 'lan port 3081 3082 3090 fallback 局域网 端口 回退' },
+  { id: 'lan-password', tab: 'general', titleKey: 'lan.passwordTitle', descKey: 'lan.passwordEnabled', keywords: 'lan password auth lock 局域网 密码 验证 保护' },
+  // Notifications & Sounds tab
+  { id: 'notify-turn', tab: 'notify', titleKey: 'notify.desktop.turnComplete', descKey: 'notify.desktop.turnCompleteDesc', keywords: 'notification desktop turn complete 桌面 通知 完成 提醒' },
+  { id: 'notify-approval', tab: 'notify', titleKey: 'notify.desktop.approval', descKey: 'notify.desktop.approvalDesc', keywords: 'notification permission approval 权限 批准 审批 通知' },
+  { id: 'notify-question', tab: 'notify', titleKey: 'notify.desktop.question', descKey: 'notify.desktop.questionDesc', keywords: 'notification question plan 提问 问题 通知' },
+  { id: 'sound-complete', tab: 'notify', titleKey: 'notify.sounds.turnComplete', descKey: 'notify.sounds.turnCompleteDesc', keywords: 'sound audio chime complete 提示音 声音 音效 完成' },
+  { id: 'sound-approval', tab: 'notify', titleKey: 'notify.sounds.approval', descKey: 'notify.sounds.approvalDesc', keywords: 'sound audio permission approval 提示音 声音 权限 审批' },
+  { id: 'sound-question', tab: 'notify', titleKey: 'notify.sounds.question', descKey: 'notify.sounds.questionDesc', keywords: 'sound audio question 提示音 声音 提问' },
+  { id: 'sound-volume', tab: 'notify', titleKey: 'notify.sounds.volume', descKey: 'notify.sounds.volumeDesc', keywords: 'volume audio loud 音量 提示音' },
+  { id: 'sound-library', tab: 'notify', titleKey: 'notify.sounds.libraryTitle', descKey: 'notify.sounds.libraryDesc', keywords: 'custom sound upload mp3 wav ogg 自定义 音频 上传 提示音库' },
+  // Context Rules tab
+  { id: 'context-time', tab: 'context', titleKey: 'general.timeCtx.title', descKey: 'context.timeCtx.desc', keywords: 'time-context prompt inject 时间 上下文 注入 移除' },
+  { id: 'context-runtime', tab: 'context', titleKey: 'context.runtimeHeading', descKey: 'context.noRuntimeDesc', keywords: 'runtime context injection 运行时 上下文 注入' },
+  { id: 'context-sections', tab: 'context', titleKey: 'context.systemHeading', descKey: 'context.noSystemDesc', keywords: 'system prompt sections context 系统 提示词 分段 上下文' },
+  { id: 'context-custom', tab: 'context', titleKey: 'context.customHeading', descKey: 'context.ruleTextPlaceholder', keywords: 'custom rules prompt append prepend 自定义 注入 规则' },
+])
+
+export function filterSettingsSearch(query, translate = t) {
+  const raw = typeof query === 'string' ? query.trim().toLowerCase() : ''
+  if (!raw) return []
+  const tokens = raw.split(/\s+/).filter(Boolean)
+  const results = []
+  for (const item of SETTINGS_SEARCH_INDEX) {
+    const title = translate(item.titleKey, { range: '3081–3090', n: '' }).replace(/（\s*）|\(\s*\)/g, '').trim()
+    const desc = translate(item.descKey, { range: '3081–3090', n: '' })
+    const haystack = `${title} ${desc} ${item.keywords}`.toLowerCase()
+    if (tokens.every((tok) => haystack.includes(tok))) {
+      results.push({ ...item, title, desc })
+    }
+  }
+  return results
+}
+
+function highlightMatchingSetting(container, targetTitle) {
+  if (!container || !targetTitle || typeof container.querySelectorAll !== 'function') return
+  const nodes = container.querySelectorAll('div, span, button')
+  let match = null
+  for (const node of nodes) {
+    if (node.children.length === 0 && (node.textContent || '').trim() === targetTitle) {
+      match = node
+      break
+    }
+  }
+  if (!match) return
+  const target = match.closest('[style*="border-radius"]') || match.parentElement || match
+  try {
+    target.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+  } catch { /* ignore */ }
+  const prevTransition = target.style.transition
+  const prevShadow = target.style.boxShadow
+  target.style.transition = 'box-shadow 220ms ease'
+  target.style.boxShadow = '0 0 0 2px var(--ds-accent-primary, #2563eb)'
+  setTimeout(() => {
+    target.style.boxShadow = prevShadow
+    setTimeout(() => { target.style.transition = prevTransition }, 240)
+  }, 1400)
+}
 
 export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore, effortStore, notifyStore) {
   if (!React || typeof React.createElement !== 'function') {
@@ -18,9 +89,13 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
 
   return function TweakerooSettingsPanel() {
     useLocaleRevision(React)
+    const panelRef = typeof React.useRef === 'function' ? React.useRef(null) : { current: null }
     const [activeTab, setActiveTab] = typeof React.useState === 'function'
       ? React.useState('general')
       : ['general', () => {}]
+    const [query, setQuery] = typeof React.useState === 'function'
+      ? React.useState('')
+      : ['', () => {}]
 
     const state = typeof React.useSyncExternalStore === 'function'
       ? React.useSyncExternalStore(settingsStore.subscribe, settingsStore.getSnapshot)
@@ -31,14 +106,98 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
       { id: 'notify', label: t('tab.notify') },
       { id: 'context', label: t('tab.context') },
     ]
+    const tabLabelById = {
+      general: t('tab.general'),
+      notify: t('tab.notify'),
+      context: t('tab.context'),
+    }
 
-    const body = activeTab === 'context'
-      ? h(ContextRulesTab)
-      : (activeTab === 'notify' ? h(NotifySoundTab) : h(GeneralTab, { state }))
+    const trimmedQuery = query.trim()
+    const isSearching = trimmedQuery.length > 0
+    const searchResults = isSearching ? filterSettingsSearch(trimmedQuery, t) : []
+
+    const jumpToItem = (item) => {
+      setQuery('')
+      setActiveTab(item.tab)
+      setTimeout(() => {
+        highlightMatchingSetting(panelRef.current, item.title)
+      }, 60)
+    }
+
+    const body = isSearching
+      ? h(
+        ui.SettingCard,
+        null,
+        searchResults.length === 0
+          ? h(
+            'div',
+            {
+              style: {
+                padding: '18px 8px',
+                textAlign: 'center',
+                fontSize: 12.5,
+                color: 'var(--ds-text-secondary, rgba(128, 128, 128, 0.85))',
+              },
+            },
+            t('search.empty', { query: trimmedQuery }),
+          )
+          : h(
+            'div',
+            { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+            searchResults.map((item) =>
+              h(
+                'button',
+                {
+                  key: item.id,
+                  type: 'button',
+                  onClick: () => jumpToItem(item),
+                  style: {
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    width: '100%',
+                    padding: '9px 10px',
+                    borderRadius: 9,
+                    border: 'none',
+                    background: 'transparent',
+                    color: 'inherit',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  },
+                },
+                h(
+                  'div',
+                  { style: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 } },
+                  h('div', { style: { fontSize: 13, fontWeight: 500, lineHeight: '18px' } }, item.title),
+                  h(
+                    'div',
+                    {
+                      style: {
+                        fontSize: 11.5,
+                        lineHeight: '16px',
+                        color: 'var(--ds-text-secondary, rgba(128, 128, 128, 0.85))',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      },
+                    },
+                    item.desc,
+                  ),
+                ),
+                h(ui.Badge, { text: tabLabelById[item.tab] || item.tab }),
+              ),
+            ),
+          ),
+      )
+      : (activeTab === 'context'
+        ? h(ContextRulesTab)
+        : (activeTab === 'notify' ? h(NotifySoundTab) : h(GeneralTab, { state })))
 
     return h(
       'div',
       {
+        ref: panelRef,
         style: {
           display: 'flex',
           flexDirection: 'column',
@@ -49,25 +208,112 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
       },
       h(
         'div',
-        { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+        {
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          },
+        },
         h('div', { style: { fontSize: 16, fontWeight: 600, lineHeight: '22px' } }, t('section.label')),
         h(
           'div',
           {
             style: {
-              fontSize: 12,
-              lineHeight: '18px',
-              color: 'var(--ds-text-secondary, var(--ds-text-muted, rgba(128, 128, 128, 0.85)))',
+              position: 'relative',
+              display: 'inline-flex',
+              alignItems: 'center',
+              width: 'min(240px, 100%)',
             },
           },
-          t('app.subtitle'),
+          h(
+            'svg',
+            {
+              width: 14,
+              height: 14,
+              viewBox: '0 0 20 20',
+              fill: 'none',
+              stroke: 'currentColor',
+              strokeWidth: 1.8,
+              strokeLinecap: 'round',
+              strokeLinejoin: 'round',
+              'aria-hidden': 'true',
+              style: {
+                position: 'absolute',
+                left: 9,
+                opacity: 0.55,
+                pointerEvents: 'none',
+              },
+            },
+            h('circle', { cx: 9, cy: 9, r: 5.5 }),
+            h('path', { d: 'M13.5 13.5L17 17' }),
+          ),
+          h('input', {
+            type: 'text',
+            value: query,
+            placeholder: t('search.placeholder'),
+            'aria-label': t('search.placeholder'),
+            onChange: (e) => setQuery(e.target.value),
+            onKeyDown: (e) => {
+              if (e.key === 'Escape') {
+                setQuery('')
+              } else if (e.key === 'Enter' && searchResults.length > 0) {
+                e.preventDefault()
+                jumpToItem(searchResults[0])
+              }
+            },
+            style: {
+              width: '100%',
+              boxSizing: 'border-box',
+              padding: '6px 26px 6px 28px',
+              borderRadius: 9,
+              border: '1px solid var(--ds-border-subtle, rgba(128, 128, 128, 0.25))',
+              background: 'var(--ds-surface-muted, rgba(128, 128, 128, 0.08))',
+              color: 'inherit',
+              fontSize: 12.5,
+              lineHeight: '18px',
+              outline: 'none',
+            },
+          }),
+          isSearching
+            ? h(
+              'button',
+              {
+                type: 'button',
+                'aria-label': t('search.clear'),
+                onClick: () => setQuery(''),
+                style: {
+                  position: 'absolute',
+                  right: 6,
+                  width: 18,
+                  height: 18,
+                  padding: 0,
+                  border: 'none',
+                  borderRadius: '50%',
+                  background: 'rgba(128, 128, 128, 0.24)',
+                  color: 'inherit',
+                  fontSize: 12,
+                  lineHeight: 1,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                },
+              },
+              '×',
+            )
+            : null,
         ),
       ),
-      h(ui.PillTabs, {
-        tabs,
-        activeId: activeTab,
-        onChange: setActiveTab,
-      }),
+      isSearching
+        ? null
+        : h(ui.PillTabs, {
+          tabs,
+          activeId: activeTab,
+          onChange: setActiveTab,
+        }),
       body,
     )
   }

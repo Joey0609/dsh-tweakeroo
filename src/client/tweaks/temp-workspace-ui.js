@@ -10,7 +10,7 @@
 //    so temp-workspace sessions display "不在工作区中工作" on the workspace chip
 //    and never lock the composer or force-open the workspace picker.
 
-import { apiGet, apiPost, serviceOf } from '../services.js'
+import { apiGet, apiPost, isReactComponent, serviceOf } from '../services.js'
 import { t } from '../i18n.js'
 
 const TEMP_WORKSPACE_API_ROUTE = '/plugins/tweakeroo/temp-workspace'
@@ -265,7 +265,7 @@ export function installTempWorkspaceButton(ctx, settingsStore) {
     if (!restoreContentSwap) {
       try {
         const factoryDef = slots._core?.factory?.('conversation.content')
-        if (factoryDef && typeof factoryDef.component === 'function') {
+        if (factoryDef && isReactComponent(factoryDef.component)) {
           const originalComponent = factoryDef.component
           const wrapped = createTempWorkspaceContentWrapper(originalComponent, settingsStore)
           factoryDef.component = wrapped
@@ -278,7 +278,7 @@ export function installTempWorkspaceButton(ctx, settingsStore) {
     if (!restoreComposerSwap && typeof slots.entries === 'function') {
       try {
         const entries = slots.entries('conversation.composer.bar') || []
-        const target = entries.find((entry) => typeof entry?.component === 'function')
+        const target = entries.find((entry) => isReactComponent(entry?.component))
         if (target) {
           const originalComponent = target.component
           const wrapped = createComposerBarBackstopWrapper(originalComponent, ctx, settingsStore)

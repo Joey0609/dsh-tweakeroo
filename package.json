@@ -1,7 +1,7 @@
 {
   "name": "dsh-tweakeroo",
-  "version": "1.0.0",
-  "description": "All-in-one modular quality-of-life tweaks for DeepSeek Harness: workspace recency sort, folder pin, temp no-workspace chats, Paste Dock, reasoning effort slider/mosaic, smooth streaming, desktop notifications & sound manager, context injection rules, and auto archive cleaner.",
+  "version": "1.0.1",
+  "description": "All-in-one modular quality-of-life tweaks for DeepSeek Harness: workspace recency sort, folder pin, temp no-workspace chats, LAN access with QR code, Paste Dock, reasoning effort slider, smooth streaming, desktop notifications & sound manager, settings search, context injection rules, and auto archive cleaner.",
   "license": "MIT",
   "author": "Joey0609",
   "repository": {
@@ -38,6 +38,7 @@
     "workspace",
     "paste-dock",
     "effort-slider",
+    "lan-access",
     "smooth-stream",
     "notifications",
     "sound",

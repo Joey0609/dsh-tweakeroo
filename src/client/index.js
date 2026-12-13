@@ -40,10 +40,13 @@ import {
 import {
   TWEAKEROO_PASTE_DOCK_KEY,
   createPasteDockStore,
+  expandPastePlaceholders,
+  formatFieldPlaceholder,
   formatPasteBadge,
   installPasteDockEngine,
   parsePasteDockSettings,
   shouldInterceptPaste,
+  wrapKeyboardForSubmit,
 } from './tweaks/paste-dock-engine.js'
 import {
   TWEAKEROO_EFFORT_SLIDER_KEY,
@@ -63,8 +66,9 @@ import {
   hasAnyNotifyOrSoundEnabled,
   installNotifySoundEngine,
   parseNotifySoundSettings,
+  playNotificationSound,
 } from './tweaks/notify-sound-engine.js'
-import { createSettingsPanel } from './ui/SettingsApp.js'
+import { createSettingsPanel, filterSettingsSearch, SETTINGS_SEARCH_INDEX } from './ui/SettingsApp.js'
 import { normalizeDirPath, getTempDirButtonStates } from './ui/GeneralTab.js'
 
 function apply(ctx) {
@@ -86,27 +90,25 @@ function apply(ctx) {
     const disposeSmooth = installSmoothStreamEngine(ctx, smoothStore)
     const disposePaste = installPasteDockEngine(ctx, pasteStore)
     const disposeEffort = installEffortSliderEngine(ctx, effortStore)
-    let disposeNotify = () => {}
-    if (typeof ctx?.inject === 'function') {
-      const stopInject = ctx.inject(['uiSession'], (sub) => installNotifySoundEngine(sub, notifyStore))
-      if (typeof stopInject === 'function') disposeNotify = stopInject
-    } else {
-      disposeNotify = installNotifySoundEngine(ctx, notifyStore)
+    const disposeNotify = installNotifySoundEngine(ctx, notifyStore)
+    const safeDispose = (fn) => {
+      if (typeof fn !== 'function') return
+      try { fn() } catch { /* isolate disposer failures so remaining listeners always clean up */ }
     }
     return () => {
-      disposeNotify()
-      disposeEffort()
-      disposePaste()
-      disposeSmooth()
-      disposeTempBtn()
-      disposeButtons()
-      disposeSort()
-      notifyStore.dispose()
-      effortStore.dispose()
-      pasteStore.dispose()
-      smoothStore.dispose()
-      pinnedStore.dispose()
-      settingsStore.dispose()
+      safeDispose(disposeNotify)
+      safeDispose(disposeEffort)
+      safeDispose(disposePaste)
+      safeDispose(disposeSmooth)
+      safeDispose(disposeTempBtn)
+      safeDispose(disposeButtons)
+      safeDispose(disposeSort)
+      safeDispose(() => notifyStore.dispose())
+      safeDispose(() => effortStore.dispose())
+      safeDispose(() => pasteStore.dispose())
+      safeDispose(() => smoothStore.dispose())
+      safeDispose(() => pinnedStore.dispose())
+      safeDispose(() => settingsStore.dispose())
     }
   }, 'tweakeroo: workspace-tweaks')
 
@@ -186,6 +188,9 @@ exports.parsePasteDockSettings = parsePasteDockSettings
 exports.createPasteDockStore = createPasteDockStore
 exports.shouldInterceptPaste = shouldInterceptPaste
 exports.formatPasteBadge = formatPasteBadge
+exports.formatFieldPlaceholder = formatFieldPlaceholder
+exports.expandPastePlaceholders = expandPastePlaceholders
+exports.wrapKeyboardForSubmit = wrapKeyboardForSubmit
 exports.installPasteDockEngine = installPasteDockEngine
 exports.TWEAKEROO_EFFORT_SLIDER_KEY = TWEAKEROO_EFFORT_SLIDER_KEY
 exports.parseEffortSliderSettings = parseEffortSliderSettings
@@ -207,3 +212,6 @@ exports.hasAnyNotifyOrSoundEnabled = hasAnyNotifyOrSoundEnabled
 exports.createNotifySoundStore = createNotifySoundStore
 exports.classifyPendingInteraction = classifyPendingInteraction
 exports.installNotifySoundEngine = installNotifySoundEngine
+exports.playNotificationSound = playNotificationSound
+exports.filterSettingsSearch = filterSettingsSearch
+exports.SETTINGS_SEARCH_INDEX = SETTINGS_SEARCH_INDEX

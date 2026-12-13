@@ -1,5 +1,15 @@
 // Shared Cordis service resolution and HTTP helpers for dsh-tweakeroo client.
 
+// React.memo / React.forwardRef components are objects with $$typeof/type/render,
+// not plain functions; treat both function and memo/forwardRef components as wrappable.
+export function isReactComponent(value) {
+  if (typeof value === 'function') return true
+  if (value !== null && typeof value === 'object') {
+    return '$$typeof' in value || typeof value.type === 'function' || typeof value.render === 'function'
+  }
+  return false
+}
+
 export function serviceOf(ctx, serviceName) {
   if (ctx === null || ctx === undefined) return undefined
   try {

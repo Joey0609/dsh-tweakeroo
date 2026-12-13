@@ -1,29 +1,77 @@
-// Unified Reasoning Effort Slider engine combining:
-// - Microqian2th/dsh-codex-effort-slider (classic blue-to-violet + starfield)
-// - xiaobaga281/dsh-effort-mosaic (pixel mosaic particle wall, neon cloud capsule, aurora wave + superellipse nodes)
-//
-// Default OFF (`enabled: false`): zero slot swap, zero listeners, zero CSS injected.
+// Reasoning Effort Slider engine adopting dsh-codex-effort-slider (MIT) visual & starfield design:
+// - 28px rounded capsule track with 28px circular white knob and clip-path visual reveal
+// - 22 golden-ratio low-discrepancy stars + 8 parallax far-field stars continuously sweeping right-to-left
+// - Web Animations playbackRate speed scaling (faster on High/Max without phase jumps)
+// - Nebula energy gradient, shimmering light sweep, 4-point starlight glint, shooting meteor, and Max-tier burst
+// - Default OFF (`enabled: false`): zero slot swap, zero listeners, zero CSS injected.
 
-import { serviceOf } from '../services.js'
+import { isReactComponent, serviceOf } from '../services.js'
 
 export const TWEAKEROO_EFFORT_SLIDER_KEY = 'dsh-tweakeroo:effort-slider'
 
 export const DEFAULT_EFFORT_SLIDER_SETTINGS = Object.freeze({
   enabled: false,
-  style: 'codex',      // 'codex' | 'mosaic' | 'neon' | 'aurora'
-  knobShape: 'pill',   // 'pill' | 'circle' | 'diamond'
-  accent: 'violet',    // 'violet' | 'cyan' | 'pink' | 'amber'
+  style: 'codex',      // kept for backward compatibility
+  knobShape: 'pill',   // particle / knob style option: 'pill' (dot) | 'circle' (spark) | 'diamond'
+  accent: 'violet',    // 'violet' (default nebula) | 'cyan' | 'pink' | 'amber'
   starfield: true,
 })
 
 const STYLE_ATTR = 'data-dsh-tweakeroo-effort-style'
 const TRACK_ATTR = 'data-dsh-tweakeroo-effort-track'
+const WIDGET_CLASS = 'dsh-tweakeroo-effort-widget'
+
+const TRACK_HEIGHT = 28
+const KNOB_SIZE = TRACK_HEIGHT
+const KNOB_RADIUS = KNOB_SIZE / 2
+const GOLDEN_RATIO = 0.6180339887498949
+const STAR_DURATION_FIXED = 2.0
+const STAR_DURATION_SPREAD = 0.08
+const STAR_MIN_BRIGHTNESS = 0.5
+const ENERGY_START = 1 / 3
+const ENERGY_END = 2 / 3
 
 const ACCENT_PALETTES = Object.freeze({
-  violet: { low: '#2563eb', mid: '#4f46e5', high: '#7c3aed', glow: 'rgba(124, 58, 237, 0.45)', grad: 'linear-gradient(90deg, rgba(37,99,235,0.22) 0%, rgba(79,70,229,0.28) 52%, rgba(124,58,237,0.38) 100%)' },
-  cyan: { low: '#0284c7', mid: '#0891b2', high: '#06b6d4', glow: 'rgba(6, 182, 212, 0.45)', grad: 'linear-gradient(90deg, rgba(2,132,199,0.22) 0%, rgba(8,145,178,0.28) 52%, rgba(6,182,212,0.38) 100%)' },
-  pink: { low: '#6366f1', mid: '#a855f7', high: '#ec4899', glow: 'rgba(236, 72, 153, 0.45)', grad: 'linear-gradient(90deg, rgba(99,102,241,0.22) 0%, rgba(168,85,247,0.28) 52%, rgba(236,72,153,0.38) 100%)' },
-  amber: { low: '#0ea5e9', mid: '#f59e0b', high: '#ea580c', glow: 'rgba(245, 158, 11, 0.45)', grad: 'linear-gradient(90deg, rgba(14,165,233,0.2) 0%, rgba(245,158,11,0.28) 52%, rgba(234,88,12,0.38) 100%)' },
+  violet: {
+    start: [77, 147, 248],   // #4d93f8
+    mid: [147, 51, 234],     // #9333ea
+    end: [76, 29, 149],      // #4c1d95
+    low: '#4f46e5',
+    midHex: '#7c3aed',
+    high: '#a855f7',
+    glowRgb: '168, 85, 247',
+    energyGrad: 'linear-gradient(90deg, #3b1178 0%, #6d28d9 30%, #9333ea 62%, #c084fc 100%)',
+  },
+  cyan: {
+    start: [20, 184, 166],   // #14b8a6
+    mid: [14, 165, 233],     // #0ea5e9
+    end: [59, 130, 246],     // #3b82f6
+    low: '#14b8a6',
+    midHex: '#0ea5e9',
+    high: '#3b82f6',
+    glowRgb: '14, 165, 233',
+    energyGrad: 'linear-gradient(90deg, #0d9488 0%, #06b6d4 45%, #3b82f6 100%)',
+  },
+  pink: {
+    start: [251, 146, 60],   // #fb923c
+    mid: [244, 63, 94],      // #f43f5e
+    end: [192, 38, 211],     // #c026d3
+    low: '#f97316',
+    midHex: '#ec4899',
+    high: '#c026d3',
+    glowRgb: '236, 72, 153',
+    energyGrad: 'linear-gradient(90deg, #fb923c 0%, #f43f5e 48%, #c026d3 100%)',
+  },
+  amber: {
+    start: [245, 158, 11],   // #f59e0b
+    mid: [251, 113, 133],    // #fb7185
+    end: [168, 85, 247],     // #a855f7
+    low: '#f59e0b',
+    midHex: '#fb7185',
+    high: '#a855f7',
+    glowRgb: '245, 158, 11',
+    energyGrad: 'linear-gradient(90deg, #f59e0b 0%, #fb7185 52%, #a855f7 100%)',
+  },
 })
 
 const VALID_STYLES = new Set(['codex', 'mosaic', 'neon', 'aurora'])
@@ -102,7 +150,7 @@ export function createEffortSliderStore(storage, win) {
 
 export function isOffEffort(effort) {
   const s = String(effort ?? '').trim().toLowerCase()
-  return s === 'off' || s === 'none' || s === 'disabled'
+  return s === 'off' || s === 'none' || s === 'disabled' || s === '关闭' || s === '无'
 }
 
 export function resolveEffortColor(effort, progress, accent = 'violet') {
@@ -110,7 +158,7 @@ export function resolveEffortColor(effort, progress, accent = 'violet') {
   const pal = ACCENT_PALETTES[accent] ?? ACCENT_PALETTES.violet
   const t = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0.5))
   if (t < 0.34) return pal.low
-  if (t < 0.67) return pal.mid
+  if (t < 0.67) return pal.midHex
   return pal.high
 }
 
@@ -127,40 +175,142 @@ export function effortIndexFromRatio(efforts, ratio) {
   return Math.round(clamped * (efforts.length - 1))
 }
 
+function clamp01(v) {
+  return !(v > 0) ? 0 : (v > 1 ? 1 : v)
+}
+
 function progressForIndex(index, total, effort) {
-  if (isOffEffort(effort) || total <= 1) return isOffEffort(effort) ? 0 : 1
-  return Math.max(0, Math.min(1, index / (total - 1)))
+  if (isOffEffort(effort)) return 0
+  if (total <= 1) return 1
+  return clamp01(index / (total - 1))
+}
+
+function starHash01(index, salt) {
+  const value = ((index + 1) * salt * 2654435761) % 4294967296
+  return ((value >>> 8) % 1000) / 1000
+}
+
+function starBrightnessFor(index) {
+  return STAR_MIN_BRIGHTNESS + (1 - STAR_MIN_BRIGHTNESS) * starHash01(index, 61)
+}
+
+function starDurationFor(index) {
+  const spread = 1 - STAR_DURATION_SPREAD + 2 * STAR_DURATION_SPREAD * starHash01(index, 29)
+  return STAR_DURATION_FIXED * spread
+}
+
+// 22 deterministic golden-ratio stars decoupled in height & phase (from dsh-codex-effort-slider)
+const PARTICLES = (() => {
+  const count = 22
+  const out = []
+  for (let i = 0; i < count; i++) {
+    out.push({ y: 0, phase: ((i + 1) * GOLDEN_RATIO) % 1 })
+  }
+  const byPhase = out.map((_, i) => i).sort((a, b) => out[a].phase - out[b].phase)
+  let slots = null
+  for (let salt = 71; salt < 4000 && slots === null; salt++) {
+    const cand = out.map((_, i) => i).sort((a, b) => {
+      const ha = starHash01(a, salt)
+      const hb = starHash01(b, salt)
+      return ha === hb ? a - b : ha - hb
+    })
+    let ok = true
+    for (let k = 1; k < count && ok; k++) {
+      if (Math.abs(cand[k] - cand[k - 1]) < 3) ok = false
+    }
+    if (ok) slots = cand
+  }
+  if (!slots) slots = out.map((_, i) => (i * 5) % count)
+  for (let rank = 0; rank < count; rank++) {
+    out[byPhase[rank]].y = 8 + (slots[rank] / (count - 1)) * 84
+  }
+  return out
+})()
+
+function starDelayFor(index, duration) {
+  const p = PARTICLES[index]
+  const phase = p ? p.phase : (((index + 1) * GOLDEN_RATIO) % 1)
+  const jitter = starHash01(index, 53) * 0.03
+  return -((phase + jitter) % 1) * duration
+}
+
+function mixRgb(from, to, t) {
+  const k = clamp01(t)
+  return [
+    Math.round(from[0] + (to[0] - from[0]) * k),
+    Math.round(from[1] + (to[1] - from[1]) * k),
+    Math.round(from[2] + (to[2] - from[2]) * k),
+  ]
+}
+
+function rgbStr(c) {
+  return `rgb(${c[0]}, ${c[1]}, ${c[2]})`
+}
+
+function fillBackgroundFor(pct, pal) {
+  const t = clamp01(pct)
+  let endRgb
+  if (t <= ENERGY_START) endRgb = pal.start
+  else if (t <= ENERGY_END) endRgb = mixRgb(pal.start, pal.mid, (t - ENERGY_START) / (ENERGY_END - ENERGY_START))
+  else endRgb = mixRgb(pal.mid, pal.end, (t - ENERGY_END) / (1 - ENERGY_END))
+  return `linear-gradient(90deg, ${rgbStr(pal.start)}, ${rgbStr(endRgb)})`
+}
+
+function energyFor(pct) {
+  return clamp01((clamp01(pct) - ENERGY_START) / (1 - ENERGY_START))
+}
+
+function speedFor(pct) {
+  return Math.min(2, Math.max(0.55, 3 * clamp01(pct) - 1))
+}
+
+function knobOffsetOf(pct) {
+  const t = Math.round(clamp01(pct) * 10000) / 10000
+  return `calc(${KNOB_RADIUS}px + ${t} * (100% - ${KNOB_RADIUS * 2}px))`
 }
 
 function ensureEffortStyles() {
   if (typeof document === 'undefined' || !document.head) return
   if (document.head.querySelector(`style[${STYLE_ATTR}]`)) return
+  const fillRadius = `border-radius:${KNOB_RADIUS}px 0 0 ${KNOB_RADIUS}px`
   const style = document.createElement('style')
   style.setAttribute(STYLE_ATTR, '1')
   style.textContent = [
-    '@keyframes dshTweakerooTwinkle { 0%, 100% { opacity: 0.28; transform: scale(0.82); } 50% { opacity: 0.96; transform: scale(1.25); } }',
-    '@keyframes dshTweakerooDrift { 0% { transform: translate(0px, 0px) scale(1); opacity: 0.85; } 100% { transform: translate(-14px, -4px) scale(0.55); opacity: 0.12; } }',
-    '@keyframes dshTweakerooAurora { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }',
-    '@keyframes dshTweakerooNoteFloat { 0% { transform: translateY(4px) scale(0.8); opacity: 0; } 35% { opacity: 0.9; } 100% { transform: translateY(-9px) translateX(4px) scale(1.05); opacity: 0; } }',
-    `[${TRACK_ATTR}="1"] { position: relative !important; overflow: hidden !important; touch-action: none; user-select: none; }`,
-    `[${TRACK_ATTR}="1"] > *:not(.dsh-tweakeroo-effort-bg) { position: relative; z-index: 1; }`,
-    '.dsh-tweakeroo-effort-bg { position: absolute; inset: 2px; border-radius: 7px; pointer-events: none; overflow: hidden; z-index: 0; }',
-    '.dsh-tweakeroo-effort-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 7px; transition: width 190ms cubic-bezier(0.32, 1.35, 0.56, 1), opacity 160ms ease, box-shadow 200ms ease; }',
-    '.dsh-tweakeroo-effort-stars, .dsh-tweakeroo-effort-fx { position: absolute; inset: 0; pointer-events: none; transition: opacity 220ms ease; }',
-    '.dsh-tweakeroo-effort-star { position: absolute; width: 2.5px; height: 2.5px; border-radius: 50%; background: rgba(255, 255, 255, 0.92); box-shadow: 0 0 4px rgba(196, 181, 253, 0.95); animation: dshTweakerooTwinkle 1.8s ease-in-out infinite; }',
-    // Pixel mosaic tiles: dense near right edge (knob), drifting left
-    '.dsh-tweakeroo-mosaic-tile { position: absolute; width: 4px; height: 4px; border-radius: 1px; background: currentColor; animation: dshTweakerooDrift 2.1s ease-out infinite alternate; }',
-    // Neon cloud layers
-    '.dsh-tweakeroo-neon-cloud { position: absolute; border-radius: 999px; filter: blur(6px); opacity: 0.55; }',
-    // Aurora wave + superellipse nodes + notes
-    '.dsh-tweakeroo-aurora-wave { position: absolute; inset: 0; background: linear-gradient(110deg, rgba(37,99,235,0.28), rgba(16,185,129,0.32), rgba(124,58,237,0.38), rgba(236,72,153,0.3)); background-size: 240% 240%; animation: dshTweakerooAurora 3.4s ease infinite; }',
-    '.dsh-tweakeroo-tier-node { position: absolute; top: 50%; width: 5px; height: 5px; border-radius: 2px; transform: translate(-50%, -50%); background: rgba(128, 128, 128, 0.32); }',
-    '.dsh-tweakeroo-aurora-note { position: absolute; font-size: 10px; line-height: 1; color: rgba(255,255,255,0.9); text-shadow: 0 0 5px rgba(124,58,237,0.8); animation: dshTweakerooNoteFloat 2.2s ease-out infinite; }',
-    // Knob thumb indicator at fill edge
-    '.dsh-tweakeroo-effort-knob { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); background: rgba(255,255,255,0.92); box-shadow: 0 0 6px rgba(0,0,0,0.22); transition: transform 160ms ease, opacity 160ms ease; }',
-    '.dsh-tweakeroo-effort-knob[data-shape="pill"] { width: 4px; height: 14px; border-radius: 999px; }',
-    '.dsh-tweakeroo-effort-knob[data-shape="circle"] { width: 10px; height: 10px; border-radius: 50%; }',
-    '.dsh-tweakeroo-effort-knob[data-shape="diamond"] { width: 8px; height: 8px; border-radius: 2px; transform: translateY(-50%) rotate(45deg); }',
+    `.${WIDGET_CLASS}{box-sizing:border-box;width:100%;padding:2px 10px 8px 10px;user-select:none;-webkit-user-select:none;touch-action:none}`,
+    `.tces-track{position:relative;box-sizing:border-box;width:100%;height:${TRACK_HEIGHT}px;border-radius:999px;background:var(--dsw-alias-border-l1,rgba(32,34,44,.86));cursor:pointer;touch-action:none;user-select:none;transition:box-shadow 200ms ease}`,
+    `.${WIDGET_CLASS}[data-energy="1"] .tces-track{box-shadow:0 0 calc(var(--tces-energy,0) * 16px) rgba(var(--tces-glow,168,85,247),.52)}`,
+    `.tces-visuals{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--tces-fill-edge,14px)) 0 0);pointer-events:none;border-radius:999px}`,
+    `.tces-fill{position:absolute;inset:0;${fillRadius};background-size:var(--tces-fill-edge,14px) 100%;background-repeat:no-repeat}`,
+    `.tces-energy{position:absolute;inset:0;${fillRadius};overflow:hidden;opacity:var(--tces-energy,0);transition:opacity .2s ease;background-size:var(--tces-fill-edge,14px) 100%;background-repeat:no-repeat}`,
+    `.tces-energy-sweep{position:absolute;inset:0;background:linear-gradient(100deg,transparent 18%,rgba(255,255,255,.30) 50%,transparent 82%);transform:translateX(100%);animation:tces-sweep 2.4s linear infinite}`,
+    `.tces-stars{position:absolute;inset:0;${fillRadius};overflow:hidden;transition:opacity .2s ease}`,
+    `.tces-star{position:absolute;left:0;right:0;height:3px;margin-top:-1.5px;pointer-events:none;animation-name:tces-star-sweep;animation-timing-function:linear;animation-iteration-count:infinite}`,
+    `.tces-star-dot{position:absolute;left:100%;top:0;width:3px;height:3px;margin-left:-1.5px;border-radius:50%;background:#fff;box-shadow:0 0 4px rgba(255,255,255,.9);opacity:var(--tces-b,1);transform:scale(var(--tces-b,1));transition:opacity .14s linear}`,
+    `.tces-far-field{position:absolute;inset:0;opacity:calc(.18 + .42 * var(--tces-energy,0));pointer-events:none}`,
+    `.tces-far-star{position:absolute;left:0;right:0;height:2px;pointer-events:none;animation-name:tces-star-sweep;animation-timing-function:linear;animation-iteration-count:infinite}`,
+    `.tces-far-star::after{content:'';position:absolute;left:100%;width:2px;height:2px;border-radius:50%;background:#ded9ff;box-shadow:0 0 2px #dad2ff}`,
+    `.tces-meteor{position:absolute;left:0;right:0;height:3px;opacity:0;pointer-events:none}`,
+    `.tces-meteor::before{content:'';position:absolute;left:100%;width:4px;height:4px;margin:-.5px 0 0 -1px;border-radius:50%;background:#fff8e9;box-shadow:0 0 4px #ffefda}`,
+    `.tces-meteor::after{content:'';position:absolute;left:100%;width:clamp(14px,12%,30px);height:3px;border-radius:100% 55% 55% 100%;background:linear-gradient(90deg,#fff9ec 5%,rgba(245,202,255,.68) 28%,transparent)}`,
+    `.${WIDGET_CLASS}[data-twinkle="1"] .tces-glint>.tces-star-dot{animation:tces-glint var(--tces-glint-period,2.4s) ease-in-out var(--tces-glint-delay,0s) infinite}`,
+    `.${WIDGET_CLASS}[data-twinkle="1"] .tces-glint>.tces-star-dot::after{content:'';position:absolute;left:50%;top:50%;width:7px;height:7px;transform:translate(-50%,-50%);background:#fff8ff;clip-path:polygon(50% 0,57% 42%,100% 50%,57% 58%,50% 100%,43% 58%,0 50%,43% 42%);animation:tces-glint-rays var(--tces-glint-period,2.4s) ease-in-out var(--tces-glint-delay,0s) infinite}`,
+    `.${WIDGET_CLASS}[data-stars-off="1"] .tces-star,.${WIDGET_CLASS}[data-stars-off="1"] .tces-far-star,.${WIDGET_CLASS}[data-stars-off="1"] .tces-energy-sweep,.${WIDGET_CLASS}[data-stars-off="1"] .tces-glint>.tces-star-dot,.${WIDGET_CLASS}[data-stars-off="1"] .tces-glint>.tces-star-dot::after{animation-play-state:paused}`,
+    `.${WIDGET_CLASS}[data-stars-off="1"] .tces-stars,.${WIDGET_CLASS}[data-stars-off="1"] .tces-energy-sweep{opacity:0 !important}`,
+    `.${WIDGET_CLASS}[data-particle-shape="diamond"] .tces-star-dot{border-radius:0;transform:scale(var(--tces-b,1)) rotate(45deg)}`,
+    `.${WIDGET_CLASS}[data-particle-shape="spark"] .tces-star-dot{width:6px;height:6px;margin:-1.5px 0 0 -3px;border-radius:0;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%)}`,
+    `.tces-tick{position:absolute;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;border-radius:50%;background:rgba(128,128,128,.36);pointer-events:none}`,
+    `.tces-burst-plane{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none}`,
+    `.tces-burst{position:absolute;left:var(--tces-live-knob,14px);margin-left:${-KNOB_RADIUS}px;top:50%}`,
+    `.tces-burst i{position:absolute;width:6px;height:6px;margin:-3px;background:radial-gradient(circle,#fffef4 20%,#ffdf99 55%,#ffb961 100%);clip-path:polygon(50% 0,61% 37%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 37%);opacity:0}`,
+    `.tces-burst i:nth-child(3){width:8px;height:8px;margin:-4px}`,
+    `.tces-knob-motion{position:absolute;inset:0 ${KNOB_RADIUS}px;pointer-events:none;transition:transform 170ms cubic-bezier(0.25,1.15,0.5,1)}`,
+    `.tces-knob{position:absolute;top:50%;left:0;width:${KNOB_SIZE}px;height:${KNOB_SIZE}px;margin:${-KNOB_RADIUS}px 0 0 ${-KNOB_RADIUS}px;border-radius:50%;background:#ffffff;box-shadow:0 1px 5px rgba(0,0,0,.34),0 0 0 .5px rgba(0,0,0,.06);pointer-events:none}`,
+    `.${WIDGET_CLASS}[data-knob="pill"] .tces-knob{width:${KNOB_SIZE}px;height:${KNOB_SIZE - 2}px;margin:${-(KNOB_RADIUS - 1)}px 0 0 ${-KNOB_RADIUS}px;border-radius:10px}`,
+    `.${WIDGET_CLASS}[data-knob="diamond"] .tces-knob{width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:5px;transform:rotate(45deg)}`,
+    '@keyframes tces-star-sweep{0%{transform:translate3d(0,0,0);opacity:0}6%{opacity:1}94%{opacity:1}100%{transform:translate3d(-100%,0,0);opacity:0}}',
+    '@keyframes tces-sweep{0%{transform:translateX(100%)}100%{transform:translateX(-100%)}}',
+    '@keyframes tces-glint{0%,68%,100%{scale:1;filter:brightness(.92)}84%{scale:1.45;filter:brightness(1.35) drop-shadow(0 0 2px #fff)}}',
+    '@keyframes tces-glint-rays{0%,68%,100%{opacity:0}84%{opacity:.78}}',
   ].join('\n')
   document.head.appendChild(style)
 }
@@ -168,136 +318,223 @@ function ensureEffortStyles() {
 function removeEffortStyles() {
   if (typeof document === 'undefined') return
   document.head?.querySelectorAll(`style[${STYLE_ATTR}]`).forEach((el) => el.remove())
-  document.querySelectorAll('.dsh-tweakeroo-effort-bg').forEach((el) => el.remove())
+  document.querySelectorAll(`.${WIDGET_CLASS}`).forEach((el) => el.remove())
   document.querySelectorAll(`[${TRACK_ATTR}]`).forEach((el) => el.removeAttribute(TRACK_ATTR))
 }
 
 function extractCurrentModelAndEfforts(directory) {
   const snap = directory?.getSnapshot?.()
   if (!snap || typeof snap !== 'object') return null
-  const sel = snap.selection ?? snap.current ?? snap.selected
+  const sel = snap.current ?? snap.selection ?? snap.selected
   if (!sel || !sel.provider || !sel.model) return null
 
-  const providers = Array.isArray(snap.providers) ? snap.providers : (Array.isArray(snap.catalog?.providers) ? snap.catalog.providers : [])
+  const groups = Array.isArray(snap.groups)
+    ? snap.groups
+    : (Array.isArray(snap.providers) ? snap.providers : (Array.isArray(snap.catalog?.providers) ? snap.catalog.providers : []))
   let efforts = null
-  for (const p of providers) {
-    if (p?.id !== sel.provider) continue
-    const models = Array.isArray(p.models) ? p.models : []
+  const effortLabels = {}
+  let defaultEffort
+  for (const g of groups) {
+    if (g?.id !== sel.provider) continue
+    const models = Array.isArray(g.models) ? g.models : []
     const m = models.find((item) => item?.id === sel.model)
+    defaultEffort = m?.reasoning?.defaultEffort
     const rawEfforts = m?.reasoning?.efforts ?? m?.reasoning?.levels ?? m?.efforts
     if (Array.isArray(rawEfforts) && rawEfforts.length > 1) {
-      efforts = rawEfforts.map((e) => (typeof e === 'string' ? e : e?.id ?? e?.value ?? '')).filter(Boolean)
+      const normalized = []
+      for (const e of rawEfforts) {
+        const id = typeof e === 'string' ? e : (e?.id ?? e?.value ?? '')
+        if (!id) continue
+        normalized.push(id)
+        effortLabels[id] = typeof e === 'string' ? e : (e?.name ?? e?.label ?? id)
+      }
+      if (normalized.length > 1) efforts = normalized
     }
     break
   }
   if (!efforts || efforts.length < 2) return null
 
-  const currentEffort = sel.reasoningEffort ?? sel.effort ?? efforts[0]
-  return { provider: sel.provider, model: sel.model, currentEffort, efforts }
+  const currentEffort = sel.reasoningEffort ?? sel.effort ?? defaultEffort ?? efforts[0]
+  return { provider: sel.provider, model: sel.model, currentEffort, efforts, effortLabels }
 }
+
+const EFFORT_ROW_LABEL_RE = /^(推理等级|推理深度|思考等级|思考深度|Reasoning effort|Thinking effort|Effort|強度|推論の強さ|Esfuerzo)$/i
+const EFFORT_ROW_PREFIX_RE = /^(推理等级|推理深度|思考等级|思考深度|Reasoning effort|Thinking effort|Effort|強度|推論の強さ|Esfuerzo)/i
 
 function findEffortMenuRow() {
   const items = document.querySelectorAll('[role="menuitem"], button')
   for (const el of items) {
+    if (!el.isConnected) continue
+    const firstSpan = el.querySelector('span')
+    const labelText = (firstSpan?.textContent || '').trim()
+    if (labelText && EFFORT_ROW_LABEL_RE.test(labelText)) return el
     const text = (el.textContent || '').trim()
     if (!text || text.length > 60) continue
-    if (/^(推理等级|推理深度|思考等级|思考深度|Reasoning effort|Thinking effort|Effort)/i.test(text)) {
-      return el
-    }
+    if (EFFORT_ROW_PREFIX_RE.test(text)) return el
   }
   return null
 }
 
 function findValueSpan(row) {
-  const spans = [...row.querySelectorAll('span')].filter((s) => !s.closest('.dsh-tweakeroo-effort-bg') && (s.textContent || '').trim() !== '')
+  const spans = [...row.querySelectorAll('span')].filter((s) => !s.closest(`.${WIDGET_CLASS}`) && (s.textContent || '').trim() !== '')
   if (spans.length < 2) return null
   return spans[spans.length - 1]
 }
 
-const STAR_COORDS = [
-  { left: '18%', top: '26%', delay: '0s' },
-  { left: '34%', top: '68%', delay: '0.4s' },
-  { left: '52%', top: '22%', delay: '0.85s' },
-  { left: '67%', top: '72%', delay: '0.2s' },
-  { left: '79%', top: '32%', delay: '1.1s' },
-  { left: '90%', top: '62%', delay: '0.6s' },
-]
+function setElementAnimRate(el, rate) {
+  if (!el || typeof el.getAnimations !== 'function') return
+  try {
+    const anims = el.getAnimations()
+    for (let i = 0; i < anims.length; i++) {
+      if (anims[i].playbackRate !== rate) anims[i].playbackRate = rate
+    }
+  } catch { /* ignore */ }
+}
 
-const MOSAIC_COORDS = [
-  { right: '10px', top: '18%', delay: '0s' },
-  { right: '16px', top: '55%', delay: '0.3s' },
-  { right: '24px', top: '30%', delay: '0.6s' },
-  { right: '32px', top: '70%', delay: '0.9s' },
-  { right: '44px', top: '24%', delay: '0.45s' },
-  { right: '56px', top: '62%', delay: '1.1s' },
-  { right: '70px', top: '40%', delay: '0.75s' },
-]
+function playOneShotAnim(el, keyframes, duration) {
+  if (!el || typeof el.animate !== 'function') return
+  try {
+    el.getAnimations?.().forEach((a) => a.cancel())
+    el.animate(keyframes, { duration, easing: 'linear' })
+  } catch { /* ignore */ }
+}
 
-function buildFxLayer(styleMode, pal, effortsCount) {
-  const frag = document.createDocumentFragment()
-  if (styleMode === 'mosaic') {
-    for (const c of MOSAIC_COORDS) {
-      const tile = document.createElement('span')
-      tile.className = 'dsh-tweakeroo-mosaic-tile'
-      tile.style.right = c.right
-      tile.style.top = c.top
-      tile.style.color = pal.high
-      tile.style.animationDelay = c.delay
-      frag.appendChild(tile)
-    }
-  } else if (styleMode === 'neon') {
-    const clouds = [
-      { left: '10%', top: '-30%', w: '45%', h: '140%', bg: pal.low },
-      { left: '38%', top: '-15%', w: '40%', h: '120%', bg: pal.mid },
-      { left: '62%', top: '-25%', w: '42%', h: '130%', bg: pal.high },
-    ]
-    for (const c of clouds) {
-      const cloud = document.createElement('span')
-      cloud.className = 'dsh-tweakeroo-neon-cloud'
-      cloud.style.left = c.left
-      cloud.style.top = c.top
-      cloud.style.width = c.w
-      cloud.style.height = c.h
-      cloud.style.background = c.bg
-      frag.appendChild(cloud)
-    }
-    for (const s of STAR_COORDS) {
-      const dot = document.createElement('span')
-      dot.className = 'dsh-tweakeroo-effort-star'
-      dot.style.left = s.left
-      dot.style.top = s.top
-      dot.style.animationDelay = s.delay
-      frag.appendChild(dot)
-    }
-  } else if (styleMode === 'aurora') {
-    const wave = document.createElement('div')
-    wave.className = 'dsh-tweakeroo-aurora-wave'
-    frag.appendChild(wave)
-    const notes = [
-      { left: '35%', top: '42%', ch: '♪', delay: '0s' },
-      { left: '64%', top: '38%', ch: '♫', delay: '0.7s' },
-      { left: '84%', top: '46%', ch: '♪', delay: '1.3s' },
-    ]
-    for (const n of notes) {
-      const el = document.createElement('span')
-      el.className = 'dsh-tweakeroo-aurora-note'
-      el.style.left = n.left
-      el.style.top = n.top
-      el.style.animationDelay = n.delay
-      el.textContent = n.ch
-      frag.appendChild(el)
-    }
-  } else {
-    for (const s of STAR_COORDS) {
-      const dot = document.createElement('span')
-      dot.className = 'dsh-tweakeroo-effort-star'
-      dot.style.left = s.left
-      dot.style.top = s.top
-      dot.style.animationDelay = s.delay
-      frag.appendChild(dot)
-    }
+function triggerMaxBurst(burstEl, pct) {
+  if (!burstEl) return
+  burstEl.style.left = knobOffsetOf(pct)
+  const sparks = burstEl.children
+  for (let i = 0; i < sparks.length; i++) {
+    const y = (i - 2) * 5
+    const x = -42 + Math.abs(i - 2) * 12
+    playOneShotAnim(sparks[i], [
+      { transform: 'translate(0,0) scale(.55)', opacity: 0 },
+      { transform: `translate(${x * 0.22}px,${y * 0.22}px) scale(1)`, opacity: 1, offset: 0.1 },
+      { transform: `translate(${x * 0.76}px,${y * 0.76}px) scale(.88)`, opacity: 0.95, offset: 0.48 },
+      { transform: `translate(${x}px,${y}px) scale(.38)`, opacity: 0 },
+    ], 520 - 16 * Math.abs(i - 2))
   }
-  return frag
+}
+
+function buildStarfieldWidget() {
+  const widget = document.createElement('div')
+  widget.className = WIDGET_CLASS
+  widget.setAttribute(TRACK_ATTR, '1')
+  widget.setAttribute('data-twinkle', '1')
+
+  const track = document.createElement('div')
+  track.className = 'tces-track'
+  track.setAttribute('role', 'slider')
+  track.setAttribute('aria-label', 'Reasoning effort')
+
+  const visuals = document.createElement('div')
+  visuals.className = 'tces-visuals'
+
+  const fill = document.createElement('div')
+  fill.className = 'tces-fill'
+
+  const energy = document.createElement('div')
+  energy.className = 'tces-energy'
+  const sweep = document.createElement('div')
+  sweep.className = 'tces-energy-sweep'
+  energy.appendChild(sweep)
+
+  const starsLayer = document.createElement('div')
+  starsLayer.className = 'tces-stars'
+
+  // Far-field parallax layer (8 slower distant stars)
+  const farField = document.createElement('span')
+  farField.className = 'tces-far-field'
+  const farStars = []
+  for (let i = 0; i < 8; i++) {
+    const fs = document.createElement('span')
+    fs.className = 'tces-far-star'
+    const dur = starDurationFor(i)
+    fs.style.top = `${8 + 83 * starHash01(i, 113)}%`
+    fs.style.animationDuration = `${dur.toFixed(3)}s`
+    fs.style.animationDelay = `${starDelayFor(i, dur).toFixed(3)}s`
+    farField.appendChild(fs)
+    farStars.push(fs)
+  }
+  starsLayer.appendChild(farField)
+
+  // Periodic shooting meteor
+  const meteor = document.createElement('span')
+  meteor.className = 'tces-meteor'
+  starsLayer.appendChild(meteor)
+
+  // 22 foreground sweeping stars (every 3rd gets 4-point glint)
+  const stars = []
+  let lapCount = 0
+  for (let i = 0; i < PARTICLES.length; i++) {
+    const p = PARTICLES[i]
+    const dur = starDurationFor(i)
+    const starEl = document.createElement('span')
+    starEl.className = i % 3 === 0 ? 'tces-star tces-glint' : 'tces-star'
+    starEl.style.top = `${p.y.toFixed(2)}%`
+    starEl.style.animationDuration = `${dur.toFixed(3)}s`
+    starEl.style.animationDelay = `${starDelayFor(i, dur).toFixed(3)}s`
+    starEl.style.setProperty('--tces-glint-period', `${(1.7 + 1.4 * starHash01(i, 47)).toFixed(2)}s`)
+    starEl.style.setProperty('--tces-glint-delay', `${(-3 * starHash01(i, 79)).toFixed(2)}s`)
+
+    const dot = document.createElement('span')
+    dot.className = 'tces-star-dot'
+    const baseBrightness = starBrightnessFor(i)
+    dot.style.setProperty('--tces-b', baseBrightness.toFixed(3))
+    starEl.appendChild(dot)
+    starsLayer.appendChild(starEl)
+    stars.push({ el: starEl, dot, rank: i, baseBrightness })
+  }
+
+  starsLayer.addEventListener('animationiteration', (ev) => {
+    if (ev.target === stars[0]?.el) {
+      lapCount++
+      if (widget.getAttribute('data-energy') === '1' && widget.getAttribute('data-stars-off') !== '1' && lapCount % 3 === 1) {
+        meteor.style.top = `${30 + 40 * starHash01(lapCount, 45)}%`
+        playOneShotAnim(meteor, [
+          { transform: 'translateX(0%)', opacity: 0 },
+          { transform: 'translateX(-12%)', opacity: 1, offset: 0.12 },
+          { transform: 'translateX(-85%)', opacity: 1, offset: 0.85 },
+          { transform: 'translateX(-100%)', opacity: 0 },
+        ], 780)
+      }
+    }
+  })
+
+  visuals.appendChild(fill)
+  visuals.appendChild(energy)
+  visuals.appendChild(starsLayer)
+  track.appendChild(visuals)
+
+  const burstPlane = document.createElement('span')
+  burstPlane.className = 'tces-burst-plane'
+  const burst = document.createElement('span')
+  burst.className = 'tces-burst'
+  for (let i = 0; i < 5; i++) burst.appendChild(document.createElement('i'))
+  burstPlane.appendChild(burst)
+  track.appendChild(burstPlane)
+
+  const knobMotion = document.createElement('div')
+  knobMotion.className = 'tces-knob-motion'
+  const knob = document.createElement('div')
+  knob.className = 'tces-knob'
+  knobMotion.appendChild(knob)
+  track.appendChild(knobMotion)
+
+  widget.appendChild(track)
+  widget._parts = {
+    track,
+    visuals,
+    fill,
+    energy,
+    starsLayer,
+    stars,
+    farStars,
+    burstPlane,
+    burst,
+    knobMotion,
+    lastIdx: null,
+  }
+  return widget
 }
 
 export function installEffortSliderEngine(ctx, effortStore) {
@@ -309,128 +546,191 @@ export function installEffortSliderEngine(ctx, effortStore) {
   let disposed = false
   let restoreSwap = null
   let activeBindings = null
+  let unsubDirectory = null
   let clickListenerBound = false
   let scanTimer = null
+  let scanTimerLate = null
 
-  function paintTrack(row, bg, fillEl, fxEl, knobEl, valueSpan, efforts, idx, ratioOverride) {
+  function paintWidget(widget, valueSpan, efforts, idx, ratioOverride, effortLabels) {
+    const parts = widget._parts
+    if (!parts) return
     const cfg = effortStore.getSnapshot()
     const pal = ACCENT_PALETTES[cfg.accent] ?? ACCENT_PALETTES.violet
     const effort = efforts[idx]
-    const progress = typeof ratioOverride === 'number'
-      ? Math.max(0, Math.min(1, ratioOverride))
+    const pct = typeof ratioOverride === 'number'
+      ? clamp01(ratioOverride)
       : progressForIndex(idx, efforts.length, effort)
-    const isOff = isOffEffort(effort) && progress < 0.05
-    const isTop = idx === efforts.length - 1 && !isOff
+    const isOff = isOffEffort(effort) && pct < 0.05
+    const energy = isOff ? 0 : energyFor(pct)
+    const starsEnabled = cfg.starfield !== false && !isOff && pct > 0.05
+    const offset = knobOffsetOf(pct)
 
-    fillEl.style.background = pal.grad
-    fillEl.style.width = isOff ? '0%' : `${Math.max(10, Math.round(progress * 100))}%`
-    fillEl.style.opacity = isOff ? '0' : '1'
-    fillEl.style.boxShadow = isTop && cfg.starfield !== false ? `0 0 12px ${pal.glow}` : 'none'
+    widget.setAttribute('data-energy', energy > 0 ? '1' : '0')
+    widget.setAttribute('data-stars-off', starsEnabled ? '0' : '1')
+    widget.setAttribute('data-twinkle', starsEnabled ? '1' : '0')
+    widget.setAttribute('data-knob', cfg.knobShape || 'circle')
+    widget.style.setProperty('--tces-energy', energy.toFixed(3))
+    widget.style.setProperty('--tces-glow', pal.glowRgb)
 
-    const modeKey = `${cfg.style}:${cfg.accent}:${efforts.length}`
-    if (fxEl.getAttribute('data-fx-key') !== modeKey) {
-      fxEl.setAttribute('data-fx-key', modeKey)
-      fxEl.innerHTML = ''
-      fxEl.appendChild(buildFxLayer(cfg.style, pal, efforts.length))
-    }
+    parts.visuals.style.setProperty('--tces-fill-edge', isOff ? '0px' : offset)
+    parts.burstPlane.style.setProperty('--tces-live-knob', offset)
+    parts.fill.style.backgroundImage = fillBackgroundFor(pct, pal)
+    parts.energy.style.backgroundImage = pal.energyGrad
+    parts.knobMotion.style.transform = `translateX(${(pct * 100).toFixed(3)}%)`
 
-    // Tier superellipse nodes for aurora style
-    bg.querySelectorAll('.dsh-tweakeroo-tier-node').forEach((n) => n.remove())
-    if (cfg.style === 'aurora' && efforts.length > 1) {
+    // Tick marks for each effort level (only show unreached ticks subtly)
+    parts.track.querySelectorAll('.tces-tick').forEach((n) => n.remove())
+    if (efforts.length > 1) {
       for (let i = 0; i < efforts.length; i++) {
-        const node = document.createElement('span')
-        node.className = 'dsh-tweakeroo-tier-node'
-        node.style.left = `${Math.round((i / (efforts.length - 1)) * 88 + 6)}%`
-        bg.appendChild(node)
+        const p = i / (efforts.length - 1)
+        if (p <= pct + 0.01) continue
+        const tick = document.createElement('span')
+        tick.className = 'tces-tick'
+        tick.style.left = knobOffsetOf(p)
+        parts.track.insertBefore(tick, parts.burstPlane)
       }
     }
 
-    const showFx = cfg.starfield !== false && !isOff && (cfg.style === 'mosaic' || progress >= 0.6)
-    fxEl.style.opacity = showFx ? '1' : '0'
-
-    if (knobEl) {
-      knobEl.setAttribute('data-shape', cfg.knobShape || 'pill')
-      knobEl.style.opacity = isOff || cfg.style === 'codex' ? '0' : '0.92'
+    // Dynamic starfield density + playbackRate speed scaling (continuous right->left sweep!)
+    const starOpacity = starsEnabled ? (0.62 + 0.38 * energy) : 0
+    parts.starsLayer.style.opacity = starOpacity.toFixed(3)
+    const rate = speedFor(pct)
+    const progress = clamp01((pct - 0.15) / 0.85)
+    const glow = 0.45 + 0.55 * progress
+    if (starsEnabled) {
+      const tFar = clamp01((pct - ENERGY_END) / (1 - ENERGY_END))
+      const farRate = rate * (0.32 + 0.28 * tFar * tFar * (3 - 2 * tFar))
+      for (let k = 0; k < parts.farStars.length; k++) {
+        setElementAnimRate(parts.farStars[k], farRate)
+      }
+      for (let i = 0; i < parts.stars.length; i++) {
+        const s = parts.stars[i]
+        const vis = clamp01((progress - s.rank / parts.stars.length) / 0.24)
+        s.dot.style.opacity = (s.baseBrightness * glow * vis).toFixed(3)
+        setElementAnimRate(s.el, rate)
+      }
     }
 
+    // Starburst on entering top tier
+    if (starsEnabled && parts.lastIdx !== null && parts.lastIdx !== idx && idx === efforts.length - 1 && efforts.length > 1) {
+      triggerMaxBurst(parts.burst, pct)
+    }
+    parts.lastIdx = idx
+
     if (valueSpan) {
-      const tint = resolveEffortColor(effort, progress, cfg.accent)
+      if (typeof ratioOverride === 'number' && effortLabels && effortLabels[effort]) {
+        valueSpan.textContent = effortLabels[effort]
+      }
+      const tint = resolveEffortColor(effort, pct, cfg.accent)
       valueSpan.style.color = tint ?? ''
       valueSpan.style.fontWeight = tint ? '600' : ''
     }
   }
 
+  function resolveLiveBindings() {
+    if (activeBindings && activeBindings.directory) return activeBindings
+    try {
+      const sessions = serviceOf(ctx, 'sessions')
+      const modelDirs = serviceOf(ctx, 'modelDirectories')
+      if (!sessions || !modelDirs || typeof modelDirs.directoryFor !== 'function') return null
+      const byId = sessions.list?.getSnapshot?.()?.byId
+      if (!byId || typeof byId !== 'object') return null
+      const mainRow = Object.values(byId).find((row) => (row?.retainedBy?.mainView ?? 0) > 0)
+      if (!mainRow?.id) return null
+      const dir = modelDirs.directoryFor(mainRow.id)
+      if (!dir || !dir.store) return null
+      bindDirectory(dir.store)
+      activeBindings = {
+        directory: dir.store,
+        select: (selection) => dir.select(selection),
+        locked: false,
+      }
+      return activeBindings
+    } catch {
+      return null
+    }
+  }
+
   function enhanceOpenEffortRow() {
     scanTimer = null
-    if (disposed || effortStore.getSnapshot().enabled !== true || !activeBindings) return
-    const info = extractCurrentModelAndEfforts(activeBindings.directory)
+    if (disposed || effortStore.getSnapshot().enabled !== true) return
+    const bindings = resolveLiveBindings()
+    if (!bindings) return
+    const info = extractCurrentModelAndEfforts(bindings.directory)
     if (!info) return
     const row = findEffortMenuRow()
-    if (!row) return
+    if (!row || !row.parentElement) return
 
     ensureEffortStyles()
     const { efforts, currentEffort } = info
     const currentIdx = resolveEffortIndex(efforts, currentEffort)
 
-    let bg = row.querySelector('.dsh-tweakeroo-effort-bg')
-    let fillEl
-    let fxEl
-    let knobEl
-    if (!bg) {
-      row.setAttribute(TRACK_ATTR, '1')
-      bg = document.createElement('div')
-      bg.className = 'dsh-tweakeroo-effort-bg'
-      fillEl = document.createElement('div')
-      fillEl.className = 'dsh-tweakeroo-effort-fill'
-      fxEl = document.createElement('div')
-      fxEl.className = 'dsh-tweakeroo-effort-fx'
-      knobEl = document.createElement('span')
-      knobEl.className = 'dsh-tweakeroo-effort-knob'
-      fillEl.appendChild(fxEl)
-      fillEl.appendChild(knobEl)
-      bg.appendChild(fillEl)
-      row.insertBefore(bg, row.firstChild)
+    const nextEl = row.nextElementSibling
+    let widget = nextEl && nextEl.classList?.contains(WIDGET_CLASS) ? nextEl : null
+    if (!widget) {
+      row.parentElement.querySelectorAll(`.${WIDGET_CLASS}`).forEach((el) => el.remove())
+      widget = buildStarfieldWidget()
+      row.insertAdjacentElement('afterend', widget)
 
+      widget.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation() })
+      widget.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation() })
+
+      const parent = row.parentElement
+      if (typeof MutationObserver === 'function' && parent) {
+        const obs = new MutationObserver(() => {
+          if (!row.isConnected) {
+            widget.remove()
+            obs.disconnect()
+          }
+        })
+        obs.observe(parent, { childList: true })
+      }
+
+      const { track, knobMotion } = widget._parts
       let dragState = null
-      row.addEventListener('pointerdown', (e) => {
+      const pctFromClientX = (clientX, rect) => {
+        const usable = Math.max(1, rect.width - KNOB_SIZE)
+        return clamp01((clientX - rect.left - KNOB_RADIUS) / usable)
+      }
+
+      track.addEventListener('pointerdown', (e) => {
         if (e.button !== undefined && e.button !== 0) return
+        e.preventDefault()
+        e.stopPropagation()
         if (activeBindings?.locked) return
         const latest = extractCurrentModelAndEfforts(activeBindings.directory)
         if (!latest) return
-        const rect = row.getBoundingClientRect()
+        const rect = track.getBoundingClientRect()
+        const ratio = pctFromClientX(e.clientX, rect)
+        const nextIdx = effortIndexFromRatio(latest.efforts, ratio)
         dragState = {
           active: true,
-          moved: false,
           pointerId: e.pointerId,
-          startX: e.clientX,
-          left: rect.left,
-          width: Math.max(1, rect.width),
+          rect,
           info: latest,
-          chosenIdx: resolveEffortIndex(latest.efforts, latest.currentEffort),
+          chosenIdx: nextIdx,
         }
+        try { track.setPointerCapture?.(e.pointerId) } catch { /* ignore */ }
+        knobMotion.style.transition = 'none'
+        paintWidget(widget, findValueSpan(row), latest.efforts, nextIdx, ratio, latest.effortLabels)
       })
-      row.addEventListener('pointermove', (e) => {
+
+      track.addEventListener('pointermove', (e) => {
         if (!dragState || !dragState.active) return
-        if (!dragState.moved) {
-          if (Math.abs(e.clientX - dragState.startX) < 5) return
-          dragState.moved = true
-          try { row.setPointerCapture?.(dragState.pointerId) } catch { /* ignore */ }
-          fillEl.style.transition = 'none'
-        }
-        const ratio = Math.max(0, Math.min(1, (e.clientX - dragState.left) / dragState.width))
+        const ratio = pctFromClientX(e.clientX, dragState.rect)
         const nextIdx = effortIndexFromRatio(dragState.info.efforts, ratio)
         dragState.chosenIdx = nextIdx
-        paintTrack(row, bg, fillEl, fxEl, knobEl, findValueSpan(row), dragState.info.efforts, nextIdx, ratio)
+        paintWidget(widget, findValueSpan(row), dragState.info.efforts, nextIdx, ratio, dragState.info.effortLabels)
       })
+
       const finish = () => {
         if (!dragState || !dragState.active) return
         const d = dragState
         dragState = null
-        if (!d.moved) return
-        try { row.releasePointerCapture?.(d.pointerId) } catch { /* ignore */ }
-        fillEl.style.transition = 'width 190ms cubic-bezier(0.32, 1.35, 0.56, 1), opacity 160ms ease, box-shadow 200ms ease'
+        try { track.releasePointerCapture?.(d.pointerId) } catch { /* ignore */ }
+        knobMotion.style.transition = 'transform 170ms cubic-bezier(0.25,1.15,0.5,1)'
         const chosenEffort = d.info.efforts[d.chosenIdx]
-        paintTrack(row, bg, fillEl, fxEl, knobEl, findValueSpan(row), d.info.efforts, d.chosenIdx)
+        paintWidget(widget, findValueSpan(row), d.info.efforts, d.chosenIdx, undefined, d.info.effortLabels)
         if (chosenEffort && chosenEffort !== d.info.currentEffort && typeof activeBindings?.select === 'function') {
           void activeBindings.select({
             provider: d.info.provider,
@@ -438,30 +738,47 @@ export function installEffortSliderEngine(ctx, effortStore) {
             reasoningEffort: chosenEffort,
           })
         }
-        const swallowClick = (ev) => {
-          ev.stopPropagation()
-          ev.preventDefault()
-        }
-        row.addEventListener('click', swallowClick, { capture: true, once: true })
-        setTimeout(() => row.removeEventListener('click', swallowClick, { capture: true }), 80)
       }
-      row.addEventListener('pointerup', finish)
-      row.addEventListener('pointercancel', finish)
-    } else {
-      fillEl = bg.querySelector('.dsh-tweakeroo-effort-fill')
-      fxEl = bg.querySelector('.dsh-tweakeroo-effort-fx')
-      knobEl = bg.querySelector('.dsh-tweakeroo-effort-knob')
+      track.addEventListener('pointerup', finish)
+      track.addEventListener('pointercancel', finish)
     }
 
-    if (fillEl && fxEl) {
-      paintTrack(row, bg, fillEl, fxEl, knobEl, findValueSpan(row), efforts, currentIdx)
+    paintWidget(widget, findValueSpan(row), efforts, currentIdx)
+  }
+
+  function scheduleScan() {
+    if (disposed || effortStore.getSnapshot().enabled !== true) return
+    if (scanTimer !== null) clearTimeout(scanTimer)
+    if (scanTimerLate !== null) clearTimeout(scanTimerLate)
+    scanTimer = setTimeout(enhanceOpenEffortRow, 30)
+    scanTimerLate = setTimeout(() => {
+      scanTimerLate = null
+      enhanceOpenEffortRow()
+    }, 160)
+  }
+
+  function clearScanTimers() {
+    if (scanTimer !== null) { clearTimeout(scanTimer); scanTimer = null }
+    if (scanTimerLate !== null) { clearTimeout(scanTimerLate); scanTimerLate = null }
+  }
+
+  function bindDirectory(directory) {
+    if (activeBindings?.directory === directory && unsubDirectory) return
+    if (unsubDirectory) {
+      try { unsubDirectory() } catch { /* ignore */ }
+      unsubDirectory = null
+    }
+    if (directory && typeof directory.subscribe === 'function') {
+      unsubDirectory = directory.subscribe(() => {
+        if (!disposed && effortStore.getSnapshot().enabled === true) {
+          scheduleScan()
+        }
+      })
     }
   }
 
   function onDocClick() {
-    if (disposed || effortStore.getSnapshot().enabled !== true) return
-    if (scanTimer !== null) clearTimeout(scanTimer)
-    scanTimer = setTimeout(enhanceOpenEffortRow, 45)
+    scheduleScan()
   }
 
   function createModelWrapper(Inner) {
@@ -469,6 +786,7 @@ export function installEffortSliderEngine(ctx, effortStore) {
     const h = React.createElement
     return function TweakerooModelSelectWrapper(props) {
       if (props && props.directory && typeof props.select === 'function') {
+        bindDirectory(props.directory)
         activeBindings = { directory: props.directory, select: props.select, locked: Boolean(props.locked) }
       }
       return h(Inner, props)
@@ -483,7 +801,11 @@ export function installEffortSliderEngine(ctx, effortStore) {
         document.removeEventListener('click', onDocClick, true)
         clickListenerBound = false
       }
-      if (scanTimer !== null) { clearTimeout(scanTimer); scanTimer = null }
+      clearScanTimers()
+      if (unsubDirectory) {
+        try { unsubDirectory() } catch { /* ignore */ }
+        unsubDirectory = null
+      }
       if (restoreSwap) {
         const r = restoreSwap
         restoreSwap = null
@@ -497,16 +819,19 @@ export function installEffortSliderEngine(ctx, effortStore) {
       document.addEventListener('click', onDocClick, true)
       clickListenerBound = true
     }
-    if (restoreSwap) return
-    const entries = slots.entries('conversation.input.model') || []
-    const target = entries.find((entry) => typeof entry?.component === 'function')
-    if (!target) return
-    const originalComponent = target.component
-    const wrapped = createModelWrapper(originalComponent)
-    target.component = wrapped
-    restoreSwap = () => {
-      if (target.component === wrapped) target.component = originalComponent
+    if (!restoreSwap) {
+      const entries = slots.entries('conversation.input.model') || []
+      const target = entries.find((entry) => isReactComponent(entry?.component))
+      if (target) {
+        const originalComponent = target.component
+        const wrapped = createModelWrapper(originalComponent)
+        target.component = wrapped
+        restoreSwap = () => {
+          if (target.component === wrapped) target.component = originalComponent
+        }
+      }
     }
+    scheduleScan()
   }
 
   const unsubInject = slots.inject('conversation.input.model', () => {
@@ -537,7 +862,11 @@ export function installEffortSliderEngine(ctx, effortStore) {
       document.removeEventListener('click', onDocClick, true)
       clickListenerBound = false
     }
-    if (scanTimer !== null) { clearTimeout(scanTimer); scanTimer = null }
+    clearScanTimers()
+    if (unsubDirectory) {
+      try { unsubDirectory() } catch { /* ignore */ }
+      unsubDirectory = null
+    }
     if (restoreSwap) {
       const r = restoreSwap
       restoreSwap = null

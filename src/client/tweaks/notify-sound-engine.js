@@ -9,7 +9,7 @@
 //   3. User questions (`pendingInteraction` kind question)
 // - Built-in Web Audio API synthesized chimes + custom local audio files (~/.dsh/tweakeroo/sounds/).
 
-import { serviceOf } from '../services.js'
+import { apiOrigin, serviceOf } from '../services.js'
 import { t } from '../i18n.js'
 
 export const TWEAKEROO_NOTIFY_SOUND_KEY = 'dsh-tweakeroo:notify-sound'
@@ -27,14 +27,20 @@ export const BUILTIN_SOUND_IDS = Object.freeze([
 
 export const DEFAULT_NOTIFY_SOUND_SETTINGS = Object.freeze({
   turnCompleteNotify: 'off', // 'off' | 'unfocused' | 'always'
-  approvalNotify: false,
-  questionNotify: false,
+  approvalNotify: 'off',     // 'off' | 'unfocused' | 'always'
+  questionNotify: 'off',     // 'off' | 'unfocused' | 'always'
   soundTrigger: 'always', // 'always' | 'unfocused'
   soundVolume: 0.7,
   soundTurnComplete: 'none',
   soundApproval: 'none',
   soundQuestion: 'none',
 })
+
+function sanitizeNotifyMode(val) {
+  if (val === 'unfocused' || val === 'always') return val
+  if (val === true) return 'always'
+  return 'off'
+}
 
 function sanitizeSoundId(val) {
   if (typeof val !== 'string') return 'none'
@@ -51,11 +57,9 @@ export function parseNotifySoundSettings(raw) {
     if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_NOTIFY_SOUND_SETTINGS }
     const vol = Number(parsed.soundVolume)
     return {
-      turnCompleteNotify: parsed.turnCompleteNotify === 'unfocused' || parsed.turnCompleteNotify === 'always'
-        ? parsed.turnCompleteNotify
-        : 'off',
-      approvalNotify: parsed.approvalNotify === true,
-      questionNotify: parsed.questionNotify === true,
+      turnCompleteNotify: sanitizeNotifyMode(parsed.turnCompleteNotify),
+      approvalNotify: sanitizeNotifyMode(parsed.approvalNotify),
+      questionNotify: sanitizeNotifyMode(parsed.questionNotify),
       soundTrigger: parsed.soundTrigger === 'unfocused' ? 'unfocused' : 'always',
       soundVolume: Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : 0.7,
       soundTurnComplete: sanitizeSoundId(parsed.soundTurnComplete),
@@ -70,8 +74,8 @@ export function parseNotifySoundSettings(raw) {
 export function hasAnyNotifyOrSoundEnabled(cfg) {
   if (!cfg) return false
   return cfg.turnCompleteNotify !== 'off'
-    || cfg.approvalNotify === true
-    || cfg.questionNotify === true
+    || cfg.approvalNotify !== 'off'
+    || cfg.questionNotify !== 'off'
     || cfg.soundTurnComplete !== 'none'
     || cfg.soundApproval !== 'none'
     || cfg.soundQuestion !== 'none'
@@ -147,17 +151,43 @@ export function classifyPendingInteraction(interaction) {
 }
 
 let sharedAudioCtx = null
+let unlockBound = false
+const activeHtmlAudios = new Set()
+
 function getAudioContext() {
   if (typeof window === 'undefined') return null
   const Ctor = window.AudioContext || window.webkitAudioContext
   if (!Ctor) return null
-  if (!sharedAudioCtx) {
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
     try { sharedAudioCtx = new Ctor() } catch { return null }
   }
-  if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
-    sharedAudioCtx.resume().catch(() => {})
-  }
   return sharedAudioCtx
+}
+
+function ensureAudioUnlocked() {
+  if (unlockBound || typeof window === 'undefined') return
+  unlockBound = true
+  const unlock = () => {
+    const ctx = getAudioContext()
+    if (!ctx) return
+    if (ctx.state === 'running') {
+      window.removeEventListener('pointerdown', unlock, true)
+      window.removeEventListener('keydown', unlock, true)
+      unlockBound = false
+      return
+    }
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      ctx.resume().then(() => {
+        if (ctx.state === 'running') {
+          window.removeEventListener('pointerdown', unlock, true)
+          window.removeEventListener('keydown', unlock, true)
+          unlockBound = false
+        }
+      }).catch(() => {})
+    }
+  }
+  window.addEventListener('pointerdown', unlock, { capture: true, passive: true })
+  window.addEventListener('keydown', unlock, { capture: true, passive: true })
 }
 
 function playTone(audioCtx, { freq, freqEnd, start, duration, type = 'sine', gain = 0.25 }) {
@@ -177,29 +207,9 @@ function playTone(audioCtx, { freq, freqEnd, start, duration, type = 'sine', gai
   osc.stop(start + duration + 0.02)
 }
 
-export function playNotificationSound(soundId, volume = 0.7) {
-  if (!soundId || soundId === 'none') return false
-  const vol = Math.max(0, Math.min(1, Number.isFinite(Number(volume)) ? Number(volume) : 0.7))
-  if (vol <= 0) return false
-
-  if (soundId.startsWith('custom:')) {
-    if (typeof Audio === 'undefined') return false
-    const filename = soundId.slice('custom:'.length)
-    if (!filename) return false
-    try {
-      const audio = new Audio(`${SOUNDS_API_ROUTE}?file=${encodeURIComponent(filename)}`)
-      audio.volume = vol
-      audio.play().catch(() => {})
-      return true
-    } catch {
-      return false
-    }
-  }
-
-  const audioCtx = getAudioContext()
-  if (!audioCtx) return false
-  const now = audioCtx.currentTime
-  const g = 0.32 * vol
+function scheduleBuiltinSound(audioCtx, soundId, vol) {
+  const now = (Number.isFinite(audioCtx.currentTime) ? audioCtx.currentTime : 0) + 0.015
+  const g = 0.36 * vol
 
   switch (soundId) {
     case 'chime':
@@ -229,6 +239,43 @@ export function playNotificationSound(soundId, volume = 0.7) {
     default:
       return false
   }
+}
+
+export function playNotificationSound(soundId, volume = 0.7) {
+  if (!soundId || soundId === 'none') return false
+  const vol = Math.max(0, Math.min(1, Number.isFinite(Number(volume)) ? Number(volume) : 0.7))
+  if (vol <= 0) return false
+
+  if (soundId.startsWith('custom:')) {
+    if (typeof Audio === 'undefined') return false
+    const filename = soundId.slice('custom:'.length)
+    if (!filename) return false
+    try {
+      const audio = new Audio(`${apiOrigin()}${SOUNDS_API_ROUTE}?file=${encodeURIComponent(filename)}`)
+      audio.volume = vol
+      activeHtmlAudios.add(audio)
+      const cleanup = () => { activeHtmlAudios.delete(audio) }
+      audio.addEventListener?.('ended', cleanup, { once: true })
+      audio.addEventListener?.('error', cleanup, { once: true })
+      const p = audio.play()
+      if (p && typeof p.catch === 'function') p.catch(cleanup)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  if (!BUILTIN_SOUND_IDS.includes(soundId)) return false
+  const audioCtx = getAudioContext()
+  if (!audioCtx) return false
+
+  if (audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
+    audioCtx.resume().then(() => {
+      scheduleBuiltinSound(audioCtx, soundId, vol)
+    }).catch(() => {})
+    return true
+  }
+  return scheduleBuiltinSound(audioCtx, soundId, vol)
 }
 
 export function isWindowUnfocused() {
@@ -262,17 +309,22 @@ export function sendDesktopNotification({ title, body, sessionId, ctx }) {
 }
 
 export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
-  const uiSession = serviceOf(ctx, 'uiSession')
   const sessions = serviceOf(ctx, 'sessions')
-  let statusSource = null
-  try {
-    statusSource = uiSession?.sessionStatus ?? null
-  } catch {
-    return () => {}
+  const listSource = sessions?.list && typeof sessions.list.subscribe === 'function' && typeof sessions.list.getSnapshot === 'function'
+    ? sessions.list
+    : null
+
+  function resolveUiSessionStatus(targetCtx) {
+    const uis = targetCtx?.uiSession ?? serviceOf(targetCtx, 'uiSession')
+    if (!uis) return null
+    try {
+      const src = uis.sessionStatus
+      if (src && typeof src.subscribe === 'function' && typeof src.getSnapshot === 'function') return src
+    } catch { /* uiSession not injected on this context */ }
+    return null
   }
-  if (!statusSource || typeof statusSource.subscribe !== 'function' || typeof statusSource.getSnapshot !== 'function') {
-    return () => {}
-  }
+
+  let statusSource = resolveUiSessionStatus(ctx)
 
   const playFn = typeof hooks.playSound === 'function' ? hooks.playSound : playNotificationSound
   const notifyFn = typeof hooks.sendNotification === 'function' ? hooks.sendNotification : sendDesktopNotification
@@ -280,7 +332,11 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
 
   let disposed = false
   let unsubStatus = null
-  const prevState = new Map() // sessionId -> { running: boolean, pendingKey: string | null }
+  let unsubList = null
+  let unsubRemote = null
+  let remoteSource = null
+  const prevRunning = new Map() // sessionId -> boolean
+  const prevPending = new Map() // sessionId -> string | null
 
   function sessionTitle(sessionId) {
     const row = sessions?.list?.getSnapshot?.()?.byId?.[sessionId]
@@ -293,14 +349,10 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
     const unfocused = unfocusedFn()
 
     // 1. Desktop Notification
-    let shouldNotify = false
-    if (eventType === 'turnComplete') {
-      shouldNotify = cfg.turnCompleteNotify === 'always' || (cfg.turnCompleteNotify === 'unfocused' && unfocused)
-    } else if (eventType === 'approval') {
-      shouldNotify = cfg.approvalNotify === true
-    } else if (eventType === 'question') {
-      shouldNotify = cfg.questionNotify === true
-    }
+    const notifyMode = eventType === 'turnComplete'
+      ? cfg.turnCompleteNotify
+      : (eventType === 'approval' ? cfg.approvalNotify : cfg.questionNotify)
+    const shouldNotify = notifyMode === 'always' || (notifyMode === 'unfocused' && unfocused)
 
     if (shouldNotify) {
       const sTitle = sessionTitle(sessionId)
@@ -328,66 +380,148 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
     }
   }
 
-  function seedSnapshot() {
-    prevState.clear()
+  function observeRunningState(sessionId, nextRunning) {
+    const prev = prevRunning.get(sessionId)
+    prevRunning.set(sessionId, nextRunning === true)
+    if (prev === true && nextRunning === false) {
+      handleEvent('turnComplete', sessionId)
+    }
+  }
+
+  function seedFromList() {
+    if (!listSource) return
+    const byId = listSource.getSnapshot()?.byId
+    if (!byId || typeof byId !== 'object') return
+    for (const [id, row] of Object.entries(byId)) {
+      if (!prevRunning.has(id)) {
+        prevRunning.set(id, row?.running === true)
+      }
+    }
+  }
+
+  function onListChange() {
+    if (disposed || !listSource) return
+    const byId = listSource.getSnapshot()?.byId
+    if (!byId || typeof byId !== 'object') return
+    for (const [sessionId, row] of Object.entries(byId)) {
+      observeRunningState(sessionId, row?.running === true)
+    }
+  }
+
+  function seedFromStatus() {
+    if (!statusSource) return
     const snap = statusSource.getSnapshot()
     if (!snap || typeof snap.forEach !== 'function') return
     snap.forEach((st, sessionId) => {
-      prevState.set(sessionId, {
-        running: st?.running === true,
-        pendingKey: st?.pendingInteraction?.key ?? null,
-      })
+      if (typeof st?.running === 'boolean') {
+        prevRunning.set(sessionId, st.running === true)
+      }
+      prevPending.set(sessionId, st?.pendingInteraction?.key ?? null)
     })
   }
 
   function onStatusChange() {
-    if (disposed) return
+    if (disposed || !statusSource) return
     const snap = statusSource.getSnapshot()
     if (!snap || typeof snap.forEach !== 'function') return
     snap.forEach((st, sessionId) => {
-      const prev = prevState.get(sessionId)
-      const nextRunning = st?.running === true
-      const nextPending = st?.pendingInteraction
-      const nextPendingKey = nextPending?.key ?? null
-
-      if (prev) {
-        if (prev.running === true && nextRunning === false) {
-          handleEvent('turnComplete', sessionId)
-        }
-        if (nextPending && nextPendingKey && nextPendingKey !== prev.pendingKey) {
-          const kind = classifyPendingInteraction(nextPending)
-          if (kind === 'approval') handleEvent('approval', sessionId)
-          else if (kind === 'question') handleEvent('question', sessionId)
-        }
+      if (typeof st?.running === 'boolean') {
+        observeRunningState(sessionId, st.running === true)
       }
-      prevState.set(sessionId, { running: nextRunning, pendingKey: nextPendingKey })
+      const prevKey = prevPending.get(sessionId)
+      const nextPending = st?.pendingInteraction
+      const nextKey = nextPending?.key ?? null
+      if (nextPending && nextKey && nextKey !== prevKey) {
+        const kind = classifyPendingInteraction(nextPending)
+        if (kind === 'approval') handleEvent('approval', sessionId)
+        else if (kind === 'question') handleEvent('question', sessionId)
+      }
+      prevPending.set(sessionId, nextKey)
     })
+  }
+
+  function unsubscribeAllSources() {
+    if (unsubStatus) { try { unsubStatus() } catch { /* ignore */ } unsubStatus = null }
+    if (unsubList) { try { unsubList() } catch { /* ignore */ } unsubList = null }
+    if (unsubRemote) { try { unsubRemote() } catch { /* ignore */ } unsubRemote = null }
+    prevRunning.clear()
+    prevPending.clear()
   }
 
   function syncSubscription() {
     if (disposed) return
     const active = hasAnyNotifyOrSoundEnabled(notifyStore.getSnapshot())
-    if (active && !unsubStatus) {
-      seedSnapshot()
-      unsubStatus = statusSource.subscribe(onStatusChange)
-    } else if (!active && unsubStatus) {
-      try { unsubStatus() } catch { /* ignore */ }
-      unsubStatus = null
-      prevState.clear()
+    if (active) {
+      ensureAudioUnlocked()
+      if (listSource && !unsubList) {
+        seedFromList()
+        unsubList = listSource.subscribe(onListChange)
+      }
+      if (statusSource && !unsubStatus) {
+        seedFromStatus()
+        unsubStatus = statusSource.subscribe(onStatusChange)
+      }
+      if (remoteSource && typeof remoteSource.$on === 'function' && !unsubRemote) {
+        try {
+          unsubRemote = remoteSource.$on('api-session/status', (sessionId, running) => {
+            if (!disposed && sessionId) observeRunningState(sessionId, running === true)
+          })
+        } catch { unsubRemote = null }
+      }
+    } else {
+      unsubscribeAllSources()
     }
   }
 
   const unsubStore = notifyStore.subscribe(syncSubscription)
   syncSubscription()
 
+  // Attach late-injected uiSession / remote services if available via ctx.inject
+  const extraDisposers = []
+  if (!statusSource && typeof ctx?.inject === 'function') {
+    try {
+      const stopUi = ctx.inject(['uiSession'], (sub) => {
+        const src = resolveUiSessionStatus(sub)
+        if (!src || disposed) return
+        statusSource = src
+        syncSubscription()
+        if (typeof sub?.effect === 'function') {
+          sub.effect(() => () => {
+            if (unsubStatus) { try { unsubStatus() } catch { /* ignore */ } unsubStatus = null }
+            if (statusSource === src) statusSource = null
+          })
+        }
+      })
+      if (typeof stopUi === 'function') extraDisposers.push(stopUi)
+      else if (stopUi && typeof stopUi.dispose === 'function') extraDisposers.push(() => stopUi.dispose())
+    } catch { /* ignore */ }
+  }
+  if (typeof ctx?.inject === 'function') {
+    try {
+      const stopRemote = ctx.inject(['remote'], (sub) => {
+        const rem = sub?.remote ?? serviceOf(sub, 'remote')
+        if (!rem || typeof rem.$on !== 'function' || disposed) return
+        remoteSource = rem
+        syncSubscription()
+        if (typeof sub?.effect === 'function') {
+          sub.effect(() => () => {
+            if (unsubRemote) { try { unsubRemote() } catch { /* ignore */ } unsubRemote = null }
+            if (remoteSource === rem) remoteSource = null
+          })
+        }
+      })
+      if (typeof stopRemote === 'function') extraDisposers.push(stopRemote)
+      else if (stopRemote && typeof stopRemote.dispose === 'function') extraDisposers.push(() => stopRemote.dispose())
+    } catch { /* ignore */ }
+  }
+
   return () => {
     if (disposed) return
     disposed = true
     unsubStore()
-    if (unsubStatus) {
-      try { unsubStatus() } catch { /* ignore */ }
-      unsubStatus = null
+    unsubscribeAllSources()
+    for (const d of extraDisposers) {
+      try { d() } catch { /* ignore */ }
     }
-    prevState.clear()
   }
 }
