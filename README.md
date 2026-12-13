@@ -1,6 +1,7 @@
 # dsh-tweakeroo
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![CI](https://github.com/Joey0609/dsh-tweakeroo/actions/workflows/ci.yml/badge.svg)](https://github.com/Joey0609/dsh-tweakeroo/actions/workflows/ci.yml)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20-339933.svg)](https://nodejs.org/)
 [![DSH](https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.2.0--rc.1-4b6bfb.svg)](https://github.com/deepseek-ai)
 
@@ -112,7 +113,19 @@
 
 ## 安装与开发
 
-### 从本地目录安装到 DeepSeek Harness
+### 通过 npm 安装（发布到 npm 后）
+
+```bash
+dsh plugin --profile web add dsh-tweakeroo
+```
+
+### 通过 GitHub Release 压缩包安装
+
+```bash
+dsh plugin --profile web add https://github.com/Joey0609/dsh-tweakeroo/releases/latest/download/dsh-tweakeroo.tgz
+```
+
+### 从本地源码安装
 
 ```bash
 git clone https://github.com/Joey0609/dsh-tweakeroo.git

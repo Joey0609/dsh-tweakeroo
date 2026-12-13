@@ -1,6 +1,6 @@
 {
   "name": "dsh-tweakeroo",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "All-in-one modular quality-of-life tweaks for DeepSeek Harness: workspace recency sort, folder pin, temp no-workspace chats, Paste Dock, reasoning effort slider/mosaic, smooth streaming, desktop notifications & sound manager, context injection rules, and auto archive cleaner.",
   "license": "MIT",
   "author": "Joey0609",
@@ -79,10 +79,14 @@
       ]
     }
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node --check lib/index.js && node --check lib/client.js",
     "test": "node scripts/build.mjs && node --test test/*.test.mjs",
+    "prepublishOnly": "npm test && npm run check",
     "upstreams:check": "node scripts/check-upstreams.mjs"
   }
 }
