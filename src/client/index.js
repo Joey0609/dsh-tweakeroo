@@ -1,0 +1,209 @@
+// Client composition root for dsh-tweakeroo.
+
+import { serviceOf } from './services.js'
+import { LOCALE_NS, bindLocale, t } from './i18n.js'
+import {
+  WORKSPACE_VIEW_STORAGE_KEY,
+  TWEAKEROO_SETTINGS_STORAGE_KEY,
+  parseWorkspaceViewState,
+  parseTweakerooSettings,
+  createSettingsStore,
+} from './stores/settings-store.js'
+import {
+  TWEAKEROO_PINNED_WORKSPACES_KEY,
+  parsePinnedWorkspaces,
+  createPinnedWorkspacesStore,
+} from './stores/pinned-store.js'
+import {
+  sortWorkspacesByRecency,
+  applyPinnedWorkspaceOrder,
+  installWorkspaceRecencySort,
+} from './tweaks/workspace-sort.js'
+import {
+  installWorkspacePinButtons,
+  registerWorkspacePinContextMenu,
+} from './tweaks/workspace-pin-ui.js'
+import {
+  VIRTUAL_TEMP_WORKSPACE_ID,
+  installTempWorkspaceButton,
+  isTempWorkspaceSessionRow,
+  rememberTempWorkspaceRoot,
+  startTempWorkspaceSession,
+} from './tweaks/temp-workspace-ui.js'
+import {
+  TWEAKEROO_SMOOTH_STREAM_KEY,
+  advanceRevealCount,
+  createSmoothStreamStore,
+  installSmoothStreamEngine,
+  parseSmoothStreamSettings,
+} from './tweaks/smooth-stream-engine.js'
+import {
+  TWEAKEROO_PASTE_DOCK_KEY,
+  createPasteDockStore,
+  formatPasteBadge,
+  installPasteDockEngine,
+  parsePasteDockSettings,
+  shouldInterceptPaste,
+} from './tweaks/paste-dock-engine.js'
+import {
+  TWEAKEROO_EFFORT_SLIDER_KEY,
+  createEffortSliderStore,
+  effortIndexFromRatio,
+  installEffortSliderEngine,
+  isOffEffort,
+  parseEffortSliderSettings,
+  resolveEffortColor,
+  resolveEffortIndex,
+} from './tweaks/effort-slider-engine.js'
+import {
+  TWEAKEROO_NOTIFY_SOUND_KEY,
+  BUILTIN_SOUND_IDS,
+  classifyPendingInteraction,
+  createNotifySoundStore,
+  hasAnyNotifyOrSoundEnabled,
+  installNotifySoundEngine,
+  parseNotifySoundSettings,
+} from './tweaks/notify-sound-engine.js'
+import { createSettingsPanel } from './ui/SettingsApp.js'
+import { normalizeDirPath, getTempDirButtonStates } from './ui/GeneralTab.js'
+
+function apply(ctx) {
+  const storage = typeof localStorage !== 'undefined' ? localStorage : undefined
+  const win = typeof window !== 'undefined' ? window : undefined
+  const settingsStore = createSettingsStore(storage, win)
+  const pinnedStore = createPinnedWorkspacesStore(storage, win)
+  const smoothStore = createSmoothStreamStore(storage, win)
+  const pasteStore = createPasteDockStore(storage, win)
+  const effortStore = createEffortSliderStore(storage, win)
+  const notifyStore = createNotifySoundStore(storage, win)
+
+  ctx.effect(() => bindLocale(ctx), 'tweakeroo: locale')
+
+  ctx.effect(() => {
+    const disposeSort = installWorkspaceRecencySort(ctx, settingsStore, pinnedStore)
+    const disposeButtons = installWorkspacePinButtons(settingsStore, pinnedStore)
+    const disposeTempBtn = installTempWorkspaceButton(ctx, settingsStore)
+    const disposeSmooth = installSmoothStreamEngine(ctx, smoothStore)
+    const disposePaste = installPasteDockEngine(ctx, pasteStore)
+    const disposeEffort = installEffortSliderEngine(ctx, effortStore)
+    let disposeNotify = () => {}
+    if (typeof ctx?.inject === 'function') {
+      const stopInject = ctx.inject(['uiSession'], (sub) => installNotifySoundEngine(sub, notifyStore))
+      if (typeof stopInject === 'function') disposeNotify = stopInject
+    } else {
+      disposeNotify = installNotifySoundEngine(ctx, notifyStore)
+    }
+    return () => {
+      disposeNotify()
+      disposeEffort()
+      disposePaste()
+      disposeSmooth()
+      disposeTempBtn()
+      disposeButtons()
+      disposeSort()
+      notifyStore.dispose()
+      effortStore.dispose()
+      pasteStore.dispose()
+      smoothStore.dispose()
+      pinnedStore.dispose()
+      settingsStore.dispose()
+    }
+  }, 'tweakeroo: workspace-tweaks')
+
+  registerWorkspacePinContextMenu(ctx, settingsStore, pinnedStore)
+
+  const slots = serviceOf(ctx, 'slots')
+  if (slots && typeof slots.inject === 'function' && typeof slots.register === 'function') {
+    const SettingsPanel = createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore, effortStore, notifyStore)
+
+    slots.inject('settings.section', () => {
+      try {
+        return slots.register(
+          {
+            name: 'settings.section',
+            id: 'tweakeroo',
+            order: 90,
+            label: () => t('section.label'),
+            locale: LOCALE_NS,
+          },
+          SettingsPanel,
+        )
+      } catch (error) {
+        console.warn('[dsh-tweakeroo] failed to register settings.section:', error)
+        return () => {}
+      }
+    })
+
+    slots.inject('plugins.bundle.config', () => {
+      try {
+        return slots.register(
+          {
+            name: 'plugins.bundle.config',
+            key: 'dsh-tweakeroo',
+            locale: LOCALE_NS,
+          },
+          (ownerProps) => {
+            if (ownerProps && ownerProps.view === 'summary') return null
+            return React && typeof React.createElement === 'function'
+              ? React.createElement(SettingsPanel)
+              : null
+          },
+        )
+      } catch (error) {
+        console.warn('[dsh-tweakeroo] failed to register plugins.bundle.config:', error)
+        return () => {}
+      }
+    })
+  }
+}
+
+exports.name = 'tweakeroo-client'
+exports.inject = ['workspaces', 'sessions', 'slots']
+exports.apply = apply
+exports.WORKSPACE_VIEW_STORAGE_KEY = WORKSPACE_VIEW_STORAGE_KEY
+exports.TWEAKEROO_SETTINGS_STORAGE_KEY = TWEAKEROO_SETTINGS_STORAGE_KEY
+exports.TWEAKEROO_PINNED_WORKSPACES_KEY = TWEAKEROO_PINNED_WORKSPACES_KEY
+exports.parseWorkspaceViewState = parseWorkspaceViewState
+exports.parseTweakerooSettings = parseTweakerooSettings
+exports.parsePinnedWorkspaces = parsePinnedWorkspaces
+exports.createSettingsStore = createSettingsStore
+exports.createPinnedWorkspacesStore = createPinnedWorkspacesStore
+exports.sortWorkspacesByRecency = sortWorkspacesByRecency
+exports.applyPinnedWorkspaceOrder = applyPinnedWorkspaceOrder
+exports.installWorkspaceRecencySort = installWorkspaceRecencySort
+exports.startTempWorkspaceSession = startTempWorkspaceSession
+exports.installTempWorkspaceButton = installTempWorkspaceButton
+exports.isTempWorkspaceSessionRow = isTempWorkspaceSessionRow
+exports.rememberTempWorkspaceRoot = rememberTempWorkspaceRoot
+exports.VIRTUAL_TEMP_WORKSPACE_ID = VIRTUAL_TEMP_WORKSPACE_ID
+exports.TWEAKEROO_SMOOTH_STREAM_KEY = TWEAKEROO_SMOOTH_STREAM_KEY
+exports.parseSmoothStreamSettings = parseSmoothStreamSettings
+exports.createSmoothStreamStore = createSmoothStreamStore
+exports.advanceRevealCount = advanceRevealCount
+exports.installSmoothStreamEngine = installSmoothStreamEngine
+exports.TWEAKEROO_PASTE_DOCK_KEY = TWEAKEROO_PASTE_DOCK_KEY
+exports.parsePasteDockSettings = parsePasteDockSettings
+exports.createPasteDockStore = createPasteDockStore
+exports.shouldInterceptPaste = shouldInterceptPaste
+exports.formatPasteBadge = formatPasteBadge
+exports.installPasteDockEngine = installPasteDockEngine
+exports.TWEAKEROO_EFFORT_SLIDER_KEY = TWEAKEROO_EFFORT_SLIDER_KEY
+exports.parseEffortSliderSettings = parseEffortSliderSettings
+exports.createEffortSliderStore = createEffortSliderStore
+exports.isOffEffort = isOffEffort
+exports.resolveEffortColor = resolveEffortColor
+exports.resolveEffortIndex = resolveEffortIndex
+exports.effortIndexFromRatio = effortIndexFromRatio
+exports.installEffortSliderEngine = installEffortSliderEngine
+exports.LOCALE_NS = LOCALE_NS
+exports.bindLocale = bindLocale
+exports.t = t
+exports.normalizeDirPath = normalizeDirPath
+exports.getTempDirButtonStates = getTempDirButtonStates
+exports.TWEAKEROO_NOTIFY_SOUND_KEY = TWEAKEROO_NOTIFY_SOUND_KEY
+exports.BUILTIN_SOUND_IDS = BUILTIN_SOUND_IDS
+exports.parseNotifySoundSettings = parseNotifySoundSettings
+exports.hasAnyNotifyOrSoundEnabled = hasAnyNotifyOrSoundEnabled
+exports.createNotifySoundStore = createNotifySoundStore
+exports.classifyPendingInteraction = classifyPendingInteraction
+exports.installNotifySoundEngine = installNotifySoundEngine

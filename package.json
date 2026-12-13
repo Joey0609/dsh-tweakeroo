@@ -1,0 +1,88 @@
+{
+  "name": "dsh-tweakeroo",
+  "version": "0.2.0",
+  "description": "All-in-one modular quality-of-life tweaks for DeepSeek Harness: workspace recency sort, folder pin, temp no-workspace chats, Paste Dock, reasoning effort slider/mosaic, smooth streaming, desktop notifications & sound manager, context injection rules, and auto archive cleaner.",
+  "license": "MIT",
+  "author": "Joey0609",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Joey0609/dsh-tweakeroo.git"
+  },
+  "homepage": "https://github.com/Joey0609/dsh-tweakeroo#readme",
+  "bugs": {
+    "url": "https://github.com/Joey0609/dsh-tweakeroo/issues"
+  },
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "src",
+    "scripts",
+    "cordis.patch.yml",
+    "upstreams.json",
+    "LICENSE",
+    "README.md"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "tweakeroo",
+    "tweaks",
+    "workspace",
+    "paste-dock",
+    "effort-slider",
+    "smooth-stream",
+    "notifications",
+    "sound",
+    "context-injection",
+    "archive-cleaner"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "react": "^18.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
+  },
+  "dsh": {
+    "engines": {
+      "dsh": ">=0.2.0-rc.1"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-session"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node --check lib/index.js && node --check lib/client.js",
+    "test": "node scripts/build.mjs && node --test test/*.test.mjs",
+    "upstreams:check": "node scripts/check-upstreams.mjs"
+  }
+}

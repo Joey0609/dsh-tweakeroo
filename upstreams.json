@@ -1,0 +1,120 @@
+{
+  "schema": "dsh-tweakeroo-upstreams/v1",
+  "description": "Local registry of upstream DSH plugins referenced or adapted by dsh-tweakeroo, used to track version drift and cherry-pick upstream improvements.",
+  "upstreams": [
+    {
+      "name": "dsh-smooth-stream",
+      "owner": "Laplace-bit",
+      "repo": "https://github.com/Laplace-bit/dsh-smooth-stream",
+      "npm": "dsh-smooth-stream",
+      "trackedVersion": "0.8.0",
+      "lastSyncedAt": "2026-12-13",
+      "localFiles": [
+        "src/client/tweaks/smooth-stream-engine.js",
+        "src/client/ui/SmoothStreamTab.js"
+      ],
+      "featuresAdopted": [
+        "Adaptive rAF typewriter pacing (realtime / balanced / silky)",
+        "CSS Custom Highlight API logarithmic fade-in (zero DOM mutation)",
+        "Spring-damped bottom-follow scroll with auto-yield on scroll-up",
+        "Thinking block running/settled fold policy & reduced-motion preference"
+      ]
+    },
+    {
+      "name": "dsh-plugin-smooth-stream",
+      "owner": "SpookySandwich",
+      "repo": "https://github.com/SpookySandwich/dsh-plugin-smooth-stream",
+      "npm": "dsh-plugin-smooth-stream",
+      "trackedVersion": "1.6.9",
+      "lastSyncedAt": "2026-12-13",
+      "localFiles": [
+        "src/client/tweaks/smooth-stream-engine.js"
+      ],
+      "featuresAdopted": [
+        "Lightweight zero-dependency streaming text animation inspiration"
+      ]
+    },
+    {
+      "name": "dsh-injection-manager",
+      "owner": "community",
+      "repo": "https://awesome-dsh-plugin.com/",
+      "npm": "dsh-injection-manager",
+      "trackedVersion": "3.1.0",
+      "lastSyncedAt": "2026-12-13",
+      "localFiles": [
+        "src/host/context-injector.js",
+        "src/client/ui/ContextRulesTab.js"
+      ],
+      "featuresAdopted": [
+        "Live inspection & per-section/per-context toggles on system-prompt/assemble",
+        "Custom Runtime/System context injection rules",
+        "Pre-step time-context injection removal"
+      ]
+    },
+    {
+      "name": "dsh-auto-archive-cleaner",
+      "owner": "dafeiyu-dev-coder",
+      "repo": "https://github.com/dafeiyu-dev-coder/dsh-auto-archive-cleaner",
+      "npm": "dsh-auto-archive-cleaner",
+      "trackedVersion": "1.11.3",
+      "lastSyncedAt": "2026-12-13",
+      "localFiles": [
+        "src/host/archive-cleaner-service.js",
+        "src/client/ui/ArchiveCleanerTab.js"
+      ],
+      "featuresAdopted": [
+        "Periodic archived-session cleanup with 24h regret grace period",
+        "dryRun preview mode & empty group pruning",
+        "Strict allowlist on archivedSessionIds (never touches active sessions)"
+      ]
+    },
+    {
+      "name": "dsh-paste-dock",
+      "owner": "drscrewdriver",
+      "repo": "https://github.com/drscrewdriver/dsh-paste-dock",
+      "npm": "dsh-paste-dock",
+      "trackedVersion": "0.2.6",
+      "lastSyncedAt": "2026-12-13",
+      "localFiles": [
+        "src/host/paste-dock-service.js",
+        "src/client/tweaks/paste-dock-engine.js"
+      ],
+      "featuresAdopted": [
+        "Auto-save large text pastes to pastes/*.txt with minimal draft badge",
+        "Composer-top Paste Dock cards with preview/edit, expand-to-inline, and remove"
+      ]
+    },
+    {
+      "name": "dsh-codex-effort-slider",
+      "owner": "Microqian2th",
+      "repo": "https://github.com/Microqian2th/dsh-codex-effort-slider",
+      "npm": "dsh-codex-effort-slider",
+      "trackedVersion": "2.0.4",
+      "lastSyncedAt": "2026-12-13",
+      "localFiles": [
+        "src/client/tweaks/effort-slider-engine.js"
+      ],
+      "featuresAdopted": [
+        "Continuous draggable reasoning-effort track without rewriting official text",
+        "Blue-to-violet gradient fill, twinkling starfield on higher tiers, Off stays gray"
+      ]
+    },
+    {
+      "name": "dsh-effort-mosaic",
+      "owner": "xiaobaga281",
+      "repo": "https://github.com/xiaobaga281/dsh-effort-mosaic",
+      "npm": "dsh-effort-mosaic",
+      "trackedVersion": "1.2.15",
+      "lastSyncedAt": "2026-12-13",
+      "localFiles": [
+        "src/client/tweaks/effort-slider-engine.js",
+        "src/client/ui/GeneralTab.js"
+      ],
+      "featuresAdopted": [
+        "Pixel mosaic particle wall, neon cloud capsule, and aurora wave + superellipse tier nodes",
+        "Configurable knob shape (pill/circle/diamond), accent palette, and particle glow",
+        "Hardened: pure client-side localStorage (no unauthenticated HTTP routes)"
+      ]
+    }
+  ]
+}

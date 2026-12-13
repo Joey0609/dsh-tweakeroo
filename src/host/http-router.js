@@ -1,0 +1,287 @@
+// HTTP API router for dsh-tweakeroo host endpoints (/plugins/tweakeroo/*).
+
+export const SETTINGS_ROUTE = '/plugins/tweakeroo/settings'
+export const CONTEXT_ROUTE = '/plugins/tweakeroo/context'
+export const TEMP_WORKSPACE_ROUTE = '/plugins/tweakeroo/temp-workspace'
+export const ARCHIVE_CLEANER_ROUTE = '/plugins/tweakeroo/archive-cleaner'
+export const PASTE_DOCK_ROUTE = '/plugins/tweakeroo/paste-dock'
+export const SOUNDS_ROUTE = '/plugins/tweakeroo/sounds'
+
+function sendJson(res, status, body) {
+  const payload = JSON.stringify(body)
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  })
+  res.end(payload)
+}
+
+function readJsonBody(req, maxBytes = 64 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let total = 0
+    req.on('data', (chunk) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      total += buf.length
+      if (total > maxBytes) {
+        reject(new Error('payload too large'))
+        return
+      }
+      chunks.push(buf)
+    })
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8').trim()
+      if (text === '') {
+        resolve({})
+        return
+      }
+      try {
+        resolve(JSON.parse(text))
+      } catch {
+        reject(new Error('invalid json'))
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+function toggleInList(list, item, enabled) {
+  const set = new Set(Array.isArray(list) ? list : [])
+  if (enabled) set.delete(item)
+  else set.add(item)
+  return [...set]
+}
+
+export function registerHttpRoutes(webServer, {
+  getSettings,
+  updateSettings,
+  contextCtrl,
+  tempWorkspaceSvc,
+  archiveCleanerSvc,
+  pasteDockSvc,
+  soundSvc,
+}) {
+  if (!webServer || typeof webServer.register !== 'function') return () => {}
+  const disposers = []
+
+  const add = (path, handler) => {
+    const d = webServer.register({
+      path,
+      handler: async (req, res) => {
+        const method = String(req?.method ?? 'GET').toUpperCase()
+        if (method === 'OPTIONS') {
+          res.writeHead(204)
+          res.end()
+          return
+        }
+        try {
+          await handler(req, res, method)
+        } catch (error) {
+          sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) })
+        }
+      },
+    })
+    if (typeof d === 'function') disposers.push(d)
+  }
+
+  // 1. General host settings
+  add(SETTINGS_ROUTE, async (req, res, method) => {
+    if (method === 'GET') {
+      sendJson(res, 200, { ok: true, settings: getSettings() })
+      return
+    }
+    if (method === 'POST') {
+      const body = await readJsonBody(req)
+      const next = updateSettings(body)
+      sendJson(res, 200, { ok: true, settings: next })
+      return
+    }
+    sendJson(res, 405, { ok: false, error: 'method not allowed' })
+  })
+
+  // 2. Context injection rules
+  add(CONTEXT_ROUTE, async (req, res, method) => {
+    if (method === 'GET') {
+      const data = await contextCtrl.inspectInventory()
+      sendJson(res, 200, { ok: true, ...data })
+      return
+    }
+    if (method === 'POST') {
+      const body = await readJsonBody(req)
+      const cur = getSettings()
+      if (body.action === 'toggle-section' && typeof body.name === 'string') {
+        updateSettings({ disabledSections: toggleInList(cur.disabledSections, body.name, body.enabled === true) })
+      } else if (body.action === 'toggle-context' && typeof body.name === 'string') {
+        updateSettings({ disabledContexts: toggleInList(cur.disabledContexts, body.name, body.enabled === true) })
+      } else if (body.action === 'toggle-time-context') {
+        updateSettings({ removeTimeContext: body.removeTimeContext === true })
+      } else if (body.action === 'upsert-rule' && body.rule && typeof body.rule === 'object') {
+        const id = typeof body.rule.id === 'string' && body.rule.id.trim() !== ''
+          ? body.rule.id.trim()
+          : `rule-${Date.now()}`
+        const rule = {
+          id,
+          name: String(body.rule.name ?? '').trim(),
+          target: body.rule.target === 'system' ? 'system' : 'runtime-context',
+          enabled: body.rule.enabled !== false,
+          text: String(body.rule.text ?? ''),
+        }
+        const others = (cur.customRules ?? []).filter((r) => r.id !== id)
+        updateSettings({ customRules: [...others, rule] })
+      } else if (body.action === 'delete-rule' && typeof body.id === 'string') {
+        updateSettings({ customRules: (cur.customRules ?? []).filter((r) => r.id !== body.id) })
+      } else if (body.action === 'toggle-rule' && typeof body.id === 'string') {
+        updateSettings({
+          customRules: (cur.customRules ?? []).map((r) => (r.id === body.id ? { ...r, enabled: body.enabled === true } : r)),
+        })
+      }
+      const data = await contextCtrl.inspectInventory()
+      sendJson(res, 200, { ok: true, ...data })
+      return
+    }
+    sendJson(res, 405, { ok: false, error: 'method not allowed' })
+  })
+
+  // 3. Temp workspace allocation & directory configuration for ungrouped sessions
+  add(TEMP_WORKSPACE_ROUTE, async (req, res, method) => {
+    if (method === 'GET') {
+      sendJson(res, 200, { ok: true, ...tempWorkspaceSvc.info() })
+      return
+    }
+    if (method === 'POST') {
+      const body = await readJsonBody(req)
+      if (body.action === 'set-dir') {
+        const dir = typeof body.dir === 'string' ? body.dir.trim() : ''
+        const norm = (p) => {
+          let s = String(p || '').trim().replace(/\\/g, '/').replace(/\/+$/, '')
+          if (/^[a-zA-Z]:(\/|$)/.test(s)) s = s.toLowerCase()
+          return s
+        }
+        const effective = dir && norm(dir) === norm(tempWorkspaceSvc.defaultRootDir) ? '' : dir
+        updateSettings({ tempWorkspaceDir: effective })
+        sendJson(res, 200, { ok: true, ...tempWorkspaceSvc.info() })
+        return
+      }
+      if (body.action === 'reset-dir') {
+        updateSettings({ tempWorkspaceDir: '' })
+        sendJson(res, 200, { ok: true, ...tempWorkspaceSvc.info() })
+        return
+      }
+      const allocated = tempWorkspaceSvc.allocate()
+      sendJson(res, 200, { ok: true, ...allocated })
+      return
+    }
+    sendJson(res, 405, { ok: false, error: 'method not allowed' })
+  })
+
+  // 4. Auto-archive cleaner status, config update, dry-run scan, and manual clean
+  add(ARCHIVE_CLEANER_ROUTE, async (req, res, method) => {
+    if (method === 'GET') {
+      sendJson(res, 200, { ok: true, ...archiveCleanerSvc.status() })
+      return
+    }
+    if (method === 'POST') {
+      const body = await readJsonBody(req)
+      if (body.action === 'update' && body.config && typeof body.config === 'object') {
+        const cur = getSettings().autoArchiveCleaner ?? {}
+        updateSettings({ autoArchiveCleaner: { ...cur, ...body.config } })
+        archiveCleanerSvc.syncTimer()
+        sendJson(res, 200, { ok: true, ...archiveCleanerSvc.status() })
+        return
+      }
+      if (body.action === 'run') {
+        const report = archiveCleanerSvc.run({
+          dryRunOverride: typeof body.dryRun === 'boolean' ? body.dryRun : undefined,
+          force: body.force === true,
+        })
+        sendJson(res, 200, { ok: true, report, ...archiveCleanerSvc.status() })
+        return
+      }
+      sendJson(res, 400, { ok: false, error: 'unknown action' })
+      return
+    }
+    sendJson(res, 405, { ok: false, error: 'method not allowed' })
+  })
+
+  // 5. Paste Dock storage (pastes/*.txt)
+  add(PASTE_DOCK_ROUTE, async (req, res, method) => {
+    if (method !== 'POST') {
+      sendJson(res, 405, { ok: false, error: 'method not allowed' })
+      return
+    }
+    const body = await readJsonBody(req, 4 * 1024 * 1024)
+    if (body.action === 'save') {
+      const item = pasteDockSvc.save({ text: body.text, cwd: body.cwd })
+      sendJson(res, 200, { ok: true, item })
+      return
+    }
+    if (body.action === 'read') {
+      const item = pasteDockSvc.read(body.filePath)
+      sendJson(res, 200, { ok: true, item })
+      return
+    }
+    if (body.action === 'update') {
+      const item = pasteDockSvc.update(body.filePath, body.text)
+      sendJson(res, 200, { ok: true, item })
+      return
+    }
+    if (body.action === 'delete') {
+      const result = pasteDockSvc.remove(body.filePath)
+      sendJson(res, 200, { ok: true, ...result })
+      return
+    }
+    sendJson(res, 400, { ok: false, error: 'unknown action' })
+  })
+
+  // 6. Custom notification sounds (~/.dsh/tweakeroo/sounds/)
+  add(SOUNDS_ROUTE, async (req, res, method) => {
+    if (!soundSvc) {
+      sendJson(res, 503, { ok: false, error: 'sound service unavailable' })
+      return
+    }
+    if (method === 'GET') {
+      const rawUrl = String(req?.url || '')
+      const qIdx = rawUrl.indexOf('?')
+      const params = qIdx >= 0 ? new URLSearchParams(rawUrl.slice(qIdx + 1)) : null
+      const file = params ? params.get('file') : null
+      if (file) {
+        const data = soundSvc.read(file)
+        res.writeHead(200, {
+          'Content-Type': data.mimeType,
+          'Content-Length': String(data.buffer.length),
+          'Cache-Control': 'public, max-age=3600',
+        })
+        res.end(data.buffer)
+        return
+      }
+      sendJson(res, 200, { ok: true, soundsDir: soundSvc.soundsDir, items: soundSvc.list() })
+      return
+    }
+    if (method === 'POST') {
+      const body = await readJsonBody(req, 8 * 1024 * 1024)
+      if (body.action === 'upload') {
+        const item = soundSvc.save({
+          name: body.name,
+          dataBase64: body.dataBase64,
+          mimeType: body.mimeType,
+        })
+        sendJson(res, 200, { ok: true, item, items: soundSvc.list() })
+        return
+      }
+      if (body.action === 'delete') {
+        const result = soundSvc.remove(body.filename)
+        sendJson(res, 200, { ok: true, ...result, items: soundSvc.list() })
+        return
+      }
+      sendJson(res, 400, { ok: false, error: 'unknown action' })
+      return
+    }
+    sendJson(res, 405, { ok: false, error: 'method not allowed' })
+  })
+
+  return () => {
+    for (const dispose of disposers) {
+      try { dispose() } catch { /* ignore */ }
+    }
+  }
+}
