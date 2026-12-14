@@ -16,8 +16,21 @@ const DEFAULT_TWEAKS = Object.freeze({
   workspaceRecentSort: false,
   workspacePinButton: false,
   removeTimeContext: false,
+  timeContextMode: 'default',
   tempWorkspaceSession: false,
+  quickAttachButton: false,
 })
+
+function sanitizeTimeContextMode(parsed) {
+  if (!parsed || typeof parsed !== 'object') return DEFAULT_TWEAKS.timeContextMode
+  if (parsed.timeContextMode === 'default' || parsed.timeContextMode === 'compact' || parsed.timeContextMode === 'remove') {
+    return parsed.timeContextMode
+  }
+  if (typeof parsed.removeTimeContext === 'boolean') {
+    return parsed.removeTimeContext ? 'remove' : 'default'
+  }
+  return DEFAULT_TWEAKS.timeContextMode
+}
 
 export function parseWorkspaceViewState(raw) {
   if (typeof raw !== 'string' || raw.trim() === '') return DEFAULT_VIEW_STATE
@@ -56,6 +69,7 @@ export function parseTweakerooSettings(raw) {
   try {
     const parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_TWEAKS }
+    const timeContextMode = sanitizeTimeContextMode(parsed)
     return {
       workspaceRecentSort: typeof parsed.workspaceRecentSort === 'boolean'
         ? parsed.workspaceRecentSort
@@ -63,12 +77,14 @@ export function parseTweakerooSettings(raw) {
       workspacePinButton: typeof parsed.workspacePinButton === 'boolean'
         ? parsed.workspacePinButton
         : DEFAULT_TWEAKS.workspacePinButton,
-      removeTimeContext: typeof parsed.removeTimeContext === 'boolean'
-        ? parsed.removeTimeContext
-        : DEFAULT_TWEAKS.removeTimeContext,
+      removeTimeContext: timeContextMode === 'remove',
+      timeContextMode,
       tempWorkspaceSession: typeof parsed.tempWorkspaceSession === 'boolean'
         ? parsed.tempWorkspaceSession
         : DEFAULT_TWEAKS.tempWorkspaceSession,
+      quickAttachButton: typeof parsed.quickAttachButton === 'boolean'
+        ? parsed.quickAttachButton
+        : DEFAULT_TWEAKS.quickAttachButton,
     }
   } catch {
     return { ...DEFAULT_TWEAKS }
@@ -87,10 +103,15 @@ export function createSettingsStore(storage, win, fetchFn) {
   const listeners = new Set()
   let disposed = false
 
-  function persistLocal(next) {
+  function persistLocal(next, silent = false) {
     if (storage && typeof storage.setItem === 'function') {
       try {
-        storage.setItem(TWEAKEROO_SETTINGS_STORAGE_KEY, JSON.stringify(next))
+        const serialized = JSON.stringify(next)
+        if (silent && typeof storage.setItemSilent === 'function') {
+          storage.setItemSilent(TWEAKEROO_SETTINGS_STORAGE_KEY, serialized)
+        } else {
+          storage.setItem(TWEAKEROO_SETTINGS_STORAGE_KEY, serialized)
+        }
       } catch {
         // Ignore storage quota / privacy mode errors.
       }
@@ -103,8 +124,13 @@ export function createSettingsStore(storage, win, fetchFn) {
     }
   }
 
-  function applyPartial(partial) {
+  function applyPartial(partial, silent = false) {
     if (disposed || !partial || typeof partial !== 'object') return
+    const hasMode = partial.timeContextMode === 'default' || partial.timeContextMode === 'compact' || partial.timeContextMode === 'remove'
+    const hasRemoveBool = typeof partial.removeTimeContext === 'boolean'
+    const nextTimeMode = hasMode
+      ? partial.timeContextMode
+      : (hasRemoveBool ? (partial.removeTimeContext ? 'remove' : 'default') : current.timeContextMode)
     const next = {
       workspaceRecentSort: typeof partial.workspaceRecentSort === 'boolean'
         ? partial.workspaceRecentSort
@@ -112,53 +138,78 @@ export function createSettingsStore(storage, win, fetchFn) {
       workspacePinButton: typeof partial.workspacePinButton === 'boolean'
         ? partial.workspacePinButton
         : current.workspacePinButton,
-      removeTimeContext: typeof partial.removeTimeContext === 'boolean'
-        ? partial.removeTimeContext
-        : current.removeTimeContext,
+      removeTimeContext: nextTimeMode === 'remove',
+      timeContextMode: nextTimeMode,
       tempWorkspaceSession: typeof partial.tempWorkspaceSession === 'boolean'
         ? partial.tempWorkspaceSession
         : current.tempWorkspaceSession,
+      quickAttachButton: typeof partial.quickAttachButton === 'boolean'
+        ? partial.quickAttachButton
+        : current.quickAttachButton,
     }
     if (
       next.workspaceRecentSort === current.workspaceRecentSort
       && next.workspacePinButton === current.workspacePinButton
       && next.removeTimeContext === current.removeTimeContext
+      && next.timeContextMode === current.timeContextMode
       && next.tempWorkspaceSession === current.tempWorkspaceSession
+      && next.quickAttachButton === current.quickAttachButton
     ) {
       return
     }
     current = next
-    persistLocal(current)
+    persistLocal(current, silent)
     emit()
   }
 
   async function syncFromHost() {
     const payload = await apiGet(HOST_SETTINGS_ROUTE, fetchFn, win)
     if (payload && payload.ok && payload.settings && typeof payload.settings === 'object') {
-      applyPartial(payload.settings)
+      const hostPrefsRaw = payload.settings.clientPrefs?.[TWEAKEROO_SETTINGS_STORAGE_KEY]
+      const merged = typeof hostPrefsRaw === 'string' && hostPrefsRaw.trim() !== ''
+        ? { ...parseTweakerooSettings(hostPrefsRaw), ...payload.settings }
+        : payload.settings
+      applyPartial(merged, true)
     }
   }
 
   async function pushHostSetting(patch) {
     const payload = await apiPost(HOST_SETTINGS_ROUTE, patch, fetchFn, win)
     if (payload && payload.ok && payload.settings && typeof payload.settings === 'object') {
-      applyPartial(payload.settings)
+      applyPartial(payload.settings, true)
     }
   }
 
   function setSetting(key, value) {
+    if (key === 'timeContextMode') {
+      const mode = value === 'compact' || value === 'remove' ? value : 'default'
+      const removeFlag = mode === 'remove'
+      if (current.timeContextMode === mode && current.removeTimeContext === removeFlag) return
+      current = { ...current, timeContextMode: mode, removeTimeContext: removeFlag }
+      persistLocal(current)
+      emit()
+      void pushHostSetting({ timeContextMode: mode, removeTimeContext: removeFlag })
+      return
+    }
+    if (key === 'removeTimeContext') {
+      const removeFlag = Boolean(value)
+      const mode = removeFlag ? 'remove' : 'default'
+      if (current.removeTimeContext === removeFlag && current.timeContextMode === mode) return
+      current = { ...current, removeTimeContext: removeFlag, timeContextMode: mode }
+      persistLocal(current)
+      emit()
+      void pushHostSetting({ removeTimeContext: removeFlag, timeContextMode: mode })
+      return
+    }
     if (current[key] === value) return
     current = { ...current, [key]: value }
     persistLocal(current)
     emit()
-    if (key === 'removeTimeContext') {
-      void pushHostSetting({ removeTimeContext: Boolean(value) })
-    }
   }
 
   const onStorage = (event) => {
     if (event?.key !== TWEAKEROO_SETTINGS_STORAGE_KEY) return
-    applyPartial(parseTweakerooSettings(event.newValue))
+    applyPartial(parseTweakerooSettings(event.newValue), true)
   }
   win?.addEventListener?.('storage', onStorage)
 

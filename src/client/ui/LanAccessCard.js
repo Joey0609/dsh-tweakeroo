@@ -7,7 +7,7 @@ const LAN_ACCESS_API = '/plugins/tweakeroo/lan-access'
 
 export function createLanAccessCard(R, ui) {
   const h = R.createElement
-  const { SettingCard, SettingRow, ToggleSwitch, Divider, Collapsible } = ui
+  const { SettingCard, SettingRow, ToggleSwitch, Divider, SelectDropdown, Collapsible } = ui
 
   return function LanAccessCard() {
     useLocaleRevision(R)
@@ -15,6 +15,7 @@ export function createLanAccessCard(R, ui) {
     const [busy, setBusy] = R.useState(false)
     const [portDraft, setPortDraft] = R.useState('3081')
     const [pwDraft, setPwDraft] = R.useState('')
+    const [showPassword, setShowPassword] = R.useState(false)
     const [notice, setNotice] = R.useState('')
     const [copied, setCopied] = R.useState(false)
 
@@ -24,6 +25,7 @@ export function createLanAccessCard(R, ui) {
       if (typeof next.preferredPort === 'number') {
         setPortDraft(String(next.preferredPort))
       }
+      setPwDraft(next.hasPassword && typeof next.displayPassword === 'string' ? next.displayPassword : '')
     }
 
     R.useEffect(() => {
@@ -73,17 +75,27 @@ export function createLanAccessCard(R, ui) {
       }
     }
 
+    const minPwLen = status?.minPasswordLength || 4
+    const savedPassword = status?.hasPassword && typeof status?.displayPassword === 'string' ? status.displayPassword : ''
+    const pwDirty = pwDraft.trim() !== savedPassword
+    const pwCanSave = !busy && pwDirty && pwDraft.trim().length >= minPwLen
+
     const onSavePassword = async () => {
       const trimmed = pwDraft.trim()
-      if (busy || trimmed === '') return
+      if (busy || !pwDirty || trimmed === '') return
+      if (trimmed.length < minPwLen) {
+        setNotice(t('lan.passwordTooShort', { min: minPwLen }))
+        return
+      }
       setBusy(true)
       setNotice('')
       try {
         const res = await apiPost(LAN_ACCESS_API, { action: 'set-password', password: trimmed })
         if (res && res.ok && res.status) {
           applyStatus(res.status)
-          setPwDraft('')
           setNotice(t('lan.passwordSaved'))
+        } else if (res && res.error) {
+          setNotice(res.error)
         }
       } finally {
         setBusy(false)
@@ -98,7 +110,6 @@ export function createLanAccessCard(R, ui) {
         const res = await apiPost(LAN_ACCESS_API, { action: 'clear-password' })
         if (res && res.ok && res.status) {
           applyStatus(res.status)
-          setPwDraft('')
           setNotice(t('lan.passwordCleared'))
         }
       } finally {
@@ -132,20 +143,20 @@ export function createLanAccessCard(R, ui) {
     const inputStyle = {
       padding: '5px 9px',
       borderRadius: 7,
-      border: '1px solid var(--ds-border-subtle, rgba(128,128,128,0.28))',
-      background: 'var(--ds-surface-input, transparent)',
-      color: 'inherit',
+      border: '1px solid var(--dsw-alias-border-l2, var(--ds-border-subtle, rgba(128,128,128,0.28)))',
+      background: 'var(--ds-surface-input, rgba(128,128,128,0.08))',
+      color: 'var(--dsw-alias-label-primary, inherit)',
       fontSize: 12,
       outline: 'none',
     }
     const btnStyle = (disabled, primary) => ({
       padding: '5px 10px',
-      borderRadius: 7,
-      border: primary ? 'none' : '1px solid var(--ds-border-subtle, rgba(128,128,128,0.28))',
+      borderRadius: 8,
+      border: primary ? 'none' : '1px solid var(--dsw-alias-border-l2, var(--ds-border-subtle, rgba(128,128,128,0.28)))',
       background: primary
-        ? (disabled ? 'rgba(37, 99, 235, 0.38)' : 'var(--ds-accent-primary, #2563eb)')
+        ? (disabled ? 'rgba(37, 99, 235, 0.38)' : 'var(--dsw-static-deepseek-500, var(--ds-accent-primary, #2563eb))')
         : 'transparent',
-      color: primary ? '#fff' : 'inherit',
+      color: primary ? '#fff' : 'var(--dsw-alias-label-primary, inherit)',
       cursor: disabled ? 'not-allowed' : 'pointer',
       opacity: disabled ? 0.55 : 1,
       fontSize: 12,
@@ -170,7 +181,7 @@ export function createLanAccessCard(R, ui) {
         { open: enabled },
         h(
           'div',
-          { style: { display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 12 } },
+          null,
           h(Divider),
           running && qrSrc
             ? h(
@@ -181,7 +192,7 @@ export function createLanAccessCard(R, ui) {
                   flexDirection: 'column',
                   alignItems: 'center',
                   gap: 10,
-                  padding: '6px 0 4px',
+                  padding: '16px 16px 14px',
                 },
               },
               h(
@@ -236,17 +247,17 @@ export function createLanAccessCard(R, ui) {
                 t('lan.scanHint'),
               ),
               Array.isArray(status.ips) && status.ips.length > 1
-                ? h(
-                  'select',
-                  {
-                    value: status.primaryIp || '',
-                    onChange: (e) => onSelectIp(e.target.value),
-                    style: { ...inputStyle, fontSize: 11.5, padding: '3px 8px' },
-                  },
-                  status.ips.map((item) =>
-                    h('option', { key: item.address, value: item.address }, `${item.address} (${item.name})`),
-                  ),
-                )
+                ? h(SelectDropdown, {
+                  value: status.primaryIp || '',
+                  size: 'sm',
+                  minWidth: 164,
+                  maxWidth: 240,
+                  options: status.ips.map((item) => ({
+                    value: item.address,
+                    label: `${item.address} (${item.name})`,
+                  })),
+                  onChange: (ip) => onSelectIp(ip),
+                })
                 : null,
             )
             : null,
@@ -255,14 +266,18 @@ export function createLanAccessCard(R, ui) {
               'div',
               {
                 style: {
+                  padding: '0 16px 12px',
                   fontSize: 12,
-                  color: status?.error ? '#dc2626' : 'var(--ds-accent-primary, #2563eb)',
+                  textAlign: 'center',
+                  color: status?.error
+                    ? 'var(--dsw-alias-state-error-primary, #dc2626)'
+                    : 'var(--dsw-alias-state-business-primary, #2563eb)',
                 },
               },
               status?.error || notice,
             )
             : null,
-          h(Divider),
+          running && qrSrc ? h(Divider) : null,
           h(SettingRow, {
             title: t('lan.portTitle'),
             description: fallbackNote,
@@ -292,24 +307,74 @@ export function createLanAccessCard(R, ui) {
           h(Divider),
           h(SettingRow, {
             title: t('lan.passwordTitle'),
-            description: status?.hasPassword ? t('lan.passwordEnabled') : t('lan.passwordDisabled'),
+            description: status?.hasPassword
+              ? t('lan.passwordEnabled')
+              : t('lan.passwordDisabled'),
             control: h(
               'div',
-              { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-              h('input', {
-                type: 'password',
-                value: pwDraft,
-                placeholder: t('lan.passwordPlaceholder'),
-                onChange: (e) => setPwDraft(e.target.value),
-                style: { ...inputStyle, width: 136 },
-              }),
+              { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' } },
+              h(
+                'div',
+                { style: { position: 'relative', display: 'inline-flex', alignItems: 'center' } },
+                h('input', {
+                  type: showPassword ? 'text' : 'password',
+                  value: pwDraft,
+                  placeholder: t('lan.passwordPlaceholder', { min: minPwLen }),
+                  onChange: (e) => setPwDraft(e.target.value),
+                  style: {
+                    ...inputStyle,
+                    width: 148,
+                    paddingRight: 30,
+                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+                    letterSpacing: showPassword ? '0.04em' : 'normal',
+                  },
+                }),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    'aria-label': showPassword ? t('lan.hidePassword') : t('lan.showPassword'),
+                    title: showPassword ? t('lan.hidePassword') : t('lan.showPassword'),
+                    onClick: () => setShowPassword((prev) => !prev),
+                    style: {
+                      position: 'absolute',
+                      right: 4,
+                      width: 24,
+                      height: 24,
+                      display: 'grid',
+                      placeItems: 'center',
+                      border: 'none',
+                      borderRadius: 6,
+                      background: 'transparent',
+                      color: 'var(--dsw-alias-label-secondary, rgba(128,128,128,0.85))',
+                      cursor: 'pointer',
+                      padding: 0,
+                    },
+                  },
+                  showPassword
+                    ? h(
+                      'svg',
+                      { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+                      h('path', { d: 'M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94' }),
+                      h('path', { d: 'M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19' }),
+                      h('path', { d: 'M14.12 14.12a3 3 0 1 1-4.24-4.24' }),
+                      h('line', { x1: 1, y1: 1, x2: 23, y2: 23 }),
+                    )
+                    : h(
+                      'svg',
+                      { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+                      h('path', { d: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z' }),
+                      h('circle', { cx: 12, cy: 12, r: 3 }),
+                    ),
+                ),
+              ),
               h(
                 'button',
                 {
                   type: 'button',
-                  disabled: busy || pwDraft.trim() === '',
+                  disabled: !pwCanSave,
                   onClick: onSavePassword,
-                  style: btnStyle(busy || pwDraft.trim() === '', true),
+                  style: btnStyle(!pwCanSave, true),
                 },
                 t('lan.savePassword'),
               ),

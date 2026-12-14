@@ -7,6 +7,8 @@ import { startTempWorkspaceSession, rememberTempWorkspaceRoot } from '../tweaks/
 import { createSmoothStreamCard } from './SmoothStreamTab.js'
 import { createArchiveCleanerCard } from './ArchiveCleanerTab.js'
 import { createLanAccessCard } from './LanAccessCard.js'
+import { createPromptPolishCard } from './PromptPolishCard.js'
+import { createPromptPresetsCard } from './PromptPresetsCard.js'
 
 const TEMP_WS_ROUTE = '/plugins/tweakeroo/temp-workspace'
 
@@ -43,12 +45,14 @@ export function getTempDirButtonStates({ dirInput, currentDir, defaultDir, dirSa
   }
 }
 
-export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteStore, effortStore) {
+export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteStore, effortStore, polishStore, presetsStore) {
   const h = R.createElement
   const { SettingCard, SettingRow, Divider, ToggleSwitch, SegmentedControl, ActionButton, Collapsible } = ui
   const SmoothStreamCard = createSmoothStreamCard(R, ui, smoothStore)
   const ArchiveCleanerCard = createArchiveCleanerCard(R, ui)
   const LanAccessCard = createLanAccessCard(R, ui)
+  const PromptPolishCard = createPromptPolishCard(R, ui, polishStore)
+  const PromptPresetsCard = createPromptPresetsCard(R, ui, presetsStore)
 
   return function GeneralTab({ state }) {
     useLocaleRevision(R)
@@ -186,12 +190,26 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
         }),
         h(Divider),
         h(SettingRow, {
+          title: t('general.quickAttach.title'),
+          description: t('general.quickAttach.desc'),
+          control: h(ToggleSwitch, {
+            checked: state.quickAttachButton === true,
+            ariaLabel: t('general.quickAttach.title'),
+            onChange: (next) => settingsStore.setSetting('quickAttachButton', next),
+          }),
+        }),
+        h(Divider),
+        h(SettingRow, {
           title: t('general.timeCtx.title'),
           description: t('general.timeCtx.desc'),
-          control: h(ToggleSwitch, {
-            checked: state.removeTimeContext === true,
-            ariaLabel: t('general.timeCtx.title'),
-            onChange: (next) => settingsStore.setSetting('removeTimeContext', next),
+          control: h(SegmentedControl, {
+            value: state.timeContextMode || (state.removeTimeContext === true ? 'remove' : 'default'),
+            options: [
+              { value: 'default', label: t('general.timeCtx.modeDefault') },
+              { value: 'compact', label: t('general.timeCtx.modeCompact') },
+              { value: 'remove', label: t('general.timeCtx.modeRemove') },
+            ],
+            onChange: (mode) => settingsStore.setSetting('timeContextMode', mode),
           }),
         }),
       ),
@@ -321,7 +339,13 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
         ),
       ),
 
-      // Card 4: Effort Slider / Mosaic (standalone expandable card)
+      // Card 4: Prompt Presets (standalone expandable card)
+      h(PromptPresetsCard),
+
+      // Card 5: Prompt Polish (standalone expandable card)
+      h(PromptPolishCard),
+
+      // Card 5: Effort Slider (standalone expandable card)
       h(
         SettingCard,
         null,

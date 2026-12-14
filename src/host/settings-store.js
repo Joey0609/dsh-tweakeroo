@@ -11,8 +11,11 @@ export const DEFAULT_ARCHIVE_CLEANER = Object.freeze({
   intervalMinutes: 10,
 })
 
+export const VALID_TIME_CONTEXT_MODES = Object.freeze(['default', 'compact', 'remove'])
+
 export const DEFAULT_HOST_SETTINGS = Object.freeze({
   removeTimeContext: false,
+  timeContextMode: 'default',
   disabledSections: [],
   disabledContexts: [],
   customRules: [],
@@ -20,6 +23,7 @@ export const DEFAULT_HOST_SETTINGS = Object.freeze({
   disabledTools: [],
   tempWorkspaceDir: '',
   autoArchiveCleaner: DEFAULT_ARCHIVE_CLEANER,
+  clientPrefs: Object.freeze({}),
 })
 
 export function defaultSettingsPath() {
@@ -77,10 +81,39 @@ function normalizeArchiveCleaner(value) {
   }
 }
 
+export function normalizeTimeContextMode(input) {
+  if (!input || typeof input !== 'object') return DEFAULT_HOST_SETTINGS.timeContextMode
+  if (input.timeContextMode === 'default' || input.timeContextMode === 'compact' || input.timeContextMode === 'remove') {
+    return input.timeContextMode
+  }
+  if (typeof input.removeTimeContext === 'boolean') {
+    return input.removeTimeContext ? 'remove' : 'default'
+  }
+  return DEFAULT_HOST_SETTINGS.timeContextMode
+}
+
+const MAX_CLIENT_PREF_KEYS = 32
+const MAX_CLIENT_PREF_VALUE_LEN = 200 * 1024
+
+function normalizeClientPrefs(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const out = {}
+  let count = 0
+  for (const [key, rawVal] of Object.entries(value)) {
+    if (count >= MAX_CLIENT_PREF_KEYS) break
+    if (typeof key !== 'string' || !key.startsWith('dsh-tweakeroo:')) continue
+    if (typeof rawVal !== 'string' || rawVal.length > MAX_CLIENT_PREF_VALUE_LEN) continue
+    out[key] = rawVal
+    count += 1
+  }
+  return out
+}
+
 export function normalizeHostSettings(input) {
   if (!input || typeof input !== 'object') {
     return {
       removeTimeContext: DEFAULT_HOST_SETTINGS.removeTimeContext,
+      timeContextMode: DEFAULT_HOST_SETTINGS.timeContextMode,
       disabledSections: [],
       disabledContexts: [],
       customRules: [],
@@ -88,12 +121,13 @@ export function normalizeHostSettings(input) {
       disabledTools: [],
       tempWorkspaceDir: '',
       autoArchiveCleaner: { ...DEFAULT_ARCHIVE_CLEANER },
+      clientPrefs: {},
     }
   }
+  const timeContextMode = normalizeTimeContextMode(input)
   return {
-    removeTimeContext: typeof input.removeTimeContext === 'boolean'
-      ? input.removeTimeContext
-      : DEFAULT_HOST_SETTINGS.removeTimeContext,
+    removeTimeContext: timeContextMode === 'remove',
+    timeContextMode,
     disabledSections: uniqueStringList(input.disabledSections),
     disabledContexts: uniqueStringList(input.disabledContexts),
     customRules: normalizeCustomRules(input.customRules),
@@ -101,6 +135,7 @@ export function normalizeHostSettings(input) {
     disabledTools: uniqueStringList(input.disabledTools),
     tempWorkspaceDir: typeof input.tempWorkspaceDir === 'string' ? input.tempWorkspaceDir.trim() : '',
     autoArchiveCleaner: normalizeArchiveCleaner(input.autoArchiveCleaner),
+    clientPrefs: normalizeClientPrefs(input.clientPrefs),
   }
 }
 

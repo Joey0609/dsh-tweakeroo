@@ -29,7 +29,7 @@ export const DEFAULT_NOTIFY_SOUND_SETTINGS = Object.freeze({
   turnCompleteNotify: 'off', // 'off' | 'unfocused' | 'always'
   approvalNotify: 'off',     // 'off' | 'unfocused' | 'always'
   questionNotify: 'off',     // 'off' | 'unfocused' | 'always'
-  soundTrigger: 'always', // 'always' | 'unfocused'
+  soundTrigger: 'always', // 'off' | 'unfocused' | 'always'
   soundVolume: 0.7,
   soundTurnComplete: 'none',
   soundApproval: 'none',
@@ -40,6 +40,11 @@ function sanitizeNotifyMode(val) {
   if (val === 'unfocused' || val === 'always') return val
   if (val === true) return 'always'
   return 'off'
+}
+
+function sanitizeSoundTrigger(val) {
+  if (val === 'off' || val === 'unfocused' || val === 'always') return val
+  return 'always'
 }
 
 function sanitizeSoundId(val) {
@@ -60,7 +65,7 @@ export function parseNotifySoundSettings(raw) {
       turnCompleteNotify: sanitizeNotifyMode(parsed.turnCompleteNotify),
       approvalNotify: sanitizeNotifyMode(parsed.approvalNotify),
       questionNotify: sanitizeNotifyMode(parsed.questionNotify),
-      soundTrigger: parsed.soundTrigger === 'unfocused' ? 'unfocused' : 'always',
+      soundTrigger: sanitizeSoundTrigger(parsed.soundTrigger),
       soundVolume: Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : 0.7,
       soundTurnComplete: sanitizeSoundId(parsed.soundTurnComplete),
       soundApproval: sanitizeSoundId(parsed.soundApproval),
@@ -73,12 +78,15 @@ export function parseNotifySoundSettings(raw) {
 
 export function hasAnyNotifyOrSoundEnabled(cfg) {
   if (!cfg) return false
+  const soundActive = cfg.soundTrigger !== 'off' && (
+    cfg.soundTurnComplete !== 'none'
+    || cfg.soundApproval !== 'none'
+    || cfg.soundQuestion !== 'none'
+  )
   return cfg.turnCompleteNotify !== 'off'
     || cfg.approvalNotify !== 'off'
     || cfg.questionNotify !== 'off'
-    || cfg.soundTurnComplete !== 'none'
-    || cfg.soundApproval !== 'none'
-    || cfg.soundQuestion !== 'none'
+    || soundActive
 }
 
 export function createNotifySoundStore(storage, win) {
@@ -315,9 +323,9 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
     : null
 
   function resolveUiSessionStatus(targetCtx) {
-    const uis = targetCtx?.uiSession ?? serviceOf(targetCtx, 'uiSession')
-    if (!uis) return null
     try {
+      const uis = serviceOf(targetCtx, 'uiSession')
+      if (!uis) return null
       const src = uis.sessionStatus
       if (src && typeof src.subscribe === 'function' && typeof src.getSnapshot === 'function') return src
     } catch { /* uiSession not injected on this context */ }
@@ -374,7 +382,8 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
     const soundId = eventType === 'turnComplete'
       ? cfg.soundTurnComplete
       : (eventType === 'approval' ? cfg.soundApproval : cfg.soundQuestion)
-    const shouldPlay = soundId && soundId !== 'none' && (cfg.soundTrigger === 'always' || unfocused)
+    const shouldPlay = soundId && soundId !== 'none'
+      && (cfg.soundTrigger === 'always' || (cfg.soundTrigger === 'unfocused' && unfocused))
     if (shouldPlay) {
       playFn(soundId, cfg.soundVolume)
     }
@@ -499,7 +508,7 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
   if (typeof ctx?.inject === 'function') {
     try {
       const stopRemote = ctx.inject(['remote'], (sub) => {
-        const rem = sub?.remote ?? serviceOf(sub, 'remote')
+        const rem = serviceOf(sub, 'remote')
         if (!rem || typeof rem.$on !== 'function' || disposed) return
         remoteSource = rem
         syncSubscription()

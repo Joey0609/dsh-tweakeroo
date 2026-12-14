@@ -6,15 +6,19 @@ import { createUiPrimitives } from './primitives.js'
 import { createGeneralTab } from './GeneralTab.js'
 import { createNotifySoundTab } from './NotifySoundTab.js'
 import { createContextRulesTab } from './ContextRulesTab.js'
+import { createAboutDshTab } from './AboutDshTab.js'
 
 export const SETTINGS_SEARCH_INDEX = Object.freeze([
   // General tab
   { id: 'sort-recency', tab: 'general', titleKey: 'general.recentSort.title', descKey: 'general.recentSort.desc', keywords: 'workspace sort recency 工作区 排序 最近更新 侧边栏' },
   { id: 'folder-pin', tab: 'general', titleKey: 'general.pinButton.title', descKey: 'general.pinButton.desc', keywords: 'pin folder bookmark 置顶 文件夹 侧边栏' },
-  { id: 'time-context', tab: 'general', titleKey: 'general.timeCtx.title', descKey: 'general.timeCtx.desc', keywords: 'time-context prompt inject 时间 上下文 注入 移除' },
+  { id: 'quick-attach', tab: 'general', titleKey: 'general.quickAttach.title', descKey: 'general.quickAttach.desc', keywords: 'upload file attach paperclip image composer 上传 文件 附件 回形针 图片 输入框 按钮' },
+  { id: 'time-context', tab: 'general', titleKey: 'general.timeCtx.title', descKey: 'general.timeCtx.desc', keywords: 'time-context date wrapper compact prompt inject 时间 日期 上下文 注入 简化 压缩 移除' },
   { id: 'temp-workspace', tab: 'general', titleKey: 'general.tempWs.title', descKey: 'general.tempWs.desc', keywords: 'temp workspace chat folder 无工作区 临时 对话 目录' },
   { id: 'paste-dock', tab: 'general', titleKey: 'general.paste.title', descKey: 'general.paste.desc', keywords: 'paste dock attachment txt 大段 粘贴 附件 卡片' },
-  { id: 'effort-slider', tab: 'general', titleKey: 'general.effort.title', descKey: 'general.effort.desc', keywords: 'effort slider mosaic neon aurora starfield 推理 等级 滑块 滑条 马赛克 星空' },
+  { id: 'prompt-presets', tab: 'general', titleKey: 'presets.title', descKey: 'presets.desc', keywords: 'prompt presets template snippet library toolbar 提示词 预设 模板 快捷 输入框 按钮' },
+  { id: 'prompt-polish', tab: 'general', titleKey: 'polish.title', descKey: 'polish.desc', keywords: 'prompt polish refine enhance rewrite draft 提示词 润色 优化 增强 改写 草稿' },
+  { id: 'effort-slider', tab: 'general', titleKey: 'general.effort.title', descKey: 'general.effort.desc', keywords: 'effort slider starfield 推理 等级 滑块 滑条 星空' },
   { id: 'smooth-stream', tab: 'general', titleKey: 'smooth.enabled.title', descKey: 'smooth.enabled.desc', keywords: 'smooth stream typewriter fade scroll 丝滑 流式 打字机 渐变' },
   { id: 'archive-cleaner', tab: 'general', titleKey: 'archive.enabled.title', descKey: 'archive.enabled.desc', keywords: 'archive cleaner expired auto delete 归档 清理 过期 定时' },
   { id: 'lan-access', tab: 'general', titleKey: 'lan.title', descKey: 'lan.desc', keywords: 'lan wifi qr code port 3081 password 局域网 二维码 扫码 端口 密码 手机' },
@@ -30,10 +34,12 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
   { id: 'sound-volume', tab: 'notify', titleKey: 'notify.sounds.volume', descKey: 'notify.sounds.volumeDesc', keywords: 'volume audio loud 音量 提示音' },
   { id: 'sound-library', tab: 'notify', titleKey: 'notify.sounds.libraryTitle', descKey: 'notify.sounds.libraryDesc', keywords: 'custom sound upload mp3 wav ogg 自定义 音频 上传 提示音库' },
   // Context Rules tab
-  { id: 'context-time', tab: 'context', titleKey: 'general.timeCtx.title', descKey: 'context.timeCtx.desc', keywords: 'time-context prompt inject 时间 上下文 注入 移除' },
+  { id: 'context-time', tab: 'context', titleKey: 'general.timeCtx.title', descKey: 'context.timeCtx.desc', keywords: 'time-context date compact prompt inject 时间 日期 上下文 注入 简化 移除' },
   { id: 'context-runtime', tab: 'context', titleKey: 'context.runtimeHeading', descKey: 'context.noRuntimeDesc', keywords: 'runtime context injection 运行时 上下文 注入' },
   { id: 'context-sections', tab: 'context', titleKey: 'context.systemHeading', descKey: 'context.noSystemDesc', keywords: 'system prompt sections context 系统 提示词 分段 上下文' },
   { id: 'context-custom', tab: 'context', titleKey: 'context.customHeading', descKey: 'context.ruleTextPlaceholder', keywords: 'custom rules prompt append prepend 自定义 注入 规则' },
+  // About DSH tab
+  { id: 'about-dsh', tab: 'about', titleKey: 'tab.about', descKey: 'about.subtitle', keywords: 'about dsh version update release changelog github platform 关于 版本 更新 检查更新 更新记录 平台' },
 ])
 
 export function filterSettingsSearch(query, translate = t) {
@@ -77,15 +83,16 @@ function highlightMatchingSetting(container, targetTitle) {
   }, 1400)
 }
 
-export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore, effortStore, notifyStore) {
+export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore, effortStore, notifyStore, polishStore, presetsStore) {
   if (!React || typeof React.createElement !== 'function') {
     return () => null
   }
   const h = React.createElement
-  const ui = createUiPrimitives(React)
-  const GeneralTab = createGeneralTab(React, ui, settingsStore, smoothStore, ctx, pasteStore, effortStore)
+  const ui = createUiPrimitives(React, typeof ReactDOM !== 'undefined' ? ReactDOM : null)
+  const GeneralTab = createGeneralTab(React, ui, settingsStore, smoothStore, ctx, pasteStore, effortStore, polishStore, presetsStore)
   const NotifySoundTab = createNotifySoundTab(React, ui, notifyStore)
   const ContextRulesTab = createContextRulesTab(React, ui, settingsStore)
+  const AboutDshTab = createAboutDshTab(React, ui)
 
   return function TweakerooSettingsPanel() {
     useLocaleRevision(React)
@@ -105,11 +112,13 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
       { id: 'general', label: t('tab.general') },
       { id: 'notify', label: t('tab.notify') },
       { id: 'context', label: t('tab.context') },
+      { id: 'about', label: t('tab.about') },
     ]
     const tabLabelById = {
       general: t('tab.general'),
       notify: t('tab.notify'),
       context: t('tab.context'),
+      about: t('tab.about'),
     }
 
     const trimmedQuery = query.trim()
@@ -190,9 +199,11 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
             ),
           ),
       )
-      : (activeTab === 'context'
-        ? h(ContextRulesTab)
-        : (activeTab === 'notify' ? h(NotifySoundTab) : h(GeneralTab, { state })))
+      : (activeTab === 'about'
+        ? h(AboutDshTab)
+        : (activeTab === 'context'
+          ? h(ContextRulesTab)
+          : (activeTab === 'notify' ? h(NotifySoundTab) : h(GeneralTab, { state }))))
 
     return h(
       'div',
@@ -217,7 +228,53 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
             flexWrap: 'wrap',
           },
         },
-        h('div', { style: { fontSize: 16, fontWeight: 600, lineHeight: '22px' } }, t('section.label')),
+        h(
+          'div',
+          {
+            style: {
+              display: 'flex',
+              alignItems: 'baseline',
+              gap: 8,
+              flexWrap: 'wrap',
+            },
+          },
+          h('div', { style: { fontSize: 16, fontWeight: 600, lineHeight: '22px' } }, t('section.label')),
+          h(
+            'span',
+            {
+              style: {
+                fontSize: 11.5,
+                fontWeight: 400,
+                lineHeight: '16px',
+                color: 'var(--dsw-alias-label-tertiary, var(--ds-text-secondary, rgba(128, 128, 128, 0.72)))',
+                letterSpacing: '0.01em',
+              },
+            },
+            'powered by ',
+            h(
+              'a',
+              {
+                href: 'https://github.com/Joey0609/dsh-tweakeroo',
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                style: {
+                  color: 'inherit',
+                  textDecoration: 'none',
+                  borderBottom: '1px dashed currentColor',
+                  cursor: 'pointer',
+                  transition: 'color 150ms ease, opacity 150ms ease',
+                },
+                onMouseEnter: (e) => {
+                  e.currentTarget.style.color = 'var(--ds-accent-primary, #4d6bfe)'
+                },
+                onMouseLeave: (e) => {
+                  e.currentTarget.style.color = 'inherit'
+                },
+              },
+              'dsh-tweakeroo',
+            ),
+          ),
+        ),
         h(
           'div',
           {

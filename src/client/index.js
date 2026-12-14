@@ -9,6 +9,7 @@ import {
   parseTweakerooSettings,
   createSettingsStore,
 } from './stores/settings-store.js'
+import { createHostSyncedStorage, SYNCED_PREF_KEYS } from './stores/host-pref-sync.js'
 import {
   TWEAKEROO_PINNED_WORKSPACES_KEY,
   parsePinnedWorkspaces,
@@ -68,18 +69,44 @@ import {
   parseNotifySoundSettings,
   playNotificationSound,
 } from './tweaks/notify-sound-engine.js'
+import {
+  TWEAKEROO_PROMPT_POLISH_KEY,
+  createPromptPolishStore,
+  installPromptPolishEngine,
+  parsePromptPolishSettings,
+} from './tweaks/prompt-polish-engine.js'
+import {
+  BUILTIN_PROMPT_PRESETS,
+  TWEAKEROO_PROMPT_PRESETS_KEY,
+  buildMergedPresetList,
+  createPromptPresetsStore,
+  filterPromptPresets,
+  installPromptPresetsEngine,
+  parsePromptPresetsSettings,
+} from './tweaks/prompt-presets-engine.js'
+import { installQuickAttachButton } from './tweaks/quick-attach-engine.js'
 import { createSettingsPanel, filterSettingsSearch, SETTINGS_SEARCH_INDEX } from './ui/SettingsApp.js'
+import { extractLocalizedReleaseBody, parseReleaseMarkdown } from './ui/AboutDshTab.js'
 import { normalizeDirPath, getTempDirButtonStates } from './ui/GeneralTab.js'
 
 function apply(ctx) {
-  const storage = typeof localStorage !== 'undefined' ? localStorage : undefined
-  const win = typeof window !== 'undefined' ? window : undefined
+  const rawStorage = typeof localStorage !== 'undefined' ? localStorage : undefined
+  const rawWin = typeof window !== 'undefined' ? window : undefined
+  const hostSync = createHostSyncedStorage(rawStorage, rawWin)
+  const storage = hostSync.storage
+  const win = hostSync.win
   const settingsStore = createSettingsStore(storage, win)
   const pinnedStore = createPinnedWorkspacesStore(storage, win)
   const smoothStore = createSmoothStreamStore(storage, win)
   const pasteStore = createPasteDockStore(storage, win)
   const effortStore = createEffortSliderStore(storage, win)
   const notifyStore = createNotifySoundStore(storage, win)
+  const polishStore = createPromptPolishStore(storage, win)
+  const presetsStore = createPromptPresetsStore(storage, win)
+
+  // Hydrate all client preferences from Host ~/.dsh/tweakeroo.json (or seed Host on first upgrade)
+  // so Desktop Electron, localhost, and LAN/mobile browsers always share identical settings.
+  void hostSync.hydrateFromHost()
 
   ctx.effect(() => bindLocale(ctx), 'tweakeroo: locale')
 
@@ -91,11 +118,17 @@ function apply(ctx) {
     const disposePaste = installPasteDockEngine(ctx, pasteStore)
     const disposeEffort = installEffortSliderEngine(ctx, effortStore)
     const disposeNotify = installNotifySoundEngine(ctx, notifyStore)
+    const disposePolish = installPromptPolishEngine(ctx, polishStore)
+    const disposePresets = installPromptPresetsEngine(ctx, presetsStore)
+    const disposeQuickAttach = installQuickAttachButton(ctx, settingsStore)
     const safeDispose = (fn) => {
       if (typeof fn !== 'function') return
       try { fn() } catch { /* isolate disposer failures so remaining listeners always clean up */ }
     }
     return () => {
+      safeDispose(disposeQuickAttach)
+      safeDispose(disposePresets)
+      safeDispose(disposePolish)
       safeDispose(disposeNotify)
       safeDispose(disposeEffort)
       safeDispose(disposePaste)
@@ -103,12 +136,15 @@ function apply(ctx) {
       safeDispose(disposeTempBtn)
       safeDispose(disposeButtons)
       safeDispose(disposeSort)
+      safeDispose(() => presetsStore.dispose())
+      safeDispose(() => polishStore.dispose())
       safeDispose(() => notifyStore.dispose())
       safeDispose(() => effortStore.dispose())
       safeDispose(() => pasteStore.dispose())
       safeDispose(() => smoothStore.dispose())
       safeDispose(() => pinnedStore.dispose())
       safeDispose(() => settingsStore.dispose())
+      safeDispose(() => hostSync.dispose())
     }
   }, 'tweakeroo: workspace-tweaks')
 
@@ -116,7 +152,7 @@ function apply(ctx) {
 
   const slots = serviceOf(ctx, 'slots')
   if (slots && typeof slots.inject === 'function' && typeof slots.register === 'function') {
-    const SettingsPanel = createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore, effortStore, notifyStore)
+    const SettingsPanel = createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore, effortStore, notifyStore, polishStore, presetsStore)
 
     slots.inject('settings.section', () => {
       try {
@@ -215,3 +251,19 @@ exports.installNotifySoundEngine = installNotifySoundEngine
 exports.playNotificationSound = playNotificationSound
 exports.filterSettingsSearch = filterSettingsSearch
 exports.SETTINGS_SEARCH_INDEX = SETTINGS_SEARCH_INDEX
+exports.TWEAKEROO_PROMPT_POLISH_KEY = TWEAKEROO_PROMPT_POLISH_KEY
+exports.parsePromptPolishSettings = parsePromptPolishSettings
+exports.createPromptPolishStore = createPromptPolishStore
+exports.installPromptPolishEngine = installPromptPolishEngine
+exports.BUILTIN_PROMPT_PRESETS = BUILTIN_PROMPT_PRESETS
+exports.TWEAKEROO_PROMPT_PRESETS_KEY = TWEAKEROO_PROMPT_PRESETS_KEY
+exports.parsePromptPresetsSettings = parsePromptPresetsSettings
+exports.createPromptPresetsStore = createPromptPresetsStore
+exports.buildMergedPresetList = buildMergedPresetList
+exports.filterPromptPresets = filterPromptPresets
+exports.installPromptPresetsEngine = installPromptPresetsEngine
+exports.installQuickAttachButton = installQuickAttachButton
+exports.extractLocalizedReleaseBody = extractLocalizedReleaseBody
+exports.parseReleaseMarkdown = parseReleaseMarkdown
+exports.createHostSyncedStorage = createHostSyncedStorage
+exports.SYNCED_PREF_KEYS = SYNCED_PREF_KEYS

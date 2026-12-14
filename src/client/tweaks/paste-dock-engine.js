@@ -342,7 +342,7 @@ export function installPasteDockEngine(ctx, pasteStore) {
       'width:min(680px, 92vw);max-height:80vh;display:flex;flex-direction:column;gap:10px;',
       'padding:16px;border-radius:14px;box-shadow:0 16px 40px rgba(0,0,0,0.28);',
       'background:var(--dsw-alias-bg-layer-2, var(--ds-surface-card, #ffffff));',
-      'color:var(--dsw-alias-text-primary, var(--ds-text-primary, #111827));',
+      'color:var(--dsw-alias-label-primary, var(--ds-text-primary, inherit));',
       'border:1px solid var(--dsw-alias-border-l2, var(--ds-border-subtle, rgba(128,128,128,0.22)));',
     ].join('')
 
@@ -461,7 +461,7 @@ export function installPasteDockEngine(ctx, pasteStore) {
               borderRadius: 12,
               background: 'var(--dsw-alias-bg-layer-2, var(--ds-surface-card, rgba(128,128,128,0.08)))',
               border: '1px solid var(--dsw-alias-border-l2, var(--ds-border-subtle, rgba(128,128,128,0.22)))',
-              color: 'var(--dsw-alias-text-primary, var(--ds-text-primary, inherit))',
+              color: 'var(--dsw-alias-label-primary, var(--ds-text-primary, inherit))',
               cursor: 'pointer',
               boxSizing: 'border-box',
             },

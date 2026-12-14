@@ -34,6 +34,8 @@ export function createContextRulesTab(R, ui, settingsStore) {
           setData(res)
           if (payload.action === 'toggle-time-context') {
             settingsStore.setSetting('removeTimeContext', payload.removeTimeContext)
+          } else if (payload.action === 'set-time-context-mode') {
+            settingsStore.setSetting('timeContextMode', payload.timeContextMode)
           }
         }
       })
@@ -58,7 +60,7 @@ export function createContextRulesTab(R, ui, settingsStore) {
     const sections = data?.sections ?? []
     const contexts = data?.contexts ?? []
     const customRules = data?.customRules ?? []
-    const removeTimeContext = data?.removeTimeContext === true
+    const timeContextMode = data?.timeContextMode || (data?.removeTimeContext === true ? 'remove' : 'default')
 
     function renderEntryRow(item, kind, idx) {
       const key = `${kind}:${item.name}`
@@ -122,10 +124,14 @@ export function createContextRulesTab(R, ui, settingsStore) {
           title: t('general.timeCtx.title'),
           badge: h(Badge, { text: 'pre-step', tone: 'accent' }),
           description: t('context.timeCtx.desc'),
-          control: h(ToggleSwitch, {
-            checked: removeTimeContext,
-            ariaLabel: t('general.timeCtx.title'),
-            onChange: (next) => runAction({ action: 'toggle-time-context', removeTimeContext: next }),
+          control: h(SegmentedControl, {
+            value: timeContextMode,
+            options: [
+              { value: 'default', label: t('general.timeCtx.modeDefault') },
+              { value: 'compact', label: t('general.timeCtx.modeCompact') },
+              { value: 'remove', label: t('general.timeCtx.modeRemove') },
+            ],
+            onChange: (mode) => runAction({ action: 'set-time-context-mode', timeContextMode: mode }),
           }),
         }),
       ),

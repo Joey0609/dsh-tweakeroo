@@ -23,7 +23,7 @@ function getNotificationPermission() {
 
 export function createNotifySoundTab(R, ui, notifyStore) {
   const h = R.createElement
-  const { SettingCard, SettingRow, Divider, ToggleSwitch, SegmentedControl, ActionButton } = ui
+  const { SettingCard, SettingRow, Divider, ToggleSwitch, SegmentedControl, ActionButton, SelectDropdown } = ui
 
   return function NotifySoundTab() {
     useLocaleRevision(R)
@@ -121,39 +121,37 @@ export function createNotifySoundTab(R, ui, notifyStore) {
       })
     }, [cfg.soundTurnComplete, cfg.soundApproval, cfg.soundQuestion, patch])
 
-    function renderSoundSelect(value, fieldKey) {
+    const soundGroups = [
+      {
+        label: '',
+        options: BUILTIN_SOUND_IDS.map((id) => ({
+          value: id,
+          label: t(`notify.soundPreset.${id}`),
+        })),
+      },
+      ...(customSounds.length > 0
+        ? [{
+          label: t('notify.sounds.customGroup'),
+          options: customSounds.map((item) => ({
+            value: item.id,
+            label: item.filename,
+          })),
+        }]
+        : []),
+    ]
+
+    function renderSoundSelect(value, fieldKey, ariaLabel) {
       return h(
         'div',
         { style: { display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 } },
-        h(
-          'select',
-          {
-            value: value || 'none',
-            onChange: (e) => patch({ [fieldKey]: e.target.value }),
-            style: {
-              padding: '5px 8px',
-              borderRadius: 7,
-              fontSize: 12.5,
-              minWidth: 148,
-              color: 'var(--ds-text-primary, inherit)',
-              backgroundColor: 'var(--ds-surface-input, rgba(128, 128, 128, 0.08))',
-              border: '1px solid var(--ds-border-subtle, rgba(128, 128, 128, 0.24))',
-              cursor: 'pointer',
-            },
-          },
-          BUILTIN_SOUND_IDS.map((id) =>
-            h('option', { key: id, value: id }, t(`notify.soundPreset.${id}`)),
-          ),
-          customSounds.length > 0
-            ? h(
-              'optgroup',
-              { label: t('notify.sounds.customGroup') },
-              customSounds.map((item) =>
-                h('option', { key: item.id, value: item.id }, item.filename),
-              ),
-            )
-            : null,
-        ),
+        h(SelectDropdown, {
+          value: value || 'none',
+          groups: soundGroups,
+          ariaLabel,
+          minWidth: 152,
+          maxWidth: 200,
+          onChange: (nextVal) => patch({ [fieldKey]: nextVal }),
+        }),
         h(ActionButton, {
           label: t('notify.sounds.preview'),
           disabled: !value || value === 'none',
@@ -284,19 +282,19 @@ export function createNotifySoundTab(R, ui, notifyStore) {
         h(SettingRow, {
           title: t('notify.sounds.turnComplete'),
           description: t('notify.sounds.turnCompleteDesc'),
-          control: renderSoundSelect(cfg.soundTurnComplete, 'soundTurnComplete'),
+          control: renderSoundSelect(cfg.soundTurnComplete, 'soundTurnComplete', t('notify.sounds.turnComplete')),
         }),
         h(Divider),
         h(SettingRow, {
           title: t('notify.sounds.approval'),
           description: t('notify.sounds.approvalDesc'),
-          control: renderSoundSelect(cfg.soundApproval, 'soundApproval'),
+          control: renderSoundSelect(cfg.soundApproval, 'soundApproval', t('notify.sounds.approval')),
         }),
         h(Divider),
         h(SettingRow, {
           title: t('notify.sounds.question'),
           description: t('notify.sounds.questionDesc'),
-          control: renderSoundSelect(cfg.soundQuestion, 'soundQuestion'),
+          control: renderSoundSelect(cfg.soundQuestion, 'soundQuestion', t('notify.sounds.question')),
         }),
         h(Divider),
         h(SettingRow, {
@@ -304,10 +302,7 @@ export function createNotifySoundTab(R, ui, notifyStore) {
           description: t('notify.sounds.triggerDesc'),
           control: h(SegmentedControl, {
             value: cfg.soundTrigger ?? 'always',
-            options: [
-              { value: 'always', label: t('notify.sounds.triggerAlways') },
-              { value: 'unfocused', label: t('notify.sounds.triggerUnfocused') },
-            ],
+            options: notifyModeOptions,
             onChange: (soundTrigger) => patch({ soundTrigger }),
           }),
         }),

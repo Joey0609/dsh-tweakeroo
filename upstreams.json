@@ -115,6 +115,39 @@
         "Configurable knob shape (pill/circle/diamond), accent palette, and particle glow",
         "Hardened: pure client-side localStorage (no unauthenticated HTTP routes)"
       ]
+    },
+    {
+      "name": "dsh-prompt",
+      "owner": "FeatherHunter",
+      "repo": "https://github.com/FeatherHunter/dsh-prompt",
+      "npm": "dsh-prompt",
+      "license": "MIT",
+      "trackedVersion": "0.4.41",
+      "lastSyncedAt": "2026-12-14",
+      "localFiles": [
+        "src/client/tweaks/prompt-presets-engine.js",
+        "src/client/ui/PromptPresetsCard.js"
+      ],
+      "featuresAdopted": [
+        "All 24 built-in structured prompt templates (thinking, learning, engineering, execution) + custom preset CRUD & favorites",
+        "Composer left-toolbar circular quick-picker button matched to '+' with animated popover & FLIP pin reorder"
+      ]
+    },
+    {
+      "name": "dsh-about",
+      "owner": "YannZhou",
+      "repo": "https://github.com/YannZhou/dsh-about",
+      "npm": "dsh-about",
+      "trackedVersion": "2.0.6",
+      "lastSyncedAt": "2026-12-14",
+      "localFiles": [
+        "src/host/about-dsh-service.js",
+        "src/client/ui/AboutDshTab.js"
+      ],
+      "featuresAdopted": [
+        "Official DeepSeek whale SVG emblem & multi-anchor DSH version / desktop runtime detection",
+        "npm dist-tags update check (npmmirror/npmjs fallback), alpha/beta/rc pre-release tiers, and daily disk-cached GitHub Releases changelog"
+      ]
     }
   ]
 }
