@@ -1,45 +1,86 @@
 // Zero-dependency build script for dsh-tweakeroo.
-// - Copies src/host/*.js -> lib/host/*.js and generates lib/index.js
+// - Copies src/host/**/*.js -> lib/host/**/*.js and generates lib/index.js
 // - Bundles src/client/**/*.js -> lib/client.js in DSH __ModuleLoader__ format
+// - Verifies every .js file under src/client/ is listed in CLIENT_MODULES (prevents silent omissions)
 
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const libDir = join(root, 'lib')
 
 const CLIENT_MODULES = [
-  'src/client/services.js',
+  // 1. Locales & core infrastructure
+  'src/client/core/services.js',
   'src/client/locales/zh.js',
   'src/client/locales/en.js',
-  'src/client/i18n.js',
-  'src/client/stores/host-pref-sync.js',
-  'src/client/stores/settings-store.js',
-  'src/client/stores/pinned-store.js',
-  'src/client/tweaks/workspace-sort.js',
-  'src/client/tweaks/workspace-pin-ui.js',
-  'src/client/tweaks/temp-workspace-ui.js',
-  'src/client/tweaks/smooth-stream-engine.js',
-  'src/client/tweaks/paste-dock-engine.js',
-  'src/client/tweaks/effort-slider-engine.js',
-  'src/client/tweaks/notify-sound-engine.js',
-  'src/client/tweaks/prompt-polish-engine.js',
-  'src/client/tweaks/prompt-presets-engine.js',
-  'src/client/tweaks/quick-attach-engine.js',
-  'src/client/ui/primitives.js',
-  'src/client/ui/SmoothStreamTab.js',
-  'src/client/ui/ArchiveCleanerTab.js',
-  'src/client/ui/LanAccessCard.js',
-  'src/client/ui/PromptPolishCard.js',
-  'src/client/ui/PromptPresetsCard.js',
-  'src/client/ui/GeneralTab.js',
-  'src/client/ui/NotifySoundTab.js',
-  'src/client/ui/ContextRulesTab.js',
-  'src/client/ui/AboutDshTab.js',
+  'src/client/core/i18n.js',
+  'src/client/core/host-pref-sync.js',
+  'src/client/core/settings-store.js',
+  'src/client/core/pinned-store.js',
+
+  // 2. Feature engines
+  'src/client/features/workspace/sort.js',
+  'src/client/features/workspace/pin-ui.js',
+  'src/client/features/workspace/temp-workspace.js',
+  'src/client/features/composer/quick-attach.js',
+  'src/client/features/composer/attachment-cards.js',
+  'src/client/features/composer/paste-dock.js',
+  'src/client/features/composer/effort-slider.js',
+  'src/client/features/prompts/builtin-presets.js',
+  'src/client/features/prompts/presets-engine.js',
+  'src/client/features/prompts/polish-engine.js',
+  'src/client/features/smooth-stream.js',
+  'src/client/features/notify-sound.js',
+
+  // 3. UI primitives
+  'src/client/ui/primitives/controls.js',
+  'src/client/ui/primitives/select.js',
+  'src/client/ui/primitives/index.js',
+
+  // 4. General tab expandable cards
+  'src/client/ui/cards/SmoothStreamCard.js',
+  'src/client/ui/cards/ArchiveCleanerCard.js',
+  'src/client/ui/cards/LanAccessCard.js',
+  'src/client/ui/cards/PromptPolishCard.js',
+  'src/client/ui/cards/PromptPresetsCard.js',
+
+  // 5. Top-level settings tabs & shell
+  'src/client/ui/tabs/GeneralTab.js',
+  'src/client/ui/tabs/NotifySoundTab.js',
+  'src/client/ui/tabs/ContextRulesTab.js',
+  'src/client/ui/tabs/about/markdown.js',
+  'src/client/ui/tabs/about/UpdateModal.js',
+  'src/client/ui/tabs/about/AboutDshTab.js',
   'src/client/ui/SettingsApp.js',
+
+  // 6. Client composition root
   'src/client/index.js',
 ]
+
+function walkJsFiles(dir) {
+  const out = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) out.push(...walkJsFiles(full))
+    else if (entry.isFile() && entry.name.endsWith('.js')) out.push(relative(root, full).replace(/\\/g, '/'))
+  }
+  return out.sort()
+}
+
+function assertClientModuleListComplete() {
+  const listed = new Set()
+  for (const mod of CLIENT_MODULES) {
+    if (listed.has(mod)) throw new Error(`Duplicate entry in CLIENT_MODULES: ${mod}`)
+    listed.add(mod)
+  }
+  const actual = walkJsFiles(join(root, 'src', 'client'))
+  const missing = actual.filter((f) => !listed.has(f))
+  if (missing.length > 0) {
+    throw new Error(`Unlisted client modules in scripts/build.mjs: ${missing.join(', ')}`)
+  }
+}
 
 function stripModuleSyntax(source) {
   return source
@@ -52,6 +93,7 @@ function stripModuleSyntax(source) {
 }
 
 export function build() {
+  assertClientModuleListComplete()
   mkdirSync(libDir, { recursive: true })
 
   // 1. Host half: copy modular ESM files into lib/host and emit lib/index.js entry.

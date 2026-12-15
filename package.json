@@ -1,6 +1,6 @@
 {
   "name": "dsh-tweakeroo",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "All-in-one modular quality-of-life tweaks for DeepSeek Harness: workspace recency sort, folder pin, quick attach paperclip button, temp no-workspace chats, LAN access with QR code & cross-origin sync, Paste Dock, 24 Prompt Presets, Prompt Polish, reasoning effort slider, smooth streaming, desktop notifications & sound manager, settings search, context injection rules, About DSH update checker, and auto archive cleaner.",
   "license": "MIT",
   "author": "Joey0609",
@@ -22,10 +22,7 @@
   },
   "files": [
     "lib",
-    "src",
-    "scripts",
     "cordis.patch.yml",
-    "upstreams.json",
     "LICENSE",
     "README.md"
   ],

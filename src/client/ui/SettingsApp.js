@@ -1,18 +1,19 @@
 // Main "更多设置" (More Settings) shell with Q-bounce draggable top pill slider tabs
 // and instant cross-tab settings search.
 
-import { t, useLocaleRevision } from '../i18n.js'
-import { createUiPrimitives } from './primitives.js'
-import { createGeneralTab } from './GeneralTab.js'
-import { createNotifySoundTab } from './NotifySoundTab.js'
-import { createContextRulesTab } from './ContextRulesTab.js'
-import { createAboutDshTab } from './AboutDshTab.js'
+import { t, useLocaleRevision } from '../core/i18n.js'
+import { createUiPrimitives } from './primitives/index.js'
+import { createGeneralTab } from './tabs/GeneralTab.js'
+import { createNotifySoundTab } from './tabs/NotifySoundTab.js'
+import { createContextRulesTab } from './tabs/ContextRulesTab.js'
+import { createAboutDshTab } from './tabs/about/AboutDshTab.js'
 
 export const SETTINGS_SEARCH_INDEX = Object.freeze([
   // General tab
   { id: 'sort-recency', tab: 'general', titleKey: 'general.recentSort.title', descKey: 'general.recentSort.desc', keywords: 'workspace sort recency 工作区 排序 最近更新 侧边栏' },
   { id: 'folder-pin', tab: 'general', titleKey: 'general.pinButton.title', descKey: 'general.pinButton.desc', keywords: 'pin folder bookmark 置顶 文件夹 侧边栏' },
   { id: 'quick-attach', tab: 'general', titleKey: 'general.quickAttach.title', descKey: 'general.quickAttach.desc', keywords: 'upload file attach paperclip image composer 上传 文件 附件 回形针 图片 输入框 按钮' },
+  { id: 'attach-cards', tab: 'general', titleKey: 'general.attachCards.title', descKey: 'general.attachCards.desc', keywords: 'claude attachment cards drop overlay pdf doc xls zip json preview 附件 卡片 拖拽 遮罩 预览' },
   { id: 'time-context', tab: 'general', titleKey: 'general.timeCtx.title', descKey: 'general.timeCtx.desc', keywords: 'time-context date wrapper compact prompt inject 时间 日期 上下文 注入 简化 压缩 移除' },
   { id: 'temp-workspace', tab: 'general', titleKey: 'general.tempWs.title', descKey: 'general.tempWs.desc', keywords: 'temp workspace chat folder 无工作区 临时 对话 目录' },
   { id: 'paste-dock', tab: 'general', titleKey: 'general.paste.title', descKey: 'general.paste.desc', keywords: 'paste dock attachment txt 大段 粘贴 附件 卡片' },
@@ -21,7 +22,7 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
   { id: 'effort-slider', tab: 'general', titleKey: 'general.effort.title', descKey: 'general.effort.desc', keywords: 'effort slider starfield 推理 等级 滑块 滑条 星空' },
   { id: 'smooth-stream', tab: 'general', titleKey: 'smooth.enabled.title', descKey: 'smooth.enabled.desc', keywords: 'smooth stream typewriter fade scroll 丝滑 流式 打字机 渐变' },
   { id: 'archive-cleaner', tab: 'general', titleKey: 'archive.enabled.title', descKey: 'archive.enabled.desc', keywords: 'archive cleaner expired auto delete 归档 清理 过期 定时' },
-  { id: 'lan-access', tab: 'general', titleKey: 'lan.title', descKey: 'lan.desc', keywords: 'lan wifi qr code port 3081 password 局域网 二维码 扫码 端口 密码 手机' },
+  { id: 'lan-access', tab: 'general', titleKey: 'lan.title', descKey: 'lan.desc', keywords: 'lan wifi qr code port 3081 password device 局域网 二维码 扫码 端口 密码 设备 手机' },
   { id: 'lan-port', tab: 'general', titleKey: 'lan.portTitle', descKey: 'lan.portDesc', keywords: 'lan port 3081 3082 3090 fallback 局域网 端口 回退' },
   { id: 'lan-password', tab: 'general', titleKey: 'lan.passwordTitle', descKey: 'lan.passwordEnabled', keywords: 'lan password auth lock 局域网 密码 验证 保护' },
   // Notifications & Sounds tab
@@ -83,7 +84,7 @@ function highlightMatchingSetting(container, targetTitle) {
   }, 1400)
 }
 
-export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore, effortStore, notifyStore, polishStore, presetsStore) {
+export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore, effortStore, notifyStore, polishStore, presetsStore, hostSync) {
   if (!React || typeof React.createElement !== 'function') {
     return () => null
   }
@@ -96,6 +97,11 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
 
   return function TweakerooSettingsPanel() {
     useLocaleRevision(React)
+    if (typeof React.useEffect === 'function') {
+      React.useEffect(() => {
+        hostSync?.hydrateFromHost?.()
+      }, [])
+    }
     const panelRef = typeof React.useRef === 'function' ? React.useRef(null) : { current: null }
     const [activeTab, setActiveTab] = typeof React.useState === 'function'
       ? React.useState('general')

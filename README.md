@@ -15,7 +15,7 @@
 
 *All-in-one modular quality-of-life tweaks for DeepSeek Harness — zero external dependencies, all tweaks default OFF with zero overhead, live zh/en switching, and cross-device Host settings sync.*
 
-[快速安装](#-快速安装) · [核心亮点](#-核心设计原则) · [功能总览](#-功能总览) · [详细说明](#-详细功能说明) · [本地数据](#-本地数据目录) · [致谢](#-致谢与上游参考)
+[快速安装](#-快速安装) · [核心亮点](#-核心设计原则) · [功能总览](#-功能总览) · [详细说明](#-详细功能说明) · [致谢](#-致谢与上游参考)
 
 </div>
 
@@ -37,6 +37,7 @@
 | **基础微调** | **工作区按最新会话排序** | 「最近更新」模式下按最新活跃会话排序，空工作区自动沉底，手动排序不受影响 | 关闭 |
 | **基础微调** | **工作区文件夹置顶按钮** | 文件夹行置顶图标 + 右键菜单置顶/取消置顶，置顶项固定列表顶部 | 关闭 |
 | **基础微调** | **输入框回形针上传按钮** | 在输入框 `+` 按钮右侧添加像素等大的圆形回形针按钮，一键唤起原生文件选择上传 | 关闭 |
+| **基础微调** | **附件卡片样式** | 将桌面端拖入的文件接入 DSH 原生附件上传管道，零行内占位符、与图片并排同一行，支持「竖向文档卡片 / 横向紧凑胶囊」两种样式实时切换，保留原生拖拽遮罩 | 关闭 |
 | **基础微调** | **时间上下文控制** | `默认 / 简化（~46 字符单行日期）/ 移除` 三档切换，在 `agent/pre-step` 最外层生效，减少缓存前缀抖动 | 默认 |
 | **基础微调** | **无预设工作区启动对话** | 下拉菜单新增「× 不在工作区中工作」，自动分配隔离临时目录并直接解锁输入框，支持自定义/重置目录 | 关闭 |
 | **基础微调** | **大段粘贴转附件** | 超长粘贴自动存至 `~/.dsh/tweakeroo/paste/`，自动识别 15+ 后缀，草稿以 `【字段1】` 占位，提交自动替换为原文或文件地址 | 关闭 |
@@ -151,22 +152,9 @@ dsh plugin --profile web add ./
 ```bash
 npm run build           # 构建 lib/index.js 与 lib/client.js（零第三方构建依赖）
 npm run check           # 语法校验
-npm test                # 构建并运行全部单元测试（node:test，34 项覆盖）
+npm test                # 构建并运行全部单元测试（node:test，36 项覆盖）
 npm run upstreams:check # 对比 upstreams.json 检查上游参考插件版本
 ```
-
----
-
-## 📁 本地数据目录
-
-所有持久化数据均保存在用户主目录 `~/.dsh/` 下，绝不污染项目工作区：
-
-- `~/.dsh/tweakeroo.json`：宿主设置与跨端客户端偏好同步（`clientPrefs`、时间上下文模式、上下文注入规则、自定义临时目录、归档清理配置）
-- `~/.dsh/tweakeroo/temp-workspaces/`：默认的无工作区临时对话目录
-- `~/.dsh/tweakeroo/paste/`：大段粘贴转附件保存目录（自动识别后缀）
-- `~/.dsh/tweakeroo/sounds/`：用户上传的自定义提示音文件
-- `~/.dsh/tweakeroo/lan-access.json`：局域网访问端口与加密密码配置
-- `~/.dsh/tweakeroo/dsh-releases-cache.json`：关于 DSH 每日 GitHub Releases 更新日志缓存
 
 ---
 
@@ -181,6 +169,7 @@ npm run upstreams:check # 对比 upstreams.json 检查上游参考插件版本
 - [`dsh-codex-effort-slider`](https://github.com/Microqian2th/dsh-codex-effort-slider) (Microqian2th) & [`dsh-effort-mosaic`](https://github.com/xiaobaga281/dsh-effort-mosaic) (xiaobaga281)
 - [`dsh-prompt`](https://github.com/FeatherHunter/dsh-prompt) (FeatherHunter, MIT)
 - [`dsh-about`](https://github.com/YannZhou/dsh-about) (YannZhou, MIT)
+- [`dsh-file-upload`](https://github.com/HongMing-Huang/dsh-file-upload) (HongMing-Huang, MIT, 附件卡片与拖拽遮罩 UI 参考)
 
 ---
 

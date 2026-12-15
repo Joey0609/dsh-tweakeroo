@@ -1,0 +1,264 @@
+// Cross-origin client preference sync backed by Host ~/.dsh/tweakeroo.json.
+// Ensures Desktop Electron, localhost, and LAN/mobile browsers all share the same
+// tweak switches, pinned workspaces, custom prompt presets, and sound/UI settings.
+
+import { apiGet, apiPost } from './services.js'
+
+export const HOST_PREFS_ROUTE = '/plugins/tweakeroo/settings'
+
+export const SYNCED_PREF_KEYS = Object.freeze([
+  'dsh-tweakeroo:settings',
+  'dsh-tweakeroo:pinned-workspaces',
+  'dsh-tweakeroo:smooth-stream',
+  'dsh-tweakeroo:paste-dock',
+  'dsh-tweakeroo:effort-slider',
+  'dsh-tweakeroo:notify-sound',
+  'dsh-tweakeroo:prompt-polish',
+  'dsh-tweakeroo:prompt-presets',
+])
+
+const SYNCED_KEY_SET = new Set(SYNCED_PREF_KEYS)
+
+// Detect whether a serialized local preference snapshot is strictly default/empty,
+// so a fresh or upgraded origin never seeds all-OFF defaults into Host clientPrefs.
+function isAllDefaultPrefSnapshot(key, rawValue) {
+  if (typeof rawValue !== 'string' || rawValue.trim() === '') return true
+  try {
+    const parsed = JSON.parse(rawValue)
+    if (key === 'dsh-tweakeroo:pinned-workspaces') {
+      return !Array.isArray(parsed) || parsed.length === 0
+    }
+    if (!parsed || typeof parsed !== 'object') return true
+    if (key === 'dsh-tweakeroo:settings') {
+      return parsed.workspaceRecentSort !== true
+        && parsed.workspacePinButton !== true
+        && parsed.tempWorkspaceSession !== true
+        && parsed.quickAttachButton !== true
+        && parsed.claudeAttachmentCards !== true
+        && (parsed.attachmentCardStyle === undefined || parsed.attachmentCardStyle === 'claude')
+        && parsed.removeTimeContext !== true
+        && (parsed.timeContextMode === undefined || parsed.timeContextMode === 'default')
+    }
+    if (key === 'dsh-tweakeroo:notify-sound') {
+      return (parsed.turnCompleteNotify === undefined || parsed.turnCompleteNotify === 'off')
+        && (parsed.approvalNotify === undefined || parsed.approvalNotify === 'off')
+        && (parsed.questionNotify === undefined || parsed.questionNotify === 'off')
+        && (parsed.soundTurnComplete === undefined || parsed.soundTurnComplete === 'none')
+        && (parsed.soundApproval === undefined || parsed.soundApproval === 'none')
+        && (parsed.soundQuestion === undefined || parsed.soundQuestion === 'none')
+    }
+    if (key === 'dsh-tweakeroo:prompt-presets') {
+      return parsed.enabled !== true
+        && (!Array.isArray(parsed.customPresets) || parsed.customPresets.length === 0)
+        && (!Array.isArray(parsed.pinnedIds) || parsed.pinnedIds.length === 0)
+    }
+    if (typeof parsed.enabled === 'boolean') {
+      return parsed.enabled !== true
+    }
+    return false
+  } catch {
+    return true
+  }
+}
+
+function mergeHostTimeContextIntoSettingsRaw(raw, hostSettings) {
+  if (!hostSettings || typeof hostSettings !== 'object') return raw
+  const hasMode = hostSettings.timeContextMode === 'default'
+    || hostSettings.timeContextMode === 'compact'
+    || hostSettings.timeContextMode === 'remove'
+  const hasBool = typeof hostSettings.removeTimeContext === 'boolean'
+  if (!hasMode && !hasBool) return raw
+  const mode = hasMode ? hostSettings.timeContextMode : (hostSettings.removeTimeContext ? 'remove' : 'default')
+  let base = {}
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    try {
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object') base = parsed
+    } catch { /* ignore */ }
+  }
+  const merged = {
+    workspaceRecentSort: base.workspaceRecentSort === true,
+    workspacePinButton: base.workspacePinButton === true,
+    tempWorkspaceSession: base.tempWorkspaceSession === true,
+    quickAttachButton: base.quickAttachButton === true,
+    ...base,
+    timeContextMode: mode,
+    removeTimeContext: mode === 'remove',
+  }
+  return JSON.stringify(merged)
+}
+
+export function createHostSyncedStorage(rawStorage, rawWin, fetchFn) {
+  const memoryFallback = new Map()
+  const storageListeners = new Set()
+  const pendingPatch = new Map()
+  const userDirtyKeys = new Set()
+  let hydrated = false
+  let suppressPush = false
+  let disposed = false
+  let flushTimer = null
+  let inflightHydrate = null
+
+  function safeGet(key) {
+    if (rawStorage && typeof rawStorage.getItem === 'function') {
+      try {
+        const val = rawStorage.getItem(key)
+        if (val !== null && val !== undefined) return val
+      } catch { /* fallback to memory */ }
+    }
+    return memoryFallback.has(key) ? memoryFallback.get(key) : null
+  }
+
+  function safeSetLocal(key, value) {
+    const str = String(value)
+    memoryFallback.set(key, str)
+    if (rawStorage && typeof rawStorage.setItem === 'function') {
+      try { rawStorage.setItem(key, str) } catch { /* ignore storage quota/privacy errors */ }
+    }
+  }
+
+  function notifyStorage(key, newValue) {
+    const event = { key, newValue }
+    for (const fn of [...storageListeners]) {
+      try { fn(event) } catch { /* isolate listener failures */ }
+    }
+  }
+
+  async function flushPending() {
+    if (disposed || pendingPatch.size === 0) return
+    const patch = {}
+    for (const [k, v] of pendingPatch.entries()) {
+      patch[k] = v
+      userDirtyKeys.delete(k)
+    }
+    pendingPatch.clear()
+    await apiPost(HOST_PREFS_ROUTE, { clientPrefsPatch: patch }, fetchFn, rawWin)
+  }
+
+  function scheduleFlush() {
+    if (disposed || !hydrated) return
+    if (flushTimer !== null) return
+    flushTimer = setTimeout(() => {
+      flushTimer = null
+      void flushPending()
+    }, 40)
+  }
+
+  const syncedStorage = {
+    __isHostSynced: true,
+    getItem(key) {
+      return safeGet(key)
+    },
+    setItem(key, value) {
+      const str = String(value)
+      safeSetLocal(key, str)
+      if (!suppressPush && SYNCED_KEY_SET.has(key)) {
+        if (!hydrated) userDirtyKeys.add(key)
+        pendingPatch.set(key, str)
+        scheduleFlush()
+      }
+    },
+    setItemSilent(key, value) {
+      safeSetLocal(key, String(value))
+    },
+  }
+
+  const syncedWin = {
+    get location() { return rawWin?.location },
+    get fetch() { return typeof rawWin?.fetch === 'function' ? rawWin.fetch.bind(rawWin) : undefined },
+    addEventListener(type, fn, opts) {
+      if (type === 'storage' && typeof fn === 'function') {
+        storageListeners.add(fn)
+      }
+      rawWin?.addEventListener?.(type, fn, opts)
+    },
+    removeEventListener(type, fn, opts) {
+      if (type === 'storage' && typeof fn === 'function') {
+        storageListeners.delete(fn)
+      }
+      rawWin?.removeEventListener?.(type, fn, opts)
+    },
+  }
+
+  function hydrateFromHost() {
+    if (disposed) return Promise.resolve()
+    if (inflightHydrate) return inflightHydrate
+    inflightHydrate = (async () => {
+      try {
+        const payload = await apiGet(HOST_PREFS_ROUTE, fetchFn, rawWin)
+        if (disposed) return
+        const hostSettings = payload && payload.ok && payload.settings && typeof payload.settings === 'object'
+          ? payload.settings
+          : null
+        const hostPrefs = hostSettings && hostSettings.clientPrefs && typeof hostSettings.clientPrefs === 'object'
+          ? hostSettings.clientPrefs
+          : {}
+
+        const seedPatch = {}
+        suppressPush = true
+        try {
+          for (const key of SYNCED_PREF_KEYS) {
+            if (userDirtyKeys.has(key) || pendingPatch.has(key)) continue
+            const hostVal = typeof hostPrefs[key] === 'string' && hostPrefs[key].trim() !== ''
+              ? hostPrefs[key]
+              : null
+            const localVal = safeGet(key)
+            if (hostVal !== null) {
+              const effectiveHostVal = key === 'dsh-tweakeroo:settings'
+                ? mergeHostTimeContextIntoSettingsRaw(hostVal, hostSettings)
+                : hostVal
+              if (effectiveHostVal !== localVal) {
+                safeSetLocal(key, effectiveHostVal)
+                notifyStorage(key, effectiveHostVal)
+              }
+            } else if (!hydrated && localVal !== null && localVal.trim() !== '' && !isAllDefaultPrefSnapshot(key, localVal)) {
+              seedPatch[key] = localVal
+            } else if (key === 'dsh-tweakeroo:settings' && hostSettings) {
+              // Host has top-level timeContextMode (e.g. upgraded from v1.0.1) without clientPrefs yet:
+              // reflect it locally without seeding all-OFF booleans back to Host.
+              const mergedLocal = mergeHostTimeContextIntoSettingsRaw(localVal, hostSettings)
+              if (mergedLocal !== localVal && !isAllDefaultPrefSnapshot(key, mergedLocal)) {
+                safeSetLocal(key, mergedLocal)
+                notifyStorage(key, mergedLocal)
+              }
+            }
+          }
+        } finally {
+          suppressPush = false
+        }
+
+        hydrated = true
+        for (const [k, v] of Object.entries(seedPatch)) {
+          if (!pendingPatch.has(k)) pendingPatch.set(k, v)
+        }
+        if (pendingPatch.size > 0) {
+          await flushPending()
+        }
+      } catch {
+        hydrated = true
+      } finally {
+        inflightHydrate = null
+      }
+    })()
+    return inflightHydrate
+  }
+
+  function dispose() {
+    disposed = true
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer)
+      flushTimer = null
+    }
+    storageListeners.clear()
+    pendingPatch.clear()
+    userDirtyKeys.clear()
+  }
+
+  return {
+    storage: syncedStorage,
+    win: syncedWin,
+    hydrateFromHost,
+    flushPending,
+    dispose,
+  }
+}

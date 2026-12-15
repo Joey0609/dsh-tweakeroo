@@ -10,8 +10,8 @@
       "trackedVersion": "0.8.0",
       "lastSyncedAt": "2026-12-13",
       "localFiles": [
-        "src/client/tweaks/smooth-stream-engine.js",
-        "src/client/ui/SmoothStreamTab.js"
+        "src/client/features/smooth-stream.js",
+        "src/client/ui/cards/SmoothStreamCard.js"
       ],
       "featuresAdopted": [
         "Adaptive rAF typewriter pacing (realtime / balanced / silky)",
@@ -28,7 +28,7 @@
       "trackedVersion": "1.6.9",
       "lastSyncedAt": "2026-12-13",
       "localFiles": [
-        "src/client/tweaks/smooth-stream-engine.js"
+        "src/client/features/smooth-stream.js"
       ],
       "featuresAdopted": [
         "Lightweight zero-dependency streaming text animation inspiration"
@@ -42,8 +42,8 @@
       "trackedVersion": "3.1.0",
       "lastSyncedAt": "2026-12-13",
       "localFiles": [
-        "src/host/context-injector.js",
-        "src/client/ui/ContextRulesTab.js"
+        "src/host/services/context-injector.js",
+        "src/client/ui/tabs/ContextRulesTab.js"
       ],
       "featuresAdopted": [
         "Live inspection & per-section/per-context toggles on system-prompt/assemble",
@@ -59,8 +59,8 @@
       "trackedVersion": "1.11.3",
       "lastSyncedAt": "2026-12-13",
       "localFiles": [
-        "src/host/archive-cleaner-service.js",
-        "src/client/ui/ArchiveCleanerTab.js"
+        "src/host/services/archive-cleaner.js",
+        "src/client/ui/cards/ArchiveCleanerCard.js"
       ],
       "featuresAdopted": [
         "Periodic archived-session cleanup with 24h regret grace period",
@@ -76,8 +76,8 @@
       "trackedVersion": "0.2.6",
       "lastSyncedAt": "2026-12-13",
       "localFiles": [
-        "src/host/paste-dock-service.js",
-        "src/client/tweaks/paste-dock-engine.js"
+        "src/host/services/paste-dock.js",
+        "src/client/features/composer/paste-dock.js"
       ],
       "featuresAdopted": [
         "Auto-save large text pastes to pastes/*.txt with minimal draft badge",
@@ -92,7 +92,7 @@
       "trackedVersion": "2.0.4",
       "lastSyncedAt": "2026-12-13",
       "localFiles": [
-        "src/client/tweaks/effort-slider-engine.js"
+        "src/client/features/composer/effort-slider.js"
       ],
       "featuresAdopted": [
         "Continuous draggable reasoning-effort track without rewriting official text",
@@ -107,8 +107,8 @@
       "trackedVersion": "1.2.15",
       "lastSyncedAt": "2026-12-13",
       "localFiles": [
-        "src/client/tweaks/effort-slider-engine.js",
-        "src/client/ui/GeneralTab.js"
+        "src/client/features/composer/effort-slider.js",
+        "src/client/ui/tabs/GeneralTab.js"
       ],
       "featuresAdopted": [
         "Pixel mosaic particle wall, neon cloud capsule, and aurora wave + superellipse tier nodes",
@@ -125,8 +125,9 @@
       "trackedVersion": "0.4.41",
       "lastSyncedAt": "2026-12-14",
       "localFiles": [
-        "src/client/tweaks/prompt-presets-engine.js",
-        "src/client/ui/PromptPresetsCard.js"
+        "src/client/features/prompts/builtin-presets.js",
+        "src/client/features/prompts/presets-engine.js",
+        "src/client/ui/cards/PromptPresetsCard.js"
       ],
       "featuresAdopted": [
         "All 24 built-in structured prompt templates (thinking, learning, engineering, execution) + custom preset CRUD & favorites",
@@ -141,12 +142,29 @@
       "trackedVersion": "2.0.6",
       "lastSyncedAt": "2026-12-14",
       "localFiles": [
-        "src/host/about-dsh-service.js",
-        "src/client/ui/AboutDshTab.js"
+        "src/host/services/about-dsh.js",
+        "src/client/ui/tabs/about/markdown.js",
+        "src/client/ui/tabs/about/UpdateModal.js",
+        "src/client/ui/tabs/about/AboutDshTab.js"
       ],
       "featuresAdopted": [
         "Official DeepSeek whale SVG emblem & multi-anchor DSH version / desktop runtime detection",
         "npm dist-tags update check (npmmirror/npmjs fallback), alpha/beta/rc pre-release tiers, and daily disk-cached GitHub Releases changelog"
+      ]
+    },
+    {
+      "name": "dsh-file-upload",
+      "owner": "HongMing-Huang",
+      "repo": "https://github.com/HongMing-Huang/dsh-file-upload",
+      "npm": "dsh-file-upload",
+      "license": "MIT",
+      "trackedVersion": "0.5.4",
+      "lastSyncedAt": "2026-12-14",
+      "localFiles": [
+        "src/client/features/composer/attachment-cards.js"
+      ],
+      "featuresAdopted": [
+        "Claude-style 88px vertical attachment cards with color-coded document type badges (PDF/DOC/XLS/PPT/ZIP/JSON/CODE/IMG) and dashed full-screen drag-and-drop overlay, wired purely onto DSH native upload"
       ]
     }
   ]

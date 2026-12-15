@@ -1,43 +1,43 @@
 // Client composition root for dsh-tweakeroo.
 
-import { serviceOf } from './services.js'
-import { LOCALE_NS, bindLocale, t } from './i18n.js'
+import { serviceOf } from './core/services.js'
+import { LOCALE_NS, bindLocale, t } from './core/i18n.js'
 import {
   WORKSPACE_VIEW_STORAGE_KEY,
   TWEAKEROO_SETTINGS_STORAGE_KEY,
   parseWorkspaceViewState,
   parseTweakerooSettings,
   createSettingsStore,
-} from './stores/settings-store.js'
-import { createHostSyncedStorage, SYNCED_PREF_KEYS } from './stores/host-pref-sync.js'
+} from './core/settings-store.js'
+import { createHostSyncedStorage, SYNCED_PREF_KEYS } from './core/host-pref-sync.js'
 import {
   TWEAKEROO_PINNED_WORKSPACES_KEY,
   parsePinnedWorkspaces,
   createPinnedWorkspacesStore,
-} from './stores/pinned-store.js'
+} from './core/pinned-store.js'
 import {
   sortWorkspacesByRecency,
   applyPinnedWorkspaceOrder,
   installWorkspaceRecencySort,
-} from './tweaks/workspace-sort.js'
+} from './features/workspace/sort.js'
 import {
   installWorkspacePinButtons,
   registerWorkspacePinContextMenu,
-} from './tweaks/workspace-pin-ui.js'
+} from './features/workspace/pin-ui.js'
 import {
   VIRTUAL_TEMP_WORKSPACE_ID,
   installTempWorkspaceButton,
   isTempWorkspaceSessionRow,
   rememberTempWorkspaceRoot,
   startTempWorkspaceSession,
-} from './tweaks/temp-workspace-ui.js'
+} from './features/workspace/temp-workspace.js'
 import {
   TWEAKEROO_SMOOTH_STREAM_KEY,
   advanceRevealCount,
   createSmoothStreamStore,
   installSmoothStreamEngine,
   parseSmoothStreamSettings,
-} from './tweaks/smooth-stream-engine.js'
+} from './features/smooth-stream.js'
 import {
   TWEAKEROO_PASTE_DOCK_KEY,
   createPasteDockStore,
@@ -48,7 +48,7 @@ import {
   parsePasteDockSettings,
   shouldInterceptPaste,
   wrapKeyboardForSubmit,
-} from './tweaks/paste-dock-engine.js'
+} from './features/composer/paste-dock.js'
 import {
   TWEAKEROO_EFFORT_SLIDER_KEY,
   createEffortSliderStore,
@@ -58,7 +58,7 @@ import {
   parseEffortSliderSettings,
   resolveEffortColor,
   resolveEffortIndex,
-} from './tweaks/effort-slider-engine.js'
+} from './features/composer/effort-slider.js'
 import {
   TWEAKEROO_NOTIFY_SOUND_KEY,
   BUILTIN_SOUND_IDS,
@@ -68,13 +68,13 @@ import {
   installNotifySoundEngine,
   parseNotifySoundSettings,
   playNotificationSound,
-} from './tweaks/notify-sound-engine.js'
+} from './features/notify-sound.js'
 import {
   TWEAKEROO_PROMPT_POLISH_KEY,
   createPromptPolishStore,
   installPromptPolishEngine,
   parsePromptPolishSettings,
-} from './tweaks/prompt-polish-engine.js'
+} from './features/prompts/polish-engine.js'
 import {
   BUILTIN_PROMPT_PRESETS,
   TWEAKEROO_PROMPT_PRESETS_KEY,
@@ -83,11 +83,16 @@ import {
   filterPromptPresets,
   installPromptPresetsEngine,
   parsePromptPresetsSettings,
-} from './tweaks/prompt-presets-engine.js'
-import { installQuickAttachButton } from './tweaks/quick-attach-engine.js'
+} from './features/prompts/presets-engine.js'
+import { installQuickAttachButton } from './features/composer/quick-attach.js'
+import {
+  resolveAttachmentBadge,
+  formatAttachmentSize,
+  installClaudeAttachmentCards,
+} from './features/composer/attachment-cards.js'
 import { createSettingsPanel, filterSettingsSearch, SETTINGS_SEARCH_INDEX } from './ui/SettingsApp.js'
-import { extractLocalizedReleaseBody, parseReleaseMarkdown } from './ui/AboutDshTab.js'
-import { normalizeDirPath, getTempDirButtonStates } from './ui/GeneralTab.js'
+import { extractLocalizedReleaseBody, parseReleaseMarkdown } from './ui/tabs/about/markdown.js'
+import { normalizeDirPath, getTempDirButtonStates } from './ui/tabs/GeneralTab.js'
 
 function apply(ctx) {
   const rawStorage = typeof localStorage !== 'undefined' ? localStorage : undefined
@@ -121,11 +126,13 @@ function apply(ctx) {
     const disposePolish = installPromptPolishEngine(ctx, polishStore)
     const disposePresets = installPromptPresetsEngine(ctx, presetsStore)
     const disposeQuickAttach = installQuickAttachButton(ctx, settingsStore)
+    const disposeAttachCards = installClaudeAttachmentCards(ctx, settingsStore)
     const safeDispose = (fn) => {
       if (typeof fn !== 'function') return
       try { fn() } catch { /* isolate disposer failures so remaining listeners always clean up */ }
     }
     return () => {
+      safeDispose(disposeAttachCards)
       safeDispose(disposeQuickAttach)
       safeDispose(disposePresets)
       safeDispose(disposePolish)
@@ -152,7 +159,7 @@ function apply(ctx) {
 
   const slots = serviceOf(ctx, 'slots')
   if (slots && typeof slots.inject === 'function' && typeof slots.register === 'function') {
-    const SettingsPanel = createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore, effortStore, notifyStore, polishStore, presetsStore)
+    const SettingsPanel = createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore, effortStore, notifyStore, polishStore, presetsStore, hostSync)
 
     slots.inject('settings.section', () => {
       try {
@@ -160,7 +167,7 @@ function apply(ctx) {
           {
             name: 'settings.section',
             id: 'tweakeroo',
-            order: 90,
+            order: 9999,
             label: () => t('section.label'),
             locale: LOCALE_NS,
           },
@@ -263,6 +270,9 @@ exports.buildMergedPresetList = buildMergedPresetList
 exports.filterPromptPresets = filterPromptPresets
 exports.installPromptPresetsEngine = installPromptPresetsEngine
 exports.installQuickAttachButton = installQuickAttachButton
+exports.resolveAttachmentBadge = resolveAttachmentBadge
+exports.formatAttachmentSize = formatAttachmentSize
+exports.installClaudeAttachmentCards = installClaudeAttachmentCards
 exports.extractLocalizedReleaseBody = extractLocalizedReleaseBody
 exports.parseReleaseMarkdown = parseReleaseMarkdown
 exports.createHostSyncedStorage = createHostSyncedStorage
