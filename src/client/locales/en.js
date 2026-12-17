@@ -2,12 +2,27 @@
 
 export const LOCALE_EN = Object.freeze({
   'section.label': 'More Settings',
+  'section.expand': 'Expand {title}',
+  'section.collapse': 'Collapse {title}',
   'tab.general': 'General',
   'tab.notify': 'Notifications & Sounds',
   'tab.smooth': 'Smooth Stream',
   'tab.context': 'Context Rules',
   'tab.about': 'About DSH',
   'tab.archive': 'Archive Cleaner',
+
+  'demo.locale': 'en',
+  'demo.label': 'View demo: {title}',
+  'demo.sort-recency': 'Show active workspaces first.',
+  'demo.folder-pin': 'Keep favorite folders at the top.',
+  'demo.attach-cards': 'Show inline @file references as separate attachment cards.',
+  'demo.temp-workspace': 'Start a temporary chat without picking a project.',
+  'demo.paste-dock': 'Turn long pastes into editable attachments.',
+  'demo.prompt-presets': 'Insert saved prompts in one click.',
+  'demo.prompt-polish': 'Preview edits before applying them to your draft.',
+  'demo.effort-slider': 'Drag to adjust reasoning effort.',
+  'demo.smooth-stream': 'Make replies appear more smoothly.',
+  'demo.lan-access': 'Scan to open DSH on the same Wi-Fi.',
 
   // General tab
   'general.recentSort.title': 'Sort Workspaces by Latest Session',
@@ -17,8 +32,8 @@ export const LOCALE_EN = Object.freeze({
   'general.quickAttach.title': 'Quick File Upload Button',
   'general.quickAttach.desc': 'Add a matching circular paperclip button right after "+" in the composer to pick files directly.',
   'general.quickAttach.tooltip': 'Upload files',
-  'general.attachCards.title': 'Attachment Card Style',
-  'general.attachCards.desc': 'Displays dropped local file and folder references as cards above the composer (vertical cards or compact horizontal pills), keeping DSH native drop overlay.',
+  'general.attachCards.title': 'File References as Attachment Cards',
+  'general.attachCards.desc': 'Show dropped files and folders as individual cards above the composer instead of inline @file references. Choose vertical cards or compact horizontal pills.',
   'general.attachCards.styleLabel': 'Card Style',
   'general.attachCards.styleDesc': 'Choose how attachment cards appear above the composer; applies immediately.',
   'general.attachCards.styleClaude': 'Vertical Cards',
@@ -170,6 +185,7 @@ export const LOCALE_EN = Object.freeze({
   'paste.remove': 'Remove attachment',
   'paste.meta': '{chars}ch · {lines}L',
   'paste.subtitle': 'Pasted text',
+  'paste.fieldName': 'Field {n}',
 
   // Notifications & Sounds tab
   'notify.defaultSessionTitle': 'Current chat',

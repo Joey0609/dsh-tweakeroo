@@ -118,14 +118,23 @@ export function advanceRevealCount(shown, target, dtMs, preset) {
   return Math.min(target, shown + step)
 }
 
+export const STREAM_FADE_CHARS = 18
+
+export function streamFadeBucket(elapsed) {
+  return Math.floor(Math.min(1, elapsed / FADE_DURATION_MS) * (FADE_BUCKETS - 1))
+}
+
+export function streamFadeAlpha(bucket) {
+  return Math.log1p(bucket / (FADE_BUCKETS - 1) * 9) / Math.log(10)
+}
+
 function ensureFadeStylesheet() {
   if (typeof document === 'undefined' || !document.head) return
   if (document.head.querySelector(`style[${FADE_STYLE_ATTR}]`)) return
   const rules = []
   for (let i = 0; i < FADE_BUCKETS; i++) {
-    const t = i / (FADE_BUCKETS - 1)
     // Logarithmic ease-out alpha curve for silky word emergence.
-    const alphaPct = (Math.log1p(t * 9) / Math.log(10) * 100).toFixed(2)
+    const alphaPct = (streamFadeAlpha(i) * 100).toFixed(2)
     rules.push(
       `.dsh-tweakeroo-smooth-scope::highlight(tweakeroo-fade-${i}), .dsh-tweakeroo-smooth-scope *::highlight(tweakeroo-fade-${i}) { color: color-mix(in srgb, currentColor ${alphaPct}%, transparent); }`,
     )
@@ -289,7 +298,7 @@ function createSmoothedAssistantWrapper(Inner, smoothStore) {
       if (!lastTextNode) return
 
       const len = lastTextNode.nodeValue.length
-      const fadeChars = Math.min(len, 18)
+      const fadeChars = Math.min(len, STREAM_FADE_CHARS)
       if (fadeChars <= 0) return
 
       const start = performance.now()
@@ -303,9 +312,8 @@ function createSmoothedAssistantWrapper(Inner, smoothStore) {
 
       const animateFade = (ts) => {
         const elapsed = ts - start
-        const progress = Math.min(1, elapsed / FADE_DURATION_MS)
-        if (progress < 1 && lastTextNode.isConnected) {
-          const bucket = Math.min(FADE_BUCKETS - 1, Math.floor(progress * (FADE_BUCKETS - 1)))
+        if (elapsed < FADE_DURATION_MS && lastTextNode.isConnected) {
+          const bucket = streamFadeBucket(elapsed)
           if (bucket !== activeFadeBucketRef.current) {
             clearPrevBucket()
             try {

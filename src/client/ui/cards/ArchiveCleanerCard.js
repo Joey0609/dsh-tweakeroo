@@ -14,20 +14,20 @@ function formatBytes(bytes) {
 
 export function createArchiveCleanerCard(R, ui) {
   const h = R.createElement
-  const { SettingCard, SettingRow, Divider, ToggleSwitch, SegmentedControl, Badge, ActionButton, Collapsible } = ui
+  const { SettingRow, Divider, ToggleSwitch, SegmentedControl, Badge, ActionButton, ExpandableCard } = ui
 
-  return function ArchiveCleanerCard() {
+  return function ArchiveCleanerCard({ disclosure }) {
     useLocaleRevision(R)
     const [data, setData] = R.useState(null)
     const [busy, setBusy] = R.useState(false)
     const [noticeInfo, setNoticeInfo] = R.useState(null)
 
-    const load = R.useCallback((force = false) => {
-      const url = force ? `${ARCHIVE_CLEANER_API}?force=1` : ARCHIVE_CLEANER_API
-      apiGet(url).then((res) => {
-        if (res && res.ok) setData(res)
-      })
-    }, [])
+    const rescan = async () => {
+      setBusy(true)
+      const res = await apiGet(`${ARCHIVE_CLEANER_API}?force=1`)
+      if (res?.ok) setData(res)
+      setBusy(false)
+    }
 
     // Initial mount fetches config only (zero synchronous disk scan while card is collapsed).
     R.useEffect(() => {
@@ -35,12 +35,19 @@ export function createArchiveCleanerCard(R, ui) {
       apiGet(`${ARCHIVE_CLEANER_API}?configOnly=1`).then((res) => {
         if (!alive || !res || !res.ok) return
         setData(res)
-        if (res.config && res.config.enabled === true) {
-          load(false)
-        }
       })
       return () => { alive = false }
-    }, [load])
+    }, [])
+
+    const showPreview = disclosure.open && data?.config?.enabled === true
+    R.useEffect(() => {
+      if (!showPreview) return
+      let alive = true
+      apiGet(ARCHIVE_CLEANER_API).then(res => {
+        if (alive && res?.ok) setData(prev => prev === data ? res : prev)
+      })
+      return () => { alive = false }
+    }, [showPreview])
 
     const updateConfig = R.useCallback((patch) => {
       setBusy(true)
@@ -80,107 +87,96 @@ export function createArchiveCleanerCard(R, ui) {
       : t('archive.manual.desc')
 
     return h(
-      SettingCard,
-      null,
-      h(SettingRow, {
+      ExpandableCard,
+      {
+        disclosure,
         title: t('archive.enabled.title'),
         description: t('archive.enabled.desc'),
-        control: h(ToggleSwitch, {
-          checked: cfg.enabled === true,
-          disabled: busy,
-          ariaLabel: t('archive.enabled.title'),
-          onChange: (enabled) => updateConfig({ enabled }),
-        }),
-      }),
-      h(
-        Collapsible,
-        { open: cfg.enabled === true },
+        checked: cfg.enabled === true,
+        disabled: busy || !data,
+        onChange: (enabled) => updateConfig({ enabled }),
+      },
+      h(Divider),
+      cfg.enabled && h(
+        'div',
+        {
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            flexWrap: 'wrap',
+            padding: '10px 16px',
+          },
+        },
         h(
           'div',
-          null,
-          h(Divider),
-          h(
-            'div',
-            {
-              style: {
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                flexWrap: 'wrap',
-                padding: '10px 16px',
-              },
-            },
-            h(
-              'div',
-              { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
-              h(Badge, { text: t('archive.total', { n: preview.totalArchived }), tone: 'accent' }),
-              h(Badge, { text: t('archive.eligible', { n: preview.eligibleCount }) }),
-              h(Badge, { text: t('archive.inGrace', { n: preview.inGraceCount }) }),
-              h(Badge, { text: t('archive.reclaimable', { size: formatBytes(preview.reclaimableBytes) }) }),
-            ),
-            h(ActionButton, { label: t('archive.rescan'), disabled: busy, onClick: () => load(true) }),
-          ),
-          h(Divider),
-          h(SettingRow, {
-            title: t('archive.dryRun.title'),
-            description: t('archive.dryRun.desc'),
-            control: h(ToggleSwitch, {
-              checked: cfg.dryRun !== false,
-              disabled: busy,
-              ariaLabel: t('archive.dryRun.title'),
-              onChange: (dryRun) => updateConfig({ dryRun }),
-            }),
-          }),
-          h(Divider),
-          h(SettingRow, {
-            title: t('archive.grace.title'),
-            description: t('archive.grace.desc'),
-            control: h(SegmentedControl, {
-              disabled: busy,
-              value: cfg.graceHours ?? 24,
-              options: [
-                { value: 1, label: t('archive.grace.1h') },
-                { value: 24, label: t('archive.grace.24h') },
-                { value: 72, label: t('archive.grace.72h') },
-                { value: 168, label: t('archive.grace.168h') },
-              ],
-              onChange: (graceHours) => updateConfig({ graceHours }),
-            }),
-          }),
-          h(Divider),
-          h(SettingRow, {
-            title: t('archive.interval.title'),
-            description: t('archive.interval.desc'),
-            control: h(SegmentedControl, {
-              disabled: busy,
-              value: cfg.intervalMinutes ?? 10,
-              options: [
-                { value: 10, label: t('archive.interval.10m') },
-                { value: 30, label: t('archive.interval.30m') },
-                { value: 60, label: t('archive.interval.60m') },
-              ],
-              onChange: (intervalMinutes) => updateConfig({ intervalMinutes }),
-            }),
-          }),
-          h(Divider),
-          h(SettingRow, {
-            title: t('archive.manual.title'),
-            description: noticeText,
-            control: h(
-              'div',
-              { style: { display: 'flex', gap: 8 } },
-              h(ActionButton, { label: t('archive.manual.dryRunBtn'), disabled: busy, onClick: () => runNow(false) }),
-              h(ActionButton, {
-                label: t('archive.manual.cleanBtn'),
-                tone: 'danger',
-                disabled: busy || preview.eligibleCount === 0,
-                onClick: () => runNow(true),
-              }),
-            ),
+          { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+          h(Badge, { text: t('archive.total', { n: preview.totalArchived }), tone: 'accent' }),
+          h(Badge, { text: t('archive.eligible', { n: preview.eligibleCount }) }),
+          h(Badge, { text: t('archive.inGrace', { n: preview.inGraceCount }) }),
+          h(Badge, { text: t('archive.reclaimable', { size: formatBytes(preview.reclaimableBytes) }) }),
+        ),
+        h(ActionButton, { label: t('archive.rescan'), disabled: busy, onClick: rescan }),
+      ),
+      cfg.enabled && h(Divider),
+      h(SettingRow, {
+        title: t('archive.dryRun.title'),
+        description: t('archive.dryRun.desc'),
+        control: h(ToggleSwitch, {
+          checked: cfg.dryRun !== false,
+          disabled: busy || !data,
+          ariaLabel: t('archive.dryRun.title'),
+          onChange: (dryRun) => updateConfig({ dryRun }),
+        }),
+      }),
+      h(Divider),
+      h(SettingRow, {
+        title: t('archive.grace.title'),
+        description: t('archive.grace.desc'),
+        control: h(SegmentedControl, {
+          disabled: busy || !data,
+          value: cfg.graceHours ?? 24,
+          options: [
+            { value: 1, label: t('archive.grace.1h') },
+            { value: 24, label: t('archive.grace.24h') },
+            { value: 72, label: t('archive.grace.72h') },
+            { value: 168, label: t('archive.grace.168h') },
+          ],
+          onChange: (graceHours) => updateConfig({ graceHours }),
+        }),
+      }),
+      h(Divider),
+      h(SettingRow, {
+        title: t('archive.interval.title'),
+        description: t('archive.interval.desc'),
+        control: h(SegmentedControl, {
+          disabled: busy || !data,
+          value: cfg.intervalMinutes ?? 10,
+          options: [
+            { value: 10, label: t('archive.interval.10m') },
+            { value: 30, label: t('archive.interval.30m') },
+            { value: 60, label: t('archive.interval.60m') },
+          ],
+          onChange: (intervalMinutes) => updateConfig({ intervalMinutes }),
+        }),
+      }),
+      cfg.enabled && h(Divider),
+      cfg.enabled && h(SettingRow, {
+        title: t('archive.manual.title'),
+        description: noticeText,
+        control: h(
+          'div',
+          { style: { display: 'flex', gap: 8 } },
+          h(ActionButton, { label: t('archive.manual.dryRunBtn'), disabled: busy, onClick: () => runNow(false) }),
+          h(ActionButton, {
+            label: t('archive.manual.cleanBtn'),
+            tone: 'danger',
+            disabled: busy || preview.eligibleCount === 0,
+            onClick: () => runNow(true),
           }),
         ),
-      ),
+      }),
     )
   }
 }

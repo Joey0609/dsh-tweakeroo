@@ -3,6 +3,7 @@
 
 import { t, useLocaleRevision } from '../core/i18n.js'
 import { createUiPrimitives } from './primitives/index.js'
+import { FEATURE_SCENES } from './demos/player.js'
 import { createGeneralTab } from './tabs/GeneralTab.js'
 import { createNotifySoundTab } from './tabs/NotifySoundTab.js'
 import { createContextRulesTab } from './tabs/ContextRulesTab.js'
@@ -23,8 +24,8 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
   { id: 'smooth-stream', tab: 'general', titleKey: 'smooth.enabled.title', descKey: 'smooth.enabled.desc', keywords: 'smooth stream typewriter fade scroll 丝滑 流式 打字机 渐变' },
   { id: 'archive-cleaner', tab: 'general', titleKey: 'archive.enabled.title', descKey: 'archive.enabled.desc', keywords: 'archive cleaner expired auto delete 归档 清理 过期 定时' },
   { id: 'lan-access', tab: 'general', titleKey: 'lan.title', descKey: 'lan.desc', keywords: 'lan wifi qr code port 3081 password device 局域网 二维码 扫码 端口 密码 设备 手机' },
-  { id: 'lan-port', tab: 'general', titleKey: 'lan.portTitle', descKey: 'lan.portDesc', keywords: 'lan port 3081 3082 3090 fallback 局域网 端口 回退' },
-  { id: 'lan-password', tab: 'general', titleKey: 'lan.passwordTitle', descKey: 'lan.passwordEnabled', keywords: 'lan password auth lock 局域网 密码 验证 保护' },
+  { id: 'lan-port', group: 'lan-access', tab: 'general', titleKey: 'lan.portTitle', descKey: 'lan.portDesc', keywords: 'lan port 3081 3082 3090 fallback 局域网 端口 回退' },
+  { id: 'lan-password', group: 'lan-access', tab: 'general', titleKey: 'lan.passwordTitle', descKey: 'lan.passwordEnabled', keywords: 'lan password auth lock 局域网 密码 验证 保护' },
   // Notifications & Sounds tab
   { id: 'notify-turn', tab: 'notify', titleKey: 'notify.desktop.turnComplete', descKey: 'notify.desktop.turnCompleteDesc', keywords: 'notification desktop turn complete 桌面 通知 完成 提醒' },
   { id: 'notify-approval', tab: 'notify', titleKey: 'notify.desktop.approval', descKey: 'notify.desktop.approvalDesc', keywords: 'notification permission approval 权限 批准 审批 通知' },
@@ -43,6 +44,17 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
   { id: 'about-dsh', tab: 'about', titleKey: 'tab.about', descKey: 'about.subtitle', keywords: 'about dsh version update release changelog github platform 关于 版本 更新 检查更新 更新记录 平台' },
 ])
 
+// Also match the labels that disappear when a group is closed.
+const DETAIL_LABELS = {
+  'attach-cards': ['general.attachCards.styleLabel'],
+  'paste-dock': ['general.paste.minChars', 'general.paste.minLines', 'general.paste.submitMode'],
+  'prompt-presets': ['presets.insertModeTitle', 'presets.showBuiltinsTitle'],
+  'prompt-polish': ['polish.styleTitle', 'polish.modelTitle', 'polish.customTitle'],
+  'effort-slider': ['general.effort.accent', 'general.effort.knob', 'general.effort.starfield'],
+  'smooth-stream': ['smooth.preset.title', 'smooth.fade.title', 'smooth.scroll.title', 'smooth.thinkRunning.title', 'smooth.thinkSettled.title', 'smooth.motion.title'],
+  'archive-cleaner': ['archive.dryRun.title', 'archive.grace.title', 'archive.interval.title'],
+}
+
 export function filterSettingsSearch(query, translate = t) {
   const raw = typeof query === 'string' ? query.trim().toLowerCase() : ''
   if (!raw) return []
@@ -51,9 +63,12 @@ export function filterSettingsSearch(query, translate = t) {
   for (const item of SETTINGS_SEARCH_INDEX) {
     const title = translate(item.titleKey, { range: '3081–3090', n: '' }).replace(/（\s*）|\(\s*\)/g, '').trim()
     const desc = translate(item.descKey, { range: '3081–3090', n: '' })
-    const haystack = `${title} ${desc} ${item.keywords}`.toLowerCase()
+    const summary = Object.hasOwn(FEATURE_SCENES, item.id) ? translate(`demo.${item.id}`) : ''
+    const labels = (DETAIL_LABELS[item.id] || []).map(key => translate(key))
+    const haystack = `${title} ${desc} ${summary} ${item.keywords} ${labels.join(' ')}`.toLowerCase()
     if (tokens.every((tok) => haystack.includes(tok))) {
-      results.push({ ...item, title, desc })
+      const targetTitle = labels.find(label => label.toLowerCase() === raw)
+      results.push({ ...item, title, desc: summary || desc, targetTitle: targetTitle || title })
     }
   }
   return results
@@ -70,14 +85,18 @@ function highlightMatchingSetting(container, targetTitle) {
     }
   }
   if (!match) return
-  const target = match.closest('[style*="border-radius"]') || match.parentElement || match
+  const row = match.closest('[data-tweakeroo-row]')
+  const target = row || match.closest('[style*="border-radius"]') || match.parentElement || match
+  const header = container.querySelector('[data-tweakeroo-header]')
+  target.style.scrollMarginTop = `${header ? header.offsetHeight + 28 : 0}px`
   try {
-    target.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    target.scrollIntoView?.({ behavior: reduced ? 'instant' : 'smooth', block: 'center' })
   } catch { /* ignore */ }
   const prevTransition = target.style.transition
   const prevShadow = target.style.boxShadow
   target.style.transition = 'box-shadow 220ms ease'
-  target.style.boxShadow = '0 0 0 2px var(--ds-accent-primary, #2563eb)'
+  target.style.boxShadow = `${row ? 'inset ' : ''}0 0 0 2px var(--ds-accent-primary, #2563eb)`
   setTimeout(() => {
     target.style.boxShadow = prevShadow
     setTimeout(() => { target.style.transition = prevTransition }, 240)
@@ -94,6 +113,7 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
   const NotifySoundTab = createNotifySoundTab(React, ui, notifyStore)
   const ContextRulesTab = createContextRulesTab(React, ui, settingsStore)
   const AboutDshTab = createAboutDshTab(React, ui)
+  const useLayout = React.useLayoutEffect || React.useEffect
 
   return function TweakerooSettingsPanel() {
     useLocaleRevision(React)
@@ -109,6 +129,13 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
     const [query, setQuery] = typeof React.useState === 'function'
       ? React.useState('')
       : ['', () => {}]
+    // This panel survives internal navigation, but unmounts on leaving More Settings.
+    const [expanded, setExpanded] = React.useState({})
+    const disclose = (id) => ({
+      id, open: expanded[id] === true,
+      setOpen: (open) => setExpanded(prev => ({ ...prev, [id]: open })),
+    })
+    const jumpRef = React.useRef(null)
 
     const state = typeof React.useSyncExternalStore === 'function'
       ? React.useSyncExternalStore(settingsStore.subscribe, settingsStore.getSnapshot)
@@ -131,12 +158,34 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
     const isSearching = trimmedQuery.length > 0
     const searchResults = isSearching ? filterSettingsSearch(trimmedQuery, t) : []
 
+    // Use the host's existing scroll column; adding another would trap wheel events.
+    useLayout(() => {
+      const panel = panelRef.current
+      if (!panel) return
+      const header = panel.querySelector('[data-tweakeroo-header]')
+      let column = panel.parentElement
+      while (column && !/^(auto|scroll|overlay)$/.test(getComputedStyle(column).overflowY)) {
+        column = column.parentElement
+      }
+      if (!column) return
+      const updateFade = () => header.toggleAttribute('data-scrolled', column.scrollTop > 0)
+      if (!jumpRef.current) column.scrollTop = 0
+      updateFade()
+      column.addEventListener('scroll', updateFade, { passive: true })
+      return () => column.removeEventListener('scroll', updateFade)
+    }, [activeTab, isSearching])
+
+    useLayout(() => {
+      if (isSearching || !jumpRef.current) return
+      highlightMatchingSetting(panelRef.current, jumpRef.current.targetTitle)
+      jumpRef.current = null
+    }, [activeTab, isSearching])
+
     const jumpToItem = (item) => {
+      jumpRef.current = item
+      if (item.tab === 'general') disclose(item.group || item.id).setOpen(true)
       setQuery('')
       setActiveTab(item.tab)
-      setTimeout(() => {
-        highlightMatchingSetting(panelRef.current, item.title)
-      }, 60)
     }
 
     const body = isSearching
@@ -209,7 +258,7 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
         ? h(AboutDshTab)
         : (activeTab === 'context'
           ? h(ContextRulesTab)
-          : (activeTab === 'notify' ? h(NotifySoundTab) : h(GeneralTab, { state }))))
+          : (activeTab === 'notify' ? h(NotifySoundTab) : h(GeneralTab, { state, disclose }))))
 
     return h(
       'div',
@@ -218,165 +267,179 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
         style: {
           display: 'flex',
           flexDirection: 'column',
-          gap: 14,
-          padding: '4px 0',
+          paddingBottom: 4,
           color: 'var(--ds-text-primary, inherit)',
         },
       },
-      h(
-        'div',
-        {
-          style: {
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            flexWrap: 'wrap',
-          },
-        },
-        h(
-          'div',
+      h('style', null, `
+        [data-tweakeroo-header] {
+          position: sticky; top: 0; z-index: 5; display: flex; flex-direction: column;
+          gap: 14px; padding-top: 4px; margin-bottom: 14px; background: var(--dsw-alias-bg-layer-2, Canvas);
+        }
+        [data-tweakeroo-header]::after {
+          content: ''; position: absolute; inset: 100% 0 auto; height: 28px; pointer-events: none;
+          background: inherit; transform-origin: top; transform: scaleY(.5);
+          mask-image: linear-gradient(to bottom, #000, rgba(0,0,0,.9) 20%, rgba(0,0,0,.5) 50%, rgba(0,0,0,.1) 80%, transparent);
+        }
+        [data-tweakeroo-header][data-scrolled]::after { transform: scaleY(1); }
+        @media (prefers-reduced-motion: no-preference) {
+          [data-tweakeroo-header]::after { transition: transform 180ms ease-out; }
+        }
+      `),
+      h('div', { 'data-tweakeroo-header': '' },
+        h('div',
           {
             style: {
               display: 'flex',
-              alignItems: 'baseline',
-              gap: 8,
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
               flexWrap: 'wrap',
             },
           },
-          h('div', { style: { fontSize: 16, fontWeight: 600, lineHeight: '22px' } }, t('section.label')),
           h(
-            'span',
+            'div',
             {
               style: {
-                fontSize: 11.5,
-                fontWeight: 400,
-                lineHeight: '16px',
-                color: 'var(--dsw-alias-label-tertiary, var(--ds-text-secondary, rgba(128, 128, 128, 0.72)))',
-                letterSpacing: '0.01em',
+                display: 'flex',
+                alignItems: 'baseline',
+                gap: 8,
+                flexWrap: 'wrap',
               },
             },
-            'powered by ',
+            h('div', { style: { fontSize: 16, fontWeight: 600, lineHeight: '22px' } }, t('section.label')),
             h(
-              'a',
+              'span',
               {
-                href: 'https://github.com/Joey0609/dsh-tweakeroo',
-                target: '_blank',
-                rel: 'noopener noreferrer',
                 style: {
-                  color: 'inherit',
-                  textDecoration: 'none',
-                  borderBottom: '1px dashed currentColor',
-                  cursor: 'pointer',
-                  transition: 'color 150ms ease, opacity 150ms ease',
-                },
-                onMouseEnter: (e) => {
-                  e.currentTarget.style.color = 'var(--ds-accent-primary, #4d6bfe)'
-                },
-                onMouseLeave: (e) => {
-                  e.currentTarget.style.color = 'inherit'
+                  fontSize: 11.5,
+                  fontWeight: 400,
+                  lineHeight: '16px',
+                  color: 'var(--dsw-alias-label-tertiary, var(--ds-text-secondary, rgba(128, 128, 128, 0.72)))',
+                  letterSpacing: '0.01em',
                 },
               },
-              'dsh-tweakeroo',
+              'powered by ',
+              h(
+                'a',
+                {
+                  href: 'https://github.com/Joey0609/dsh-tweakeroo',
+                  target: '_blank',
+                  rel: 'noopener noreferrer',
+                  style: {
+                    color: 'inherit',
+                    textDecoration: 'none',
+                    borderBottom: '1px dashed currentColor',
+                    cursor: 'pointer',
+                    transition: 'color 150ms ease, opacity 150ms ease',
+                  },
+                  onMouseEnter: (e) => {
+                    e.currentTarget.style.color = 'var(--ds-accent-primary, #4d6bfe)'
+                  },
+                  onMouseLeave: (e) => {
+                    e.currentTarget.style.color = 'inherit'
+                  },
+                },
+                'dsh-tweakeroo',
+              ),
             ),
           ),
-        ),
-        h(
-          'div',
-          {
-            style: {
-              position: 'relative',
-              display: 'inline-flex',
-              alignItems: 'center',
-              width: 'min(240px, 100%)',
-            },
-          },
           h(
-            'svg',
+            'div',
             {
-              width: 14,
-              height: 14,
-              viewBox: '0 0 20 20',
-              fill: 'none',
-              stroke: 'currentColor',
-              strokeWidth: 1.8,
-              strokeLinecap: 'round',
-              strokeLinejoin: 'round',
-              'aria-hidden': 'true',
               style: {
-                position: 'absolute',
-                left: 9,
-                opacity: 0.55,
-                pointerEvents: 'none',
+                position: 'relative',
+                display: 'inline-flex',
+                alignItems: 'center',
+                width: 'min(240px, 100%)',
               },
             },
-            h('circle', { cx: 9, cy: 9, r: 5.5 }),
-            h('path', { d: 'M13.5 13.5L17 17' }),
-          ),
-          h('input', {
-            type: 'text',
-            value: query,
-            placeholder: t('search.placeholder'),
-            'aria-label': t('search.placeholder'),
-            onChange: (e) => setQuery(e.target.value),
-            onKeyDown: (e) => {
-              if (e.key === 'Escape') {
-                setQuery('')
-              } else if (e.key === 'Enter' && searchResults.length > 0) {
-                e.preventDefault()
-                jumpToItem(searchResults[0])
-              }
-            },
-            style: {
-              width: '100%',
-              boxSizing: 'border-box',
-              padding: '6px 26px 6px 28px',
-              borderRadius: 9,
-              border: '1px solid var(--ds-border-subtle, rgba(128, 128, 128, 0.25))',
-              background: 'var(--ds-surface-muted, rgba(128, 128, 128, 0.08))',
-              color: 'inherit',
-              fontSize: 12.5,
-              lineHeight: '18px',
-              outline: 'none',
-            },
-          }),
-          isSearching
-            ? h(
-              'button',
+            h(
+              'svg',
               {
-                type: 'button',
-                'aria-label': t('search.clear'),
-                onClick: () => setQuery(''),
+                width: 14,
+                height: 14,
+                viewBox: '0 0 20 20',
+                fill: 'none',
+                stroke: 'currentColor',
+                strokeWidth: 1.8,
+                strokeLinecap: 'round',
+                strokeLinejoin: 'round',
+                'aria-hidden': 'true',
                 style: {
                   position: 'absolute',
-                  right: 6,
-                  width: 18,
-                  height: 18,
-                  padding: 0,
-                  border: 'none',
-                  borderRadius: '50%',
-                  background: 'rgba(128, 128, 128, 0.24)',
-                  color: 'inherit',
-                  fontSize: 12,
-                  lineHeight: 1,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
+                  left: 9,
+                  opacity: 0.55,
+                  pointerEvents: 'none',
                 },
               },
-              '×',
-            )
-            : null,
+              h('circle', { cx: 9, cy: 9, r: 5.5 }),
+              h('path', { d: 'M13.5 13.5L17 17' }),
+            ),
+            h('input', {
+              type: 'text',
+              value: query,
+              placeholder: t('search.placeholder'),
+              'aria-label': t('search.placeholder'),
+              onChange: (e) => setQuery(e.target.value),
+              onKeyDown: (e) => {
+                if (e.key === 'Escape') {
+                  setQuery('')
+                } else if (e.key === 'Enter' && searchResults.length > 0) {
+                  e.preventDefault()
+                  jumpToItem(searchResults[0])
+                }
+              },
+              style: {
+                width: '100%',
+                boxSizing: 'border-box',
+                padding: '6px 26px 6px 28px',
+                borderRadius: 9,
+                border: '1px solid var(--ds-border-subtle, rgba(128, 128, 128, 0.25))',
+                background: 'var(--ds-surface-muted, rgba(128, 128, 128, 0.08))',
+                color: 'inherit',
+                fontSize: 12.5,
+                lineHeight: '18px',
+                outline: 'none',
+              },
+            }),
+            isSearching
+              ? h(
+                'button',
+                {
+                  type: 'button',
+                  'aria-label': t('search.clear'),
+                  onClick: () => setQuery(''),
+                  style: {
+                    position: 'absolute',
+                    right: 6,
+                    width: 18,
+                    height: 18,
+                    padding: 0,
+                    border: 'none',
+                    borderRadius: '50%',
+                    background: 'rgba(128, 128, 128, 0.24)',
+                    color: 'inherit',
+                    fontSize: 12,
+                    lineHeight: 1,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  },
+                },
+                '×',
+              )
+              : null,
+          ),
         ),
-      ),
-      isSearching
-        ? null
-        : h(ui.PillTabs, {
+        h(ui.PillTabs, {
           tabs,
           activeId: activeTab,
-          onChange: setActiveTab,
+          onChange: (id) => { setQuery(''); setActiveTab(id) },
+          searching: isSearching,
         }),
+      ),
       body,
     )
   }

@@ -528,7 +528,7 @@ export function installPasteDockEngine(ctx, pasteStore) {
                 },
               },
               entry.fieldIndex
-                ? `字段${entry.fieldIndex} · ${entry.ext && entry.ext !== 'txt' ? `.${entry.ext}` : t('paste.subtitle')}`
+                ? `${t('paste.fieldName', { n: entry.fieldIndex })} · ${entry.ext && entry.ext !== 'txt' ? `.${entry.ext}` : t('paste.subtitle')}`
                 : (entry.ext && entry.ext !== 'txt'
                   ? `${t('paste.subtitle')} · .${entry.ext}`
                   : t('paste.subtitle')),

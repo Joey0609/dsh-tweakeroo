@@ -1,7 +1,12 @@
 // Core UI control primitives for dsh-tweakeroo "更多设置" pages.
 
+import { t } from '../../core/i18n.js'
+import { createFeatureDemoButton } from '../demos/tooltip.js'
+import { FEATURE_SCENES } from '../demos/player.js'
+
 export function createBasicPrimitives(R) {
   const h = R.createElement
+  const FeatureDemoButton = createFeatureDemoButton(R)
 
   function ToggleSwitch({ checked, onChange, disabled, ariaLabel }) {
     return h(
@@ -9,6 +14,7 @@ export function createBasicPrimitives(R) {
       {
         type: 'button',
         role: 'switch',
+        'data-tweakeroo-switch': '',
         disabled: Boolean(disabled),
         'aria-checked': Boolean(checked),
         'aria-label': ariaLabel,
@@ -46,7 +52,7 @@ export function createBasicPrimitives(R) {
     )
   }
 
-  function PillTabs({ tabs, activeId, onChange }) {
+  function PillTabs({ tabs, activeId, onChange, searching }) {
     const trackRef = R.useRef ? R.useRef(null) : { current: null }
     const indicatorRef = R.useRef ? R.useRef(null) : { current: null }
     const dragRef = R.useRef
@@ -209,7 +215,7 @@ export function createBasicPrimitives(R) {
             role: 'tab',
             'aria-selected': active,
             onClick: () => {
-              if (tab.id !== activeId) onChange(tab.id)
+              if (searching || tab.id !== activeId) onChange(tab.id)
             },
             style: {
               position: 'relative',
@@ -538,10 +544,12 @@ export function createBasicPrimitives(R) {
     })
   }
 
-  function SettingRow({ title, description, badge, control }) {
+  function SettingRow({ title, description, badge, control, demoId }) {
+    const titleText = h('span', { style: { fontSize: 13.5, fontWeight: 500, lineHeight: '20px' } }, title)
     return h(
       'div',
       {
+        'data-tweakeroo-row': '',
         style: {
           display: 'flex',
           alignItems: 'center',
@@ -556,7 +564,9 @@ export function createBasicPrimitives(R) {
         h(
           'div',
           { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
-          h('span', { style: { fontSize: 13.5, fontWeight: 500, lineHeight: '20px' } }, title),
+          demoId
+            ? h('span', { style: { display: 'inline-flex', minWidth: 0, alignItems: 'center' } }, titleText, h(FeatureDemoButton, { id: demoId, title, description }))
+            : titleText,
           badge || null,
         ),
         description
@@ -566,10 +576,11 @@ export function createBasicPrimitives(R) {
               style: {
                 fontSize: 12,
                 lineHeight: '17px',
+                ...(demoId ? { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : {}),
                 color: 'var(--dsw-alias-label-tertiary, var(--ds-text-secondary, rgba(128, 128, 128, 0.85)))',
               },
             },
-            description,
+            demoId ? t(`demo.${demoId}`) : description,
           )
           : null,
       ),
@@ -652,10 +663,42 @@ export function createBasicPrimitives(R) {
     )
   }
 
-  function Collapsible({ open, children }) {
+  function ExpandableCard({ disclosure, title, description, checked, onChange, disabled, action, children }) {
+    const { id, open, setOpen } = disclosure
+    const detailsId = `tweakeroo-details-${R.useId()}`
+    const label = t(open ? 'section.collapse' : 'section.expand', { title })
+    return h(SettingCard, null,
+      h(SettingRow, {
+        title, description,
+        demoId: Object.hasOwn(FEATURE_SCENES, id) ? id : undefined,
+        control: h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          action,
+          h(ToggleSwitch, {
+            checked, disabled, ariaLabel: title,
+            // Only explicit switch clicks drive expansion, never initial/remote hydration.
+            onChange: (next) => { setOpen(next); onChange(next) },
+          }),
+          h('button', {
+            type: 'button', 'data-tweakeroo-arrow': id,
+            'aria-label': label, 'aria-expanded': open, 'aria-controls': detailsId,
+            onClick: () => setOpen(!open),
+          }, h('svg', {
+            width: 16, height: 16, viewBox: '0 0 16 16', 'aria-hidden': true,
+            fill: 'none', stroke: 'currentColor', strokeWidth: 1.65,
+            strokeLinecap: 'round', strokeLinejoin: 'round',
+          }, h('path', { d: 'M3.5 6 8 10.5 12.5 6' }))),
+        ),
+      }),
+      h(Collapsible, { open, detailsId }, children),
+    )
+  }
+
+  function Collapsible({ open, children, detailsId }) {
     return h(
       'div',
       {
+        id: detailsId,
+        ref: node => { if (node) node.inert = !open },
         'aria-hidden': !open,
         style: {
           display: 'grid',
@@ -670,6 +713,8 @@ export function createBasicPrimitives(R) {
         {
           style: {
             overflow: 'hidden',
+            minHeight: 0,
+            paddingInlineStart: detailsId ? 16 : 0,
             transform: open ? 'translateY(0px)' : 'translateY(-4px)',
             transition: 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
           },
@@ -684,6 +729,7 @@ export function createBasicPrimitives(R) {
     PillTabs,
     SegmentedControl,
     SettingCard,
+    ExpandableCard,
     Divider,
     SettingRow,
     Badge,

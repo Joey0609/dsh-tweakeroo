@@ -34,6 +34,16 @@ const CLIENT_MODULES = [
   'src/client/features/smooth-stream.js',
   'src/client/features/notify-sound.js',
 
+  // The same offline scenes are used in settings and the release video.
+  'src/client/ui/demos/shared.js',
+  'src/client/ui/demos/effects.js',
+  'src/client/ui/demos/composer.js',
+  'src/client/ui/demos/prompts.js',
+  'src/client/ui/demos/workspace.js',
+  'src/client/ui/demos/lan.js',
+  'src/client/ui/demos/player.js',
+  'src/client/ui/demos/tooltip.js',
+
   // 3. UI primitives
   'src/client/ui/primitives/controls.js',
   'src/client/ui/primitives/select.js',

@@ -19,6 +19,8 @@ export const VIRTUAL_TEMP_WORKSPACE_ID = '__dsh_tweakeroo_temp__'
 const CLOSE_ICON_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4.25 4.25 11.75 11.75M11.75 4.25 4.25 11.75"/></svg>'
 const CHECK_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>'
 
+export function tempWorkspaceCloseSvg() { return CLOSE_ICON_SVG }
+
 const knownTempSessionIds = new Set()
 const knownTempRoots = new Set()
 
@@ -218,7 +220,7 @@ export function installTempWorkspaceButton(ctx, settingsStore) {
     left.style.cssText = 'display:inline-flex;align-items:center;gap:8px;min-width:0;'
     const iconSpan = document.createElement('span')
     iconSpan.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;opacity:0.85;'
-    iconSpan.innerHTML = CLOSE_ICON_SVG
+    iconSpan.innerHTML = tempWorkspaceCloseSvg()
     const labelSpan = document.createElement('span')
     labelSpan.textContent = t('tempWs.menuItem')
     left.appendChild(iconSpan)

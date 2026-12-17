@@ -2,12 +2,27 @@
 
 export const LOCALE_ZH = Object.freeze({
   'section.label': '更多设置',
+  'section.expand': '展开「{title}」',
+  'section.collapse': '收起「{title}」',
   'tab.general': '基础微调',
   'tab.notify': '通知与提示音',
   'tab.smooth': '流式体验',
   'tab.context': '上下文注入',
   'tab.about': '关于 DSH',
   'tab.archive': '归档清理',
+
+  'demo.locale': 'zh',
+  'demo.label': '查看「{title}」演示',
+  'demo.sort-recency': '最近活跃的工作区排在前面。',
+  'demo.folder-pin': '将常用文件夹固定在顶部。',
+  'demo.attach-cards': '将输入框里的 @文件 引用转为独立附件卡片。',
+  'demo.temp-workspace': '无需选择项目，直接开始临时对话。',
+  'demo.paste-dock': '把粘贴的长文本转为可编辑附件。',
+  'demo.prompt-presets': '一键插入常用提示词。',
+  'demo.prompt-polish': '润色草稿，预览后再填入。',
+  'demo.effort-slider': '拖动滑条切换推理等级。',
+  'demo.smooth-stream': '让回复文字更平稳地显示。',
+  'demo.lan-access': '同一 Wi-Fi 下扫码访问 DSH。',
 
   // General tab
   'general.recentSort.title': '工作区按最新会话排序',
@@ -17,8 +32,8 @@ export const LOCALE_ZH = Object.freeze({
   'general.quickAttach.title': '输入框回形针上传按钮',
   'general.quickAttach.desc': '在输入框「+」按钮右侧添加同款圆形回形针按钮，点击直接选择文件上传。',
   'general.quickAttach.tooltip': '上传文件',
-  'general.attachCards.title': '附件卡片样式',
-  'general.attachCards.desc': '将输入框中拖入的本地文件与文件夹引用展示为独立卡片，支持切换竖向大卡片或横向紧凑胶囊，保留 DSH 原生拖拽提示。',
+  'general.attachCards.title': '文件引用转附件卡片',
+  'general.attachCards.desc': '拖入文件或文件夹时，将原本行内的 @文件 引用显示为输入框上方的独立附件卡片。可选竖向文档卡片或横向紧凑胶囊。',
   'general.attachCards.styleLabel': '卡片样式',
   'general.attachCards.styleDesc': '选择输入框上方附件卡片的展示外观，切换后实时生效。',
   'general.attachCards.styleClaude': '竖向文档卡片',
@@ -170,6 +185,7 @@ export const LOCALE_ZH = Object.freeze({
   'paste.remove': '移除附件',
   'paste.meta': '{chars}字·{lines}行',
   'paste.subtitle': '粘贴的文本',
+  'paste.fieldName': '字段{n}',
 
   // Notifications & Sounds tab
   'notify.defaultSessionTitle': '当前对话',

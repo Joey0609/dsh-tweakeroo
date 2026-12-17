@@ -7,9 +7,9 @@ const LAN_ACCESS_API = '/plugins/tweakeroo/lan-access'
 
 export function createLanAccessCard(R, ui) {
   const h = R.createElement
-  const { SettingCard, SettingRow, ToggleSwitch, Divider, SelectDropdown, Collapsible } = ui
+  const { SettingRow, Divider, SelectDropdown, ExpandableCard } = ui
 
-  return function LanAccessCard() {
+  return function LanAccessCard({ disclosure }) {
     useLocaleRevision(R)
     const [status, setStatus] = R.useState(null)
     const [busy, setBusy] = R.useState(false)
@@ -78,7 +78,7 @@ export function createLanAccessCard(R, ui) {
     const minPwLen = status?.minPasswordLength || 4
     const savedPassword = status?.hasPassword && typeof status?.displayPassword === 'string' ? status.displayPassword : ''
     const pwDirty = pwDraft.trim() !== savedPassword
-    const pwCanSave = !busy && pwDirty && pwDraft.trim().length >= minPwLen
+    const pwCanSave = !!status && !busy && pwDirty && pwDraft.trim().length >= minPwLen
 
     const onSavePassword = async () => {
       const trimmed = pwDraft.trim()
@@ -164,236 +164,227 @@ export function createLanAccessCard(R, ui) {
     })
 
     return h(
-      SettingCard,
-      null,
-      h(SettingRow, {
+      ExpandableCard,
+      {
+        disclosure,
         title: t('lan.title'),
         description: t('lan.desc'),
-        control: h(ToggleSwitch, {
-          checked: enabled,
-          disabled: busy,
-          ariaLabel: t('lan.title'),
-          onChange: onToggle,
-        }),
-      }),
-      h(
-        Collapsible,
-        { open: enabled },
-        h(
+        checked: enabled,
+        disabled: busy || !status,
+        onChange: onToggle,
+      },
+      h(Divider),
+      running && qrSrc
+        ? h(
           'div',
-          null,
-          h(Divider),
-          running && qrSrc
-            ? h(
-              'div',
-              {
-                style: {
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 10,
-                  padding: '16px 16px 14px',
-                },
+          {
+            style: {
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 10,
+              padding: '16px 16px 14px',
+            },
+          },
+          h(
+            'div',
+            {
+              style: {
+                padding: 12,
+                borderRadius: 14,
+                background: '#ffffff',
+                border: '1px solid rgba(128, 128, 128, 0.2)',
+                boxShadow: '0 2px 10px rgba(0, 0, 0, 0.05)',
+                lineHeight: 0,
               },
-              h(
-                'div',
-                {
-                  style: {
-                    padding: 12,
-                    borderRadius: 14,
-                    background: '#ffffff',
-                    border: '1px solid rgba(128, 128, 128, 0.2)',
-                    boxShadow: '0 2px 10px rgba(0, 0, 0, 0.05)',
-                    lineHeight: 0,
-                  },
-                },
-                h('img', {
-                  src: qrSrc,
-                  alt: status.url,
-                  width: 176,
-                  height: 176,
-                  style: { display: 'block', width: 176, height: 176, imageRendering: 'pixelated' },
-                }),
-              ),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  onClick: onCopyUrl,
-                  title: t('lan.copyTip'),
-                  style: {
-                    border: 'none',
-                    background: 'transparent',
-                    color: 'inherit',
-                    cursor: 'pointer',
-                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-                    fontSize: 13.5,
-                    fontWeight: 500,
-                    padding: '2px 8px',
-                    borderRadius: 6,
-                  },
-                },
-                copied ? `${status.url} · ${t('lan.copied')}` : status.url,
-              ),
-              h(
-                'div',
-                {
-                  style: {
-                    fontSize: 12,
-                    color: 'var(--ds-text-secondary, rgba(128, 128, 128, 0.85))',
-                    textAlign: 'center',
-                  },
-                },
-                t('lan.scanHint'),
-              ),
-              Array.isArray(status.ips) && status.ips.length > 1
-                ? h(SelectDropdown, {
-                  value: status.primaryIp || '',
-                  size: 'sm',
-                  minWidth: 164,
-                  maxWidth: 240,
-                  options: status.ips.map((item) => ({
-                    value: item.address,
-                    label: `${item.address} (${item.name})`,
-                  })),
-                  onChange: (ip) => onSelectIp(ip),
-                })
-                : null,
-            )
-            : null,
-          status?.error || notice
-            ? h(
-              'div',
-              {
-                style: {
-                  padding: '0 16px 12px',
-                  fontSize: 12,
-                  textAlign: 'center',
-                  color: status?.error
-                    ? 'var(--dsw-alias-state-error-primary, #dc2626)'
-                    : 'var(--dsw-alias-state-business-primary, #2563eb)',
-                },
+            },
+            h('img', {
+              src: qrSrc,
+              alt: status.url,
+              width: 176,
+              height: 176,
+              style: { display: 'block', width: 176, height: 176, imageRendering: 'pixelated' },
+            }),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              onClick: onCopyUrl,
+              title: t('lan.copyTip'),
+              style: {
+                border: 'none',
+                background: 'transparent',
+                color: 'inherit',
+                cursor: 'pointer',
+                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+                fontSize: 13.5,
+                fontWeight: 500,
+                padding: '2px 8px',
+                borderRadius: 6,
               },
-              status?.error || notice,
-            )
+            },
+            copied ? `${status.url} · ${t('lan.copied')}` : status.url,
+          ),
+          h(
+            'div',
+            {
+              style: {
+                fontSize: 12,
+                color: 'var(--ds-text-secondary, rgba(128, 128, 128, 0.85))',
+                textAlign: 'center',
+              },
+            },
+            t('lan.scanHint'),
+          ),
+          Array.isArray(status.ips) && status.ips.length > 1
+            ? h(SelectDropdown, {
+              value: status.primaryIp || '',
+              size: 'sm',
+              minWidth: 164,
+              maxWidth: 240,
+              options: status.ips.map((item) => ({
+                value: item.address,
+                label: `${item.address} (${item.name})`,
+              })),
+              onChange: (ip) => onSelectIp(ip),
+            })
             : null,
-          running && qrSrc ? h(Divider) : null,
-          h(SettingRow, {
-            title: t('lan.portTitle'),
-            description: fallbackNote,
-            control: h(
-              'div',
-              { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-              h('input', {
-                type: 'number',
-                min: 1024,
-                max: 65535,
-                value: portDraft,
-                onChange: (e) => setPortDraft(e.target.value),
-                style: { ...inputStyle, width: 84 },
-              }),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  disabled: busy || !portDirty,
-                  onClick: onSavePort,
-                  style: btnStyle(busy || !portDirty, true),
-                },
-                t('lan.applyPort'),
-              ),
-            ),
+        )
+        : null,
+      status?.error || notice
+        ? h(
+          'div',
+          {
+            style: {
+              padding: '0 16px 12px',
+              fontSize: 12,
+              textAlign: 'center',
+              color: status?.error
+                ? 'var(--dsw-alias-state-error-primary, #dc2626)'
+                : 'var(--dsw-alias-state-business-primary, #2563eb)',
+            },
+          },
+          status?.error || notice,
+        )
+        : null,
+      running && qrSrc ? h(Divider) : null,
+      h(SettingRow, {
+        title: t('lan.portTitle'),
+        description: fallbackNote,
+        control: h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+          h('input', {
+            type: 'number',
+            min: 1024,
+            max: 65535,
+            value: portDraft,
+            disabled: !status || busy,
+            onChange: (e) => setPortDraft(e.target.value),
+            style: { ...inputStyle, width: 84 },
           }),
-          h(Divider),
-          h(SettingRow, {
-            title: t('lan.passwordTitle'),
-            description: status?.hasPassword
-              ? t('lan.passwordEnabled')
-              : t('lan.passwordDisabled'),
-            control: h(
-              'div',
-              { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' } },
-              h(
-                'div',
-                { style: { position: 'relative', display: 'inline-flex', alignItems: 'center' } },
-                h('input', {
-                  type: showPassword ? 'text' : 'password',
-                  value: pwDraft,
-                  placeholder: t('lan.passwordPlaceholder', { min: minPwLen }),
-                  onChange: (e) => setPwDraft(e.target.value),
-                  style: {
-                    ...inputStyle,
-                    width: 148,
-                    paddingRight: 30,
-                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-                    letterSpacing: showPassword ? '0.04em' : 'normal',
-                  },
-                }),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    'aria-label': showPassword ? t('lan.hidePassword') : t('lan.showPassword'),
-                    title: showPassword ? t('lan.hidePassword') : t('lan.showPassword'),
-                    onClick: () => setShowPassword((prev) => !prev),
-                    style: {
-                      position: 'absolute',
-                      right: 4,
-                      width: 24,
-                      height: 24,
-                      display: 'grid',
-                      placeItems: 'center',
-                      border: 'none',
-                      borderRadius: 6,
-                      background: 'transparent',
-                      color: 'var(--dsw-alias-label-secondary, rgba(128,128,128,0.85))',
-                      cursor: 'pointer',
-                      padding: 0,
-                    },
-                  },
-                  showPassword
-                    ? h(
-                      'svg',
-                      { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
-                      h('path', { d: 'M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94' }),
-                      h('path', { d: 'M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19' }),
-                      h('path', { d: 'M14.12 14.12a3 3 0 1 1-4.24-4.24' }),
-                      h('line', { x1: 1, y1: 1, x2: 23, y2: 23 }),
-                    )
-                    : h(
-                      'svg',
-                      { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
-                      h('path', { d: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z' }),
-                      h('circle', { cx: 12, cy: 12, r: 3 }),
-                    ),
-                ),
-              ),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  disabled: !pwCanSave,
-                  onClick: onSavePassword,
-                  style: btnStyle(!pwCanSave, true),
-                },
-                t('lan.savePassword'),
-              ),
-              status?.hasPassword
-                ? h(
-                  'button',
-                  {
-                    type: 'button',
-                    disabled: busy,
-                    onClick: onClearPassword,
-                    style: btnStyle(busy, false),
-                  },
-                  t('lan.clearPassword'),
-                )
-                : null,
-            ),
-          }),
+          h(
+            'button',
+            {
+              type: 'button',
+              disabled: busy || !portDirty,
+              onClick: onSavePort,
+              style: btnStyle(busy || !portDirty, true),
+            },
+            t('lan.applyPort'),
+          ),
         ),
-      ),
+      }),
+      h(Divider),
+      h(SettingRow, {
+        title: t('lan.passwordTitle'),
+        description: status?.hasPassword
+          ? t('lan.passwordEnabled')
+          : t('lan.passwordDisabled'),
+        control: h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' } },
+          h(
+            'div',
+            { style: { position: 'relative', display: 'inline-flex', alignItems: 'center' } },
+            h('input', {
+              type: showPassword ? 'text' : 'password',
+              value: pwDraft,
+              disabled: !status || busy,
+              placeholder: t('lan.passwordPlaceholder', { min: minPwLen }),
+              onChange: (e) => setPwDraft(e.target.value),
+              style: {
+                ...inputStyle,
+                width: 148,
+                paddingRight: 30,
+                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+                letterSpacing: showPassword ? '0.04em' : 'normal',
+              },
+            }),
+            h(
+              'button',
+              {
+                type: 'button',
+                'aria-label': showPassword ? t('lan.hidePassword') : t('lan.showPassword'),
+                title: showPassword ? t('lan.hidePassword') : t('lan.showPassword'),
+                onClick: () => setShowPassword((prev) => !prev),
+                style: {
+                  position: 'absolute',
+                  right: 4,
+                  width: 24,
+                  height: 24,
+                  display: 'grid',
+                  placeItems: 'center',
+                  border: 'none',
+                  borderRadius: 6,
+                  background: 'transparent',
+                  color: 'var(--dsw-alias-label-secondary, rgba(128,128,128,0.85))',
+                  cursor: 'pointer',
+                  padding: 0,
+                },
+              },
+              showPassword
+                ? h(
+                  'svg',
+                  { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+                  h('path', { d: 'M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94' }),
+                  h('path', { d: 'M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19' }),
+                  h('path', { d: 'M14.12 14.12a3 3 0 1 1-4.24-4.24' }),
+                  h('line', { x1: 1, y1: 1, x2: 23, y2: 23 }),
+                )
+                : h(
+                  'svg',
+                  { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+                  h('path', { d: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z' }),
+                  h('circle', { cx: 12, cy: 12, r: 3 }),
+                ),
+            ),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              disabled: !pwCanSave,
+              onClick: onSavePassword,
+              style: btnStyle(!pwCanSave, true),
+            },
+            t('lan.savePassword'),
+          ),
+          status?.hasPassword
+            ? h(
+              'button',
+              {
+                type: 'button',
+                disabled: busy,
+                onClick: onClearPassword,
+                style: btnStyle(busy, false),
+              },
+              t('lan.clearPassword'),
+            )
+            : null,
+        ),
+      }),
     )
   }
 }

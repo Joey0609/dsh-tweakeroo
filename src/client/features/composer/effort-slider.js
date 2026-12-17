@@ -272,10 +272,15 @@ function knobOffsetOf(pct) {
 function ensureEffortStyles() {
   if (typeof document === 'undefined' || !document.head) return
   if (document.head.querySelector(`style[${STYLE_ATTR}]`)) return
-  const fillRadius = `border-radius:${KNOB_RADIUS}px 0 0 ${KNOB_RADIUS}px`
   const style = document.createElement('style')
   style.setAttribute(STYLE_ATTR, '1')
-  style.textContent = [
+  style.textContent = effortSliderCss()
+  document.head.appendChild(style)
+}
+
+export function effortSliderCss() {
+  const fillRadius = `border-radius:${KNOB_RADIUS}px 0 0 ${KNOB_RADIUS}px`
+  return [
     `.${WIDGET_CLASS}{box-sizing:border-box;width:100%;padding:2px 10px 8px 10px;user-select:none;-webkit-user-select:none;touch-action:none}`,
     `.tces-track{position:relative;box-sizing:border-box;width:100%;height:${TRACK_HEIGHT}px;border-radius:999px;background:var(--dsw-alias-border-l1,rgba(32,34,44,.86));cursor:pointer;touch-action:none;user-select:none;transition:box-shadow 200ms ease}`,
     `.${WIDGET_CLASS}[data-energy="1"] .tces-track{box-shadow:0 0 calc(var(--tces-energy,0) * 16px) rgba(var(--tces-glow,168,85,247),.52)}`,
@@ -312,7 +317,6 @@ function ensureEffortStyles() {
     '@keyframes tces-glint{0%,68%,100%{scale:1;filter:brightness(.92)}84%{scale:1.45;filter:brightness(1.35) drop-shadow(0 0 2px #fff)}}',
     '@keyframes tces-glint-rays{0%,68%,100%{opacity:0}84%{opacity:.78}}',
   ].join('\n')
-  document.head.appendChild(style)
 }
 
 function removeEffortStyles() {
@@ -404,14 +408,14 @@ function playOneShotAnim(el, keyframes, duration) {
   } catch { /* ignore */ }
 }
 
-function triggerMaxBurst(burstEl, pct) {
+export function triggerMaxBurst(burstEl, pct, play = playOneShotAnim) {
   if (!burstEl) return
   burstEl.style.left = knobOffsetOf(pct)
   const sparks = burstEl.children
   for (let i = 0; i < sparks.length; i++) {
     const y = (i - 2) * 5
     const x = -42 + Math.abs(i - 2) * 12
-    playOneShotAnim(sparks[i], [
+    play(sparks[i], [
       { transform: 'translate(0,0) scale(.55)', opacity: 0 },
       { transform: `translate(${x * 0.22}px,${y * 0.22}px) scale(1)`, opacity: 1, offset: 0.1 },
       { transform: `translate(${x * 0.76}px,${y * 0.76}px) scale(.88)`, opacity: 0.95, offset: 0.48 },
@@ -420,7 +424,7 @@ function triggerMaxBurst(burstEl, pct) {
   }
 }
 
-function buildStarfieldWidget() {
+export function buildStarfieldWidget(manual = false) {
   const widget = document.createElement('div')
   widget.className = WIDGET_CLASS
   widget.setAttribute(TRACK_ATTR, '1')
@@ -490,7 +494,7 @@ function buildStarfieldWidget() {
     stars.push({ el: starEl, dot, rank: i, baseBrightness })
   }
 
-  starsLayer.addEventListener('animationiteration', (ev) => {
+  if (!manual) starsLayer.addEventListener('animationiteration', (ev) => {
     if (ev.target === stars[0]?.el) {
       lapCount++
       if (widget.getAttribute('data-energy') === '1' && widget.getAttribute('data-stars-off') !== '1' && lapCount % 3 === 1) {
@@ -542,24 +546,17 @@ function buildStarfieldWidget() {
   return widget
 }
 
-export function installEffortSliderEngine(ctx, effortStore) {
-  const slots = serviceOf(ctx, 'slots')
-  if (!slots || typeof slots.inject !== 'function' || typeof slots.entries !== 'function') {
-    return () => {}
-  }
+export function effortStarRates(pct) {
+  const rate = speedFor(pct)
+  const tFar = clamp01((pct - ENERGY_END) / (1 - ENERGY_END))
+  return { rate, farRate: rate * (0.32 + 0.28 * tFar * tFar * (3 - 2 * tFar)) }
+}
 
-  let disposed = false
-  let restoreSwap = null
-  let activeBindings = null
-  let unsubDirectory = null
-  let clickListenerBound = false
-  let scanTimer = null
-  let scanTimerLate = null
-
-  function paintWidget(widget, valueSpan, efforts, idx, ratioOverride, effortLabels) {
+export function createEffortPainter(getSettings, manual = false) {
+  return function paintWidget(widget, valueSpan, efforts, idx, ratioOverride, effortLabels) {
     const parts = widget._parts
     if (!parts) return
-    const cfg = effortStore.getSnapshot()
+    const cfg = getSettings()
     const pal = ACCENT_PALETTES[cfg.accent] ?? ACCENT_PALETTES.violet
     const effort = efforts[idx]
     const pct = typeof ratioOverride === 'number'
@@ -599,25 +596,23 @@ export function installEffortSliderEngine(ctx, effortStore) {
     // Dynamic starfield density + playbackRate speed scaling (continuous right->left sweep!)
     const starOpacity = starsEnabled ? (0.62 + 0.38 * energy) : 0
     parts.starsLayer.style.opacity = starOpacity.toFixed(3)
-    const rate = speedFor(pct)
     const progress = clamp01((pct - 0.15) / 0.85)
     const glow = 0.45 + 0.55 * progress
     if (starsEnabled) {
-      const tFar = clamp01((pct - ENERGY_END) / (1 - ENERGY_END))
-      const farRate = rate * (0.32 + 0.28 * tFar * tFar * (3 - 2 * tFar))
-      for (let k = 0; k < parts.farStars.length; k++) {
+      const { rate, farRate } = effortStarRates(pct)
+      for (let k = 0; !manual && k < parts.farStars.length; k++) {
         setElementAnimRate(parts.farStars[k], farRate)
       }
       for (let i = 0; i < parts.stars.length; i++) {
         const s = parts.stars[i]
         const vis = clamp01((progress - s.rank / parts.stars.length) / 0.24)
         s.dot.style.opacity = (s.baseBrightness * glow * vis).toFixed(3)
-        setElementAnimRate(s.el, rate)
+        if (!manual) setElementAnimRate(s.el, rate)
       }
     }
 
     // Starburst on entering top tier
-    if (starsEnabled && parts.lastIdx !== null && parts.lastIdx !== idx && idx === efforts.length - 1 && efforts.length > 1) {
+    if (!manual && starsEnabled && parts.lastIdx !== null && parts.lastIdx !== idx && idx === efforts.length - 1 && efforts.length > 1) {
       triggerMaxBurst(parts.burst, pct)
     }
     parts.lastIdx = idx
@@ -631,6 +626,22 @@ export function installEffortSliderEngine(ctx, effortStore) {
       valueSpan.style.fontWeight = tint ? '600' : ''
     }
   }
+}
+
+export function installEffortSliderEngine(ctx, effortStore) {
+  const slots = serviceOf(ctx, 'slots')
+  if (!slots || typeof slots.inject !== 'function' || typeof slots.entries !== 'function') {
+    return () => {}
+  }
+
+  let disposed = false
+  let restoreSwap = null
+  let activeBindings = null
+  let unsubDirectory = null
+  let clickListenerBound = false
+  let scanTimer = null
+  let scanTimerLate = null
+  const paintWidget = createEffortPainter(() => effortStore.getSnapshot())
 
   function resolveLiveBindings() {
     if (activeBindings && activeBindings.directory) return activeBindings

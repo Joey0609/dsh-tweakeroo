@@ -273,7 +273,7 @@ function removePresetStyles() {
   if (el && el.parentNode) el.parentNode.removeChild(el)
 }
 
-function PresetGlyph(R) {
+export function PresetGlyph(R) {
   const h = R.createElement
   // Clean 15x15 bookmark-lines / prompt template icon matching DSH `+` optical weight.
   return h(
@@ -301,7 +301,7 @@ function PresetGlyph(R) {
   )
 }
 
-function StarGlyph(R, filled) {
+export function StarGlyph(R, filled) {
   const h = R.createElement
   return h(
     'svg',

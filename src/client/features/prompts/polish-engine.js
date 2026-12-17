@@ -182,7 +182,7 @@ function removePolishStyles() {
   if (el && el.parentNode) el.parentNode.removeChild(el)
 }
 
-function SparkleIcon(R) {
+export function SparkleIcon(R) {
   const h = R.createElement
   return h(
     'svg',

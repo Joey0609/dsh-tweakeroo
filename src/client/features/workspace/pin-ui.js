@@ -9,6 +9,10 @@ import { t } from '../../core/i18n.js'
 const PIN_ICON_OUTLINE_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2.5h5l-.6 3.7 1.85 1.85a.5.5 0 0 1-.35.85H4.6a.5.5 0 0 1-.35-.85L6.1 6.2 5.5 2.5Z"/><path d="M8 8.9V13.8"/></svg>'
 const PIN_ICON_FILLED_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2.5h5l-.6 3.7 1.85 1.85a.5.5 0 0 1-.35.85H4.6a.5.5 0 0 1-.35-.85L6.1 6.2 5.5 2.5Z"/><path d="M8 8.9V13.8" fill="none" stroke-width="1.4"/></svg>'
 
+export function workspacePinSvg(pinned) {
+  return pinned ? PIN_ICON_FILLED_SVG : PIN_ICON_OUTLINE_SVG
+}
+
 export function installWorkspacePinButtons(settingsStore, pinnedStore) {
   if (typeof document === 'undefined' || !document.body) return () => {}
 
@@ -113,7 +117,7 @@ export function installWorkspacePinButtons(settingsStore, pinnedStore) {
           btn.setAttribute('aria-label', label)
           btn.setAttribute('title', label)
         }
-        const expectedSvg = pinned ? PIN_ICON_FILLED_SVG : PIN_ICON_OUTLINE_SVG
+        const expectedSvg = workspacePinSvg(pinned)
         if (btn.innerHTML !== expectedSvg) btn.innerHTML = expectedSvg
       }
     } finally {
