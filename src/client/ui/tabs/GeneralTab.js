@@ -9,6 +9,9 @@ import { createArchiveCleanerCard } from '../cards/ArchiveCleanerCard.js'
 import { createLanAccessCard } from '../cards/LanAccessCard.js'
 import { createPromptPolishCard } from '../cards/PromptPolishCard.js'
 import { createPromptPresetsCard } from '../cards/PromptPresetsCard.js'
+import { createFollowupCard } from '../cards/FollowupCard.js'
+import { createSessionSearchCard } from '../cards/SessionSearchCard.js'
+import { InstructionsTab } from './InstructionsTab.js'
 
 const TEMP_WS_ROUTE = '/plugins/tweakeroo/temp-workspace'
 
@@ -53,6 +56,10 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
   const LanAccessCard = createLanAccessCard(R, ui)
   const PromptPolishCard = createPromptPolishCard(R, ui, polishStore)
   const PromptPresetsCard = createPromptPresetsCard(R, ui, presetsStore)
+  const FollowupCard = createFollowupCard(R, ui, settingsStore)
+  const SessionSearchCard = createSessionSearchCard(R, ui, settingsStore)
+  // Keep edits across tab changes without writing drafts to preferences.
+  const instructionDraft = { current: null }
 
   return function GeneralTab({ state, disclose }) {
     useLocaleRevision(R)
@@ -158,6 +165,7 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
     }, [])
 
     const canBrowse = Boolean(serviceOf(ctx, 'uiWorkspace')?.pickDirectory)
+    const instructions = disclose('instructions')
     const dirStatusText = dirNoticeKey
       ? t(dirNoticeKey)
       : (customDir ? t('general.tempWs.customActive') : t('general.tempWs.defaultDir', { dir: defaultDir || '~/.dsh/tweakeroo/temp-workspaces' }))
@@ -219,6 +227,7 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
         h(Divider),
         h(SettingRow, {
           title: t('general.quickAttach.title'),
+          demoId: 'quick-attach',
           description: t('general.quickAttach.desc'),
           control: h(ToggleSwitch, {
             checked: state.quickAttachButton === true,
@@ -229,6 +238,7 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
         h(Divider),
         h(SettingRow, {
           title: t('general.timeCtx.title'),
+          demoId: 'time-context',
           description: t('general.timeCtx.desc'),
           control: h(SegmentedControl, {
             value: state.timeContextMode || (state.removeTimeContext === true ? 'remove' : 'default'),
@@ -240,6 +250,14 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
             onChange: (mode) => settingsStore.setSetting('timeContextMode', mode),
           }),
         }),
+      ),
+
+      h(SessionSearchCard, { disclosure: disclose('session-search'), options: state.sessionSearch }),
+      h(FollowupCard, { disclosure: disclose('followup-suggestions'), state }),
+      h(FollowupCard, { disclosure: disclose('selection-followup'), state, selection: true }),
+      h(ExpandableCard, { disclosure: instructions, title: t('tab.instructions') },
+        h(Divider),
+        instructions.open && h(InstructionsTab, { ui, draft: instructionDraft, R }),
       ),
 
       // Card 1.5: Attachment Card Style (standalone expandable card)

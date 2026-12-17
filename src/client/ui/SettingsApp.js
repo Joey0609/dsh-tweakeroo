@@ -7,10 +7,15 @@ import { FEATURE_SCENES } from './demos/player.js'
 import { createGeneralTab } from './tabs/GeneralTab.js'
 import { createNotifySoundTab } from './tabs/NotifySoundTab.js'
 import { createContextRulesTab } from './tabs/ContextRulesTab.js'
+import { StorageTab } from './tabs/StorageTab.js'
 import { createAboutDshTab } from './tabs/about/AboutDshTab.js'
 
 export const SETTINGS_SEARCH_INDEX = Object.freeze([
   // General tab
+  { id: 'session-search', tab: 'general', titleKey: 'history.name', descKey: 'history.desc', keywords: '聊天 历史 全文 搜索 查找 对话 会话 绘画 图片 search sessions history sidebar find messages' },
+  { id: 'instructions', tab: 'general', titleKey: 'tab.instructions', descKey: 'instructions.index', keywords: 'AGENTS.md .agents .dsh Markdown 全局 共享 指令文件 规则 编辑 预览 rules editor' },
+  { id: 'followup-suggestions', tab: 'general', titleKey: 'followups.title', descKey: 'followups.cost', keywords: '智能 后续 追问 建议 followup suggestions next prompt' },
+  { id: 'selection-followup', tab: 'general', titleKey: 'selection.title', descKey: 'selection.index', keywords: '划词 追问 选中 selection followup floating question' },
   { id: 'sort-recency', tab: 'general', titleKey: 'general.recentSort.title', descKey: 'general.recentSort.desc', keywords: 'workspace sort recency 工作区 排序 最近更新 侧边栏' },
   { id: 'folder-pin', tab: 'general', titleKey: 'general.pinButton.title', descKey: 'general.pinButton.desc', keywords: 'pin folder bookmark 置顶 文件夹 侧边栏' },
   { id: 'quick-attach', tab: 'general', titleKey: 'general.quickAttach.title', descKey: 'general.quickAttach.desc', keywords: 'upload file attach paperclip image composer 上传 文件 附件 回形针 图片 输入框 按钮' },
@@ -41,11 +46,16 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
   { id: 'context-sections', tab: 'context', titleKey: 'context.systemHeading', descKey: 'context.noSystemDesc', keywords: 'system prompt sections context 系统 提示词 分段 上下文' },
   { id: 'context-custom', tab: 'context', titleKey: 'context.customHeading', descKey: 'context.ruleTextPlaceholder', keywords: 'custom rules prompt append prepend 自定义 注入 规则' },
   // About DSH tab
+  { id: 'storage', tab: 'storage', titleKey: 'tab.storage', descKey: 'storage.index', keywords: '存储 磁盘 空间 分析 占用 大文件 缓存 附件 工作区 会话 storage disk usage files' },
   { id: 'about-dsh', tab: 'about', titleKey: 'tab.about', descKey: 'about.subtitle', keywords: 'about dsh version update release changelog github platform 关于 版本 更新 检查更新 更新记录 平台' },
 ])
 
 // Also match the labels that disappear when a group is closed.
+const FOLLOWUP_LABELS = ['followups.mode', 'followups.cache', 'followups.compact', 'followups.custom', 'followups.model', 'followups.effort', 'followups.maxTokens', 'followups.timeout']
 const DETAIL_LABELS = {
+  'session-search': ['history.includeUser', 'history.includeAssistant', 'history.includeTools', 'history.includeArchived', 'history.highlight', 'history.scope', 'history.rebuild'],
+  'followup-suggestions': ['followups.count', 'followups.contextSide', ...FOLLOWUP_LABELS],
+  'selection-followup': ['followups.context', 'followups.contextTotal', ...FOLLOWUP_LABELS],
   'attach-cards': ['general.attachCards.styleLabel'],
   'paste-dock': ['general.paste.minChars', 'general.paste.minLines', 'general.paste.submitMode'],
   'prompt-presets': ['presets.insertModeTitle', 'presets.showBuiltinsTitle'],
@@ -136,6 +146,12 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
       setOpen: (open) => setExpanded(prev => ({ ...prev, [id]: open })),
     })
     const jumpRef = React.useRef(null)
+    const [storageVisited, setStorageVisited] = React.useState(false)
+    const navigate = id => {
+      if (id === 'storage') setStorageVisited(true)
+      setQuery('')
+      setActiveTab(id)
+    }
 
     const state = typeof React.useSyncExternalStore === 'function'
       ? React.useSyncExternalStore(settingsStore.subscribe, settingsStore.getSnapshot)
@@ -143,16 +159,12 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
 
     const tabs = [
       { id: 'general', label: t('tab.general') },
-      { id: 'notify', label: t('tab.notify') },
-      { id: 'context', label: t('tab.context') },
+      { id: 'notify', label: t('tab.notify'), shortLabel: t('tab.notifyCompact') },
+      { id: 'context', label: t('tab.context'), shortLabel: t('tab.contextCompact') },
+      { id: 'storage', label: t('tab.storage') },
       { id: 'about', label: t('tab.about') },
     ]
-    const tabLabelById = {
-      general: t('tab.general'),
-      notify: t('tab.notify'),
-      context: t('tab.context'),
-      about: t('tab.about'),
-    }
+    const tabLabelById = Object.fromEntries(tabs.map(tab => [tab.id, tab.label]))
 
     const trimmedQuery = query.trim()
     const isSearching = trimmedQuery.length > 0
@@ -184,8 +196,7 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
     const jumpToItem = (item) => {
       jumpRef.current = item
       if (item.tab === 'general') disclose(item.group || item.id).setOpen(true)
-      setQuery('')
-      setActiveTab(item.tab)
+      navigate(item.tab)
     }
 
     const body = isSearching
@@ -254,11 +265,7 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
             ),
           ),
       )
-      : (activeTab === 'about'
-        ? h(AboutDshTab)
-        : (activeTab === 'context'
-          ? h(ContextRulesTab)
-          : (activeTab === 'notify' ? h(NotifySoundTab) : h(GeneralTab, { state, disclose }))))
+      : ({ about: h(AboutDshTab), context: h(ContextRulesTab), notify: h(NotifySoundTab), general: h(GeneralTab, { state, disclose }) })[activeTab]
 
     return h(
       'div',
@@ -273,6 +280,7 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
       },
       h('style', null, `
         [data-tweakeroo-header] {
+          container: tweakeroo-tabs / inline-size;
           position: sticky; top: 0; z-index: 5; display: flex; flex-direction: column;
           gap: 14px; padding-top: 4px; margin-bottom: 14px; background: var(--dsw-alias-bg-layer-2, Canvas);
         }
@@ -282,7 +290,21 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
           mask-image: linear-gradient(to bottom, #000, rgba(0,0,0,.9) 20%, rgba(0,0,0,.5) 50%, rgba(0,0,0,.1) 80%, transparent);
         }
         [data-tweakeroo-header][data-scrolled]::after { transform: scaleY(1); }
+        [data-tweakeroo-header] [data-short-label] { display: none; }
+        @container tweakeroo-tabs (max-width: 500px) {
+          [data-tweakeroo-header] [role=tab] { padding-inline: 2px !important; font-size: clamp(11px, 3cqi, 13px) !important; }
+        }
+        @container tweakeroo-tabs (max-width: 415px) {
+          [data-tweakeroo-header] [data-full-label] { display: none; }
+          [data-tweakeroo-header] [data-short-label] { display: inline; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          [data-tweakeroo-header] [role=tablist] > * { transition: none !important; }
+        }
+        [data-tweakeroo-header] [role=tab]:focus-visible { outline: 2px solid var(--ds-accent-primary, #4d6bfe); }
+        @keyframes tweakeroo-pane-in { from { opacity: 0; transform: translateY(3px); } }
         @media (prefers-reduced-motion: no-preference) {
+          [data-tweakeroo-pane]:not([hidden]) { animation: tweakeroo-pane-in .16s ease-out; }
           [data-tweakeroo-header]::after { transition: transform 180ms ease-out; }
         }
       `),
@@ -342,6 +364,7 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
                 },
                 'dsh-tweakeroo',
               ),
+              typeof TWEAKEROO_VERSION === 'string' ? ` v${TWEAKEROO_VERSION}` : null,
             ),
           ),
           h(
@@ -436,11 +459,12 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
         h(ui.PillTabs, {
           tabs,
           activeId: activeTab,
-          onChange: (id) => { setQuery(''); setActiveTab(id) },
+          onChange: navigate,
           searching: isSearching,
         }),
       ),
-      body,
+      body && h('div', { key: isSearching ? 'search' : activeTab, 'data-tweakeroo-pane': '' }, body),
+      storageVisited && h('div', { key: 'storage', hidden: isSearching || activeTab !== 'storage', 'data-tweakeroo-pane': '' }, h(StorageTab, { ui, ctx })),
     )
   }
 }

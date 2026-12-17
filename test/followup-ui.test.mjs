@@ -1,0 +1,451 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { setImmediate as tick } from 'node:timers/promises'
+import { createFakeReact } from './helpers.mjs'
+import { installFollowupSuggestions } from '../src/client/features/prompts/followup-suggestions.js'
+import { installSelectionFollowup, renderSelectionMarkdown } from '../src/client/features/prompts/selection-followup.js'
+import { StorageTab, StorageFileActions } from '../src/client/ui/tabs/StorageTab.js'
+import { InstructionsTab } from '../src/client/ui/tabs/InstructionsTab.js'
+import { createFollowupCard } from '../src/client/ui/cards/FollowupCard.js'
+import { createSettingsStore } from '../src/client/core/settings-store.js'
+
+// A small synchronous hook driver: exercise mounting, settings, requests and re-rendered handlers.
+function hooks() {
+  const state = []
+  let cursor = 0
+  const R = {
+    ...createFakeReact(),
+    useState(value) {
+      const i = cursor++
+      if (!(i in state)) state[i] = typeof value === 'function' ? value() : value
+      return [state[i], next => { state[i] = next }]
+    },
+    useRef(value) { return this.useState({ current: value })[0] },
+    useEffect(fn) { const i = cursor++; if (!(i in state)) state[i] = fn() },
+    render(component, props) { cursor = 0; return component({ ...props, R }) },
+  }
+  return R
+}
+function find(node, type) {
+  if (node?.type === type) return node
+  for (const child of node?.children?.flat() || []) {
+    const match = find(child, type)
+    if (match) return match
+  }
+}
+const ui = { ActionButton: 'action', SegmentedControl: 'mode', SelectDropdown: 'select' }
+const slotMock = () => ({
+  inject(name, fn) { return fn() },
+  register(spec, render) { this[spec.name] = render; return () => { delete this[spec.name] } },
+})
+
+test('follow-up cards retain independent mode, reasoning and budget controls across reload', () => {
+  let value = null
+  const storage = { __isHostSynced: true, getItem: () => value, setItem: (_, next) => { value = next } }
+  const store = createSettingsStore(storage)
+  const Card = createFollowupCard(createFakeReact(), { ...ui, SettingRow: 'row', ExpandableCard: 'card' }, store)
+  const render = selection => Card({ selection, state: store.getSnapshot(), disclosure: { open: false } }).children.filter(c => c.type === 'row').map(c => c.props.control.props)
+  const suggestion = render(false)
+  assert.equal(suggestion[1].value, 'compact')
+  assert.equal(suggestion.at(-1).value, 30)
+  suggestion.at(-1).onChange(49)
+  suggestion[1].onChange('cache')
+  assert.equal(render(false)[2].disabled, true)
+  const selection = render(true)
+  selection[0].onChange('custom')
+  selection[1].onChange('recent')
+  render(true)[1].onChange(JSON.stringify(['local', 'tiny']))
+  store.dispose()
+  const reopened = createSettingsStore(storage)
+  const { suggestionOptions: a, selectionOptions: b } = reopened.getSnapshot()
+  assert.deepEqual([a.mode, a.timeoutMs, b.mode, b.context, b.model], ['cache', 49000, 'custom', 'recent', 'tiny'])
+  reopened.dispose()
+})
+
+test('dismissing a loading suggestion or disabling the feature cancels its fetch', async () => {
+  const slots = slotMock(), signals = []
+  const prefs = { followupSuggestions: true }
+  let sync
+  const store = { getSnapshot: () => prefs, subscribe(fn) { sync = fn } }
+  const R = hooks()
+  const dispose = installFollowupSuggestions({ slots }, store, (_, { signal }) => {
+    signals.push(signal)
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+  }, R)
+  const start = sessionId => {
+    const row = slots['conversation.chat.turnTail']({
+      sessionId, turn: { turn: 1, status: 'closed' }, seq: 7,
+      useChat: select => select({ timeline: { turnOrder: [1] } }), useInput: select => select({ draft: '' }),
+    })
+    return hooks().render(row.type, row.props)
+  }
+  const row = start('dismiss')
+  start('disable')
+  await tick()
+  assert.equal(signals.length, 2)
+  row.children.find(n => n?.type === 'div').children[1].props.onClick()
+  assert.deepEqual(signals.map(s => s.aborted), [true, false])
+  prefs.followupSuggestions = false
+  sync()
+  assert.equal(signals[1].aborted, true)
+  dispose()
+})
+
+test('turn tail uses the current draft, requests once and does not submit', async () => {
+  const R = hooks()
+  const slots = slotMock()
+  const calls = []
+  const prefs = { followupSuggestions: true, followupCount: 1 }
+  const store = { getSnapshot: () => prefs }
+  const dispose = installFollowupSuggestions({ slots }, store, async (path, init) => {
+    calls.push(JSON.parse(init.body)); return Response.json({ ok: true, items: ['Next?', 'Extra'], usage: { read: 9, total: 10 } })
+  }, R)
+  let draft = 'old'
+  const props = {
+    sessionId: 'test', turn: { turn: 4, status: 'closed' }, seq: 52,
+    useChat: select => select({ timeline: { turnOrder: [1, 4] } }),
+    useInput: select => select({ draft }),
+    inputActions: { setDraft(next) { draft = next }, submit() { assert.fail('must not submit') } },
+  }
+  const tail = slots['conversation.chat.turnTail']
+  assert.equal(tail({ ...props, turn: { turn: 1, status: 'closed' } }), null)
+  assert.equal(calls.length, 0)
+  const row = tail(props)
+  R.render(row.type, row.props)
+  await tick()
+  draft = 'changed while loading'
+  const result = R.render(row.type, row.props)
+  assert.equal(calls.length, 1)
+  assert.equal(result.children[0].children[0], 'Next?')
+  assert.equal(result.props.style.padding, 0)
+  const edge = { style: {}, previousElementSibling: {}, nextElementSibling: {}, parentElement: { matches: s => s === '[data-turn-tail]' }, ownerDocument: { defaultView: { getComputedStyle: () => ({ rowGap: '16px' }) } } }
+  result.props.ref(edge)
+  assert.deepEqual(edge.style, { marginBlockStart: '-10px', marginBlockEnd: '-10px' })
+  const actions = node => node.children.find(n => n?.type === 'div').children
+  assert.match(actions(result)[0].props.title, /90\.0%/)
+  const cached = hooks().render(row.type, row.props)
+  assert.equal(actions(cached)[0].props.title, actions(cached)[0].props['aria-label'])
+  assert.doesNotMatch(JSON.stringify(cached), /已复用建议|Reused suggestions|90\.0%/)
+  result.children[0].props.onClick()
+  assert.equal(draft, 'changed while loading\nNext?')
+  prefs.suggestionOptions = { mode: 'cache', maxTokens: 888 }
+  const updated = tail(props)
+  assert.equal(updated.props.cacheKey, row.props.cacheKey)
+  const changed = R.render(updated.type, updated.props)
+  assert.equal(calls.length, 1)
+  await actions(changed)[0].props.onClick()
+  assert.equal(calls[1].refresh, true)
+  assert.equal(calls[1].options.mode, 'cache')
+  assert.equal(calls[1].options.maxTokens, 888)
+  actions(changed)[1].props.onClick()
+  assert.equal(R.render(updated.type, updated.props), null)
+  assert.equal(tail(props), null)
+  assert.ok(tail({ ...props, sessionId: 'another-session' }))
+  assert.ok(tail({ ...props, seq: 54, turn: { turn: 5, status: 'closed' }, useChat: select => select({ timeline: { turnOrder: [4, 5] } }) }))
+  assert.equal(calls.length, 2)
+  dispose()
+})
+
+test('storage only lists on mount and renders category chart after an explicit scan', async t => {
+  const actions = []
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const { action } = JSON.parse(init.body)
+    actions.push(action)
+    return Response.json({ ok: true, workspaceOptions: [], dshHome: { files: 1, directories: 2, totals: { sessions: 100 }, totalBytes: 100, largest: [{ path: 'session.jsonl', bytes: 100 }] } })
+  })
+  const R = hooks()
+  const tab = R.render(StorageTab, { ui })
+  await tick()
+  assert.deepEqual(actions, ['list'])
+  await find(tab, 'action').props.onClick()
+  assert.deepEqual(actions, ['list', 'scan'])
+  const result = R.render(StorageTab, { ui })
+  assert.ok(find(result, 'details'))
+  assert.match(JSON.stringify(result), /100\.0%/)
+})
+
+test('live scan reads split UTF-8 before completion, supports cancellation and rejects truncation', async t => {
+  let writer
+  const enc = new TextEncoder()
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const body = JSON.parse(init.body)
+    if (body.action === 'list') return Response.json({ ok: true, workspaceOptions: [{ id: 'w', name: '项目' }] })
+    assert.equal(body.streamFormat, 'ndjson')
+    return new Response(new ReadableStream({ start(c) {
+      writer = c
+      init.signal.addEventListener('abort', () => c.error(init.signal.reason), { once: true })
+      const bytes = enc.encode(JSON.stringify({ progress: { phase: 2, phases: 2, files: 37, directories: 8, totalBytes: 2048, directory: '构建目录' } }) + '\n')
+      const split = bytes.findIndex(v => v > 127) + 1
+      c.enqueue(bytes.slice(0, split)); c.enqueue(bytes.slice(split))
+    } }), { headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' } })
+  })
+  const R = hooks(), render = () => R.render(StorageTab, { ui })
+  render(); await tick(); find(render(), 'select').props.onChange('w')
+  const scanning = find(render(), 'action').props.onClick()
+  await tick()
+  const active = JSON.stringify(render())
+  for (const text of ['progressbar', '2/2 · 项目', '37 文件', '8 目录', '2.0 KiB', '构建目录']) assert.ok(active.includes(text), text)
+  await find(render(), 'action').props.onClick(); await scanning
+  assert.match(JSON.stringify(render()), /扫描已取消/)
+  assert.doesNotMatch(JSON.stringify(render()), /progressbar|构建目录/)
+  const truncated = find(render(), 'action').props.onClick(); writer.close(); await truncated
+  assert.match(JSON.stringify(render()), /插件响应无效/)
+  const complete = find(render(), 'action').props.onClick()
+  const fullPath = 'F:\\项目 A\\构建目录\\test.apk'
+  writer.enqueue(enc.encode(JSON.stringify({ ok: true, dshHome: { files: 1, directories: 2, totals: { other: 50 }, largest: [{ path: 'test.apk', fullPath, bytes: 50 }] } }) + '\n'))
+  writer.close(); await complete
+  assert.equal(find(render(), StorageFileActions).props.path, fullPath)
+  assert.doesNotMatch(JSON.stringify(render()), /progressbar|构建目录.*progressbar|扫描已取消|插件响应无效/)
+})
+
+test('live charts use each root as denominator and restore saved details on cancel', async t => {
+  let writer
+  const dshHome = { files: 3, directories: 2, totals: { logs: 20, sessions: 80 }, totalBytes: 100, reasons: { links: 2 }, skipped: 2 }
+  const workspace = { id: 'w', name: '项目', files: 2, directories: 4, totalBytes: 50, totals: { build: 10, source: 40 } }
+  t.mock.method(globalThis, 'fetch', (_, init) => {
+    if (JSON.parse(init.body).action === 'list') return Response.json({ ok: true, workspaceOptions: [{ id: 'w', name: '项目' }], lastScan: { dshHome, scannedAt: 1710000000000, workspace: { ...workspace, largest: [{ path: 'old.file', bytes: 12 }], reasons: { permission: 3 }, incomplete: true } } })
+    return new Response(new ReadableStream({ start(c) {
+      writer = c
+      init.signal.addEventListener('abort', () => c.error(init.signal.reason), { once: true })
+    } }), { headers: { 'Content-Type': 'application/x-ndjson' } })
+  })
+  const R = hooks(), render = () => R.render(StorageTab, { ui })
+  render(); await tick()
+  assert.equal(find(render(), 'select').props.value, 'w')
+  for (const text of ['上次扫描', 'old.file', '链接 2', '仅统计已扫描部分 · 权限不足 3']) assert.ok(JSON.stringify(render()).includes(text), text)
+  const scan = find(render(), 'action').props.onClick()
+  async function update(build) {
+    const progress = { phase: 2, phases: 2, files: 5, directories: 6, totalBytes: 140 + build, dshHome, workspace: { ...workspace, totalBytes: build + 40, totals: { source: 40, build } } }
+    writer.enqueue(new TextEncoder().encode(JSON.stringify({ progress }) + '\n')); await tick()
+    const sections = render().children.filter(c => c?.type === 'section')
+    assert.equal(sections.length, 2)
+    assert.match(JSON.stringify(sections[0]), /会话: 80\.0%/)
+    assert.doesNotMatch(JSON.stringify(render()), /old\.file|上次扫描|权限不足/)
+    return sections[1].children[1].children.find(c => c.props.key === 'build').props
+  }
+  const a = await update(10), b = await update(120)
+  assert.equal(a.title, '构建: 20.0%')
+  assert.equal(b.title, '构建: 75.0%')
+  assert.equal(a.style.background, b.style.background)
+  await find(render(), 'action').props.onClick(); await scan
+  assert.match(JSON.stringify(render()), /old\.file/)
+  assert.doesNotMatch(JSON.stringify(render()), /扫描未完整|构建: 75\.0%/)
+})
+
+test('cancelling an early scan leaves workspace discovery alive', async t => {
+  let finishList
+  t.mock.method(globalThis, 'fetch', (_, init) => new Promise((resolve, reject) => {
+    if (JSON.parse(init.body).action === 'list') finishList = () => resolve(Response.json({ ok: true, workspaceOptions: [{ id: 'demo', name: 'Demo' }] }))
+    init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true })
+  }))
+  const R = hooks(), render = () => R.render(StorageTab, { ui })
+  const pending = find(render(), 'action').props.onClick()
+  await find(render(), 'action').props.onClick(); await pending
+  finishList(); await tick()
+  assert.deepEqual(find(render(), 'select').props.options.at(-1), { value: 'demo', label: 'Demo' })
+})
+
+test('storage actions copy exact paths and use desktop open/reveal only on click', async t => {
+  const path = 'F:\\项目 A\\a & b (1).apk'
+  const calls = []
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async text => calls.push(text) } } })
+  t.after(() => { if (original) Object.defineProperty(globalThis, 'navigator', original); else delete globalThis.navigator })
+  const ctx = { remote: { desktopFiles: { async open(request, signal) { calls.push(request); assert.ok(signal instanceof AbortSignal); return { ok: true } } } } }
+  const R = hooks(), render = () => R.render(StorageFileActions, { ctx, path })
+  const buttons = render().children.filter(c => c.type === 'button')
+  assert.deepEqual(buttons.map(b => b.props['aria-label']), ['复制完整路径', '打开文件', '打开所在文件夹'])
+  assert.deepEqual(calls, [])
+  for (const [i, button] of buttons.entries()) {
+    await button.props.onClick()
+    assert.equal(render().children[i].props['data-done'], true)
+  }
+  assert.deepEqual(calls, [path, { path }, { path, action: 'reveal' }])
+  ctx.remote.desktopFiles.open = async () => ({ ok: false })
+  await buttons[1].props.onClick()
+  assert.match(JSON.stringify(render()), /打开文件失败/)
+  await buttons[0].props.onClick()
+  assert.doesNotMatch(JSON.stringify(render()), /打开文件失败/)
+})
+
+test('a stale Host returning an empty 405 shows a restart status and supports retry', async t => {
+  const props = { ui, draft: { current: null } }
+  const R = hooks()
+  let available = false
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    if (!available) return new Response(null, { status: 405 })
+    return JSON.parse(init.body).action === 'list'
+      ? Response.json({ ok: true, scopes: [{ id: 'shared', root: 'test' }] })
+      : Response.json({ ok: true, text: 'reloaded', revision: 'rev' })
+  })
+  R.render(InstructionsTab, props)
+  await tick()
+  const failed = R.render(InstructionsTab, props)
+  assert.match(JSON.stringify(failed), /重启 DSH|restart DSH/)
+  assert.doesNotMatch(JSON.stringify(failed), /Unexpected end/)
+  available = true
+  await find(failed, 'action').props.onClick()
+  assert.equal(find(R.render(InstructionsTab, props), 'textarea').props.value, 'reloaded')
+})
+
+function instructionButtons(tab) {
+  const [, buttons] = tab.children[0].children[1].children
+  const [cancel, save] = buttons.children
+  return { cancel: cancel.props, save: save.props }
+}
+
+test('empty 200 while saving keeps the draft intact and hides JSON parser details', async t => {
+  const draft = { current: { scopes: [{ id: 'shared', root: 'test' }], target: { scope: 'shared', name: 'AGENTS.md' }, doc: { text: 'old', revision: 'rev' }, text: 'new' } }
+  const R = hooks()
+  t.mock.method(globalThis, 'fetch', async () => new Response(null))
+  const tab = R.render(InstructionsTab, { ui, draft })
+  await instructionButtons(tab).save.onClick()
+  assert.equal(draft.current.text, 'new')
+  const result = R.render(InstructionsTab, { ui, draft })
+  assert.match(JSON.stringify(result), /HTTP 200/)
+  assert.doesNotMatch(JSON.stringify(result), /Unexpected end/)
+  instructionButtons(result).cancel.onClick()
+  const reset = R.render(InstructionsTab, { ui, draft })
+  assert.equal(find(reset, 'textarea').props.value, 'old')
+  assert.equal(draft.current, null)
+  assert.doesNotMatch(JSON.stringify(reset), /HTTP 200/)
+})
+
+test('instructions retain the draft across settings remounts; save sends the loaded revision', async t => {
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const body = JSON.parse(init.body)
+    requests.push(body)
+    const scopes = [{ id: 'global', root: 'test' }, { id: 'shared', root: '.agents' }, { id: 'workspace:old', root: 'unused' }]
+    return Response.json({ ok: true, scopes, text: '# original', revision: 'revision1' })
+  })
+  const props = { ui, draft: { current: null } }
+  const R = hooks()
+  R.render(InstructionsTab, props)
+  await tick()
+  const editor = R.render(InstructionsTab, props)
+  const [toolbar, path, pane] = editor.children
+  const [files, actions] = toolbar.children
+  assert.deepEqual(files.children.map(n => n.type), ['select', 'action'])
+  assert.deepEqual(find(actions, 'mode').props.options.map(o => o.value), ['edit', 'preview'])
+  assert.equal(instructionButtons(editor).cancel.label, '取消')
+  assert.equal(instructionButtons(editor).cancel.disabled, true)
+  assert.equal(instructionButtons(editor).save.disabled, true)
+  assert.match(path.children[0], /\.agents\/AGENTS\.md$/)
+  assert.ok(find(pane, 'textarea'))
+  assert.equal(requests[1].scope, 'shared')
+  assert.deepEqual(find(editor, 'select').props.options.map(o => o.value), ['global', 'shared'])
+  find(editor, 'textarea').props.onChange({ target: { value: '# draft' } })
+  assert.deepEqual(requests.map(r => r.action), ['list', 'read'])
+  const reopened = hooks()
+  const tab = reopened.render(InstructionsTab, props)
+  assert.equal(find(tab, 'textarea').props.value, '# draft')
+  const { save } = instructionButtons(tab)
+  assert.equal(save.tone, 'primary')
+  assert.equal(save.disabled, false)
+  const pendingSave = save.onClick()
+  assert.equal(instructionButtons(reopened.render(InstructionsTab, props)).cancel.disabled, true)
+  await pendingSave
+  assert.deepEqual(requests.at(-1), { action: 'save', scope: 'shared', name: 'AGENTS.md', text: '# draft', revision: 'revision1' })
+  assert.equal(props.draft.current, null)
+  const render = () => reopened.render(InstructionsTab, props)
+  find(render(), 'textarea').props.onChange({ target: { value: '# discard' } })
+  find(render(), 'mode').props.onChange('preview')
+  const preview = render()
+  assert.ok(find(preview, 'article'))
+  const { cancel } = instructionButtons(preview)
+  assert.equal(cancel.disabled, false)
+  cancel.onClick()
+  const reset = render()
+  assert.equal(find(reset, 'textarea').props.value, '# draft')
+  assert.equal(instructionButtons(reset).cancel.disabled, true)
+  assert.equal(instructionButtons(reset).save.disabled, true)
+  assert.equal(props.draft.current, null)
+  assert.deepEqual(requests.map(r => r.action), ['list', 'read', 'save'])
+})
+
+test('native selection pill only calls the model after explicit send; a session change clears the panel', async t => {
+  class Element extends EventTarget {
+    style = {}; children = []; attrs = {}; textContent = ''; value = ''
+    constructor(tag) { super(); this.tag = tag }
+    set innerHTML(value) {
+      for (const [, tag, key] of value.matchAll(/<(\w+)[^>]*? (data-\w+)/g)) {
+        const child = new Element(tag); child.setAttribute(key, ''); this.append(child)
+      }
+    }
+    setAttribute(key, value) { this.attrs[key] = value }
+    getAttribute(key) { return this.attrs[key] }
+    append(...items) { for (const item of items) typeof item === 'string' ? this.textContent += item : this.children.push(item) }
+    appendChild(item) { this.append(item) }
+    replaceChildren() { this.children = [] }
+    querySelectorAll(tag) { return this.children.filter(el => el.tag === tag) }
+    querySelector(key) { return this.children.find(el => key.slice(1, -1) in el.attrs) }
+    focus() {}
+    remove() {}
+  }
+  const requests = []
+  const win = Object.assign(new EventTarget(), { innerWidth: 800, innerHeight: 600, fetch: async (_, init) => {
+    requests.push(JSON.parse(init.body)); return new Response('answer')
+  } })
+  const doc = Object.assign(new EventTarget(), { body: new Element('body'), head: new Element('head'), getElementById: () => null, createElement: tag => new Element(tag) })
+  const preview = new Element('div')
+  renderSelectionMarkdown(doc, preview, '# Title\n**bold** `example`\n<img src=x>\n```\nhello\n```')
+  assert.deepEqual(preview.children.map(c => c.tag), ['strong', 'div', 'div', 'pre'])
+  assert.deepEqual(preview.children[1].children.map(c => c.tag), ['strong', 'code'])
+  assert.equal(preview.children[2].textContent, '<img src=x>')
+  globalThis.document = doc; globalThis.window = win
+  t.after(() => { delete globalThis.document; delete globalThis.window })
+  const slots = slotMock()
+  let changeSession
+  const sessions = { list: { subscribe: fn => { changeSession = fn }, getSnapshot: () => ({ byId: {} }) } }
+  const prefs = { selectionFollowup: true, selectionOptions: { maxTokens: 3500, effort: 'low' } }
+  const dispose = installSelectionFollowup({ slots, sessions }, { getSnapshot: () => prefs }, createFakeReact())
+  const action = slots['conversation.chat.selection-actions']
+  action({ sessionId: 'abc', readText: () => 'quote', clearSelection() {}, dismiss() {} }).props.onClick()
+  const panel = doc.body.children[0]
+  assert.equal(panel.hidden, false)
+  let copied
+  win.navigator = { clipboard: { async writeText(text) { copied = text } } }
+  panel.querySelector('[data-copy]').dispatchEvent(new Event('click')); await tick()
+  assert.equal(copied, 'quote')
+  assert.equal(panel.querySelector('[data-modes]').children.at(-1).hidden, true)
+  assert.equal(requests.length, 0)
+  const footer = panel.querySelector('[data-actions]')
+  const send = footer.querySelector('[data-send]')
+  const [effort, cap] = footer.querySelector('[data-options]').querySelectorAll('select')
+  assert.equal(effort.value, 'low')
+  assert.equal(cap.value, '3500')
+  assert.ok(cap.children.some(o => o.value === '3500'))
+  effort.value = 'high'; effort.dispatchEvent(new Event('change'))
+  cap.value = '1024'; cap.dispatchEvent(new Event('change'))
+  assert.equal(requests.length, 0)
+  for (const question of ['one', 'two']) {
+    panel.querySelector('[data-question]').value = question
+    send.dispatchEvent(new Event('click'))
+    assert.equal(effort.disabled, true)
+    assert.equal(cap.disabled, true)
+    await tick()
+    assert.equal(effort.disabled, false)
+    assert.equal(cap.disabled, false)
+    assert.equal(requests.at(-1).options.effort, 'high')
+    assert.equal(requests.at(-1).options.maxTokens, 1024)
+  }
+  assert.equal(requests[0].contextMode, 'selection')
+  assert.deepEqual(requests[1].history, [{ role: 'user', text: 'one' }, { role: 'assistant', text: 'answer' }])
+  assert.deepEqual(prefs.selectionOptions, { maxTokens: 3500, effort: 'low' })
+  prefs.selectionOptions.mode = 'cache'
+  action({ sessionId: 'abc', readText: () => 'quote2', clearSelection() {}, dismiss() {} }).props.onClick()
+  assert.equal(effort.disabled, true)
+  assert.equal(effort.value, 'inherit')
+  assert.equal(cap.value, '3500')
+  const modes = panel.querySelector('[data-modes]').children
+  modes[0].dispatchEvent(new Event('click'))
+  assert.equal(effort.disabled, false)
+  assert.equal(effort.value, 'low')
+  assert.equal(requests.length, 2)
+  changeSession()
+  assert.equal(panel.hidden, true)
+  assert.equal(panel.querySelector('[data-answer]').children.length, 0)
+  dispose()
+  assert.equal(slots['conversation.chat.selection-actions'], undefined)
+})

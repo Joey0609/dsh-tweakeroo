@@ -10,6 +10,8 @@ import {
   apply as applyHost,
 } from '../lib/index.js'
 import { createMemoryStorage, loadClientModule } from './helpers.mjs'
+import { followupOptions } from '../src/host/services/followup-options.js'
+const followupDefaults = { suggestionOptions: followupOptions(), selectionOptions: followupOptions(null, true) }
 
 const {
   TWEAKEROO_SETTINGS_STORAGE_KEY,
@@ -30,8 +32,12 @@ test('client.js registers cleanly with DSH __ModuleLoader__ contract as dsh-twea
   assert.equal(typeof apply, 'function')
 })
 
+const sessionSearch = { enabled: false, includeUser: true, includeAssistant: false, includeTools: false, includeArchived: false, highlight: true, currentWorkspace: false }
+
 test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', () => {
   assert.deepEqual(parseTweakerooSettings(null), {
+    sessionSearch,
+    ...followupDefaults,
     workspaceRecentSort: false,
     workspacePinButton: false,
     removeTimeContext: false,
@@ -40,8 +46,11 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
     quickAttachButton: false,
     claudeAttachmentCards: false,
     attachmentCardStyle: 'claude',
+    followupSuggestions: false, followupCount: 3, selectionFollowup: false,
   })
   assert.deepEqual(parseTweakerooSettings('not-json'), {
+    sessionSearch,
+    ...followupDefaults,
     workspaceRecentSort: false,
     workspacePinButton: false,
     removeTimeContext: false,
@@ -50,6 +59,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
     quickAttachButton: false,
     claudeAttachmentCards: false,
     attachmentCardStyle: 'claude',
+    followupSuggestions: false, followupCount: 3, selectionFollowup: false,
   })
   assert.deepEqual(
     parseTweakerooSettings(JSON.stringify({
@@ -60,8 +70,11 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
       quickAttachButton: true,
       claudeAttachmentCards: true,
       attachmentCardStyle: 'compact',
+      followupSuggestions: true, followupCount: 2, selectionFollowup: true,
     })),
     {
+      ...followupDefaults,
+      sessionSearch,
       workspaceRecentSort: true,
       workspacePinButton: true,
       removeTimeContext: true,
@@ -70,6 +83,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
       quickAttachButton: true,
       claudeAttachmentCards: true,
       attachmentCardStyle: 'compact',
+      followupSuggestions: true, followupCount: 2, selectionFollowup: true,
     },
   )
 })

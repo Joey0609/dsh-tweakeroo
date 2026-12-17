@@ -38,8 +38,8 @@ for (const u of upstreamsDoc.upstreams) {
   const latestVer = latest?.version ?? 'unknown'
   const drifted = latestVer !== 'unknown' && latestVer !== u.trackedVersion
   if (drifted) updates++
-  const tag = drifted ? 'UPDATE AVAILABLE' : 'up-to-date'
+  const tag = latestVer === 'unknown' ? 'not in catalog' : drifted ? 'version differs' : 'up-to-date'
   console.log(`[${tag}] ${u.name} (${u.owner}): tracked=${u.trackedVersion} latest=${latestVer} | ${u.repo}`)
 }
 
-console.log(`\nChecked ${upstreamsDoc.upstreams.length} upstreams (${updates} with newer versions in local catalog).`)
+console.log(`\nChecked ${upstreamsDoc.upstreams.length} upstreams (${updates} with different versions in local catalog).`)

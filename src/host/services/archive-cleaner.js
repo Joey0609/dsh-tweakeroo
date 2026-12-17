@@ -1,4 +1,4 @@
-// Auto-archive cleaner service (inspired by dsh-auto-archive-cleaner).
+// Auto-archive cleaner service.
 //
 // - Strictly disabled by default (`enabled: false`) so loading the plugin touches nothing.
 // - Honors a configurable grace period (default 24h) tracked in ~/.dsh/tweakeroo/archive-seen.json.

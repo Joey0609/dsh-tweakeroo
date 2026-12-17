@@ -56,6 +56,9 @@ test('apply registers "更多设置" settings.section, plugins.bundle.config, an
   assert.equal(settingsSlot.opts.label(), '更多设置')
   const rendered = settingsSlot.component()
   assert.equal(rendered.type, 'div')
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const text = node => typeof node === 'string' ? node : node?.children?.map(text).join('') ?? ''
+  assert.ok(text(rendered).includes(`powered by dsh-tweakeroo v${version}`))
 
   const bundleSlot = registeredSlots.find(entry => entry.opts.name === 'plugins.bundle.config')
   assert.ok(bundleSlot, 'must register plugins.bundle.config')

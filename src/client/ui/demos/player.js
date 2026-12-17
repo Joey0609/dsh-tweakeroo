@@ -3,6 +3,7 @@ import { createComposerScene } from './composer.js'
 import { createPromptsScene } from './prompts.js'
 import { createWorkspaceScene } from './workspace.js'
 import { createLanScene } from './lan.js'
+import { createGeneralScene } from './general.js'
 
 const DEMO_LOOP_MS = 2500
 
@@ -17,6 +18,13 @@ export const FEATURE_SCENES = Object.freeze({
   'folder-pin': createWorkspaceScene,
   'temp-workspace': createWorkspaceScene,
   'lan-access': createLanScene,
+  'quick-attach': createGeneralScene,
+  'time-context': createGeneralScene,
+  'session-search': createGeneralScene,
+  'followup-suggestions': createGeneralScene,
+  'selection-followup': createGeneralScene,
+  instructions: createGeneralScene,
+  'archive-cleaner': createGeneralScene,
 })
 
 // A fixed logical viewport keeps the aspect ratio even on a narrow screen.

@@ -6,11 +6,18 @@
 import { serviceOf } from '../../core/services.js'
 import { t } from '../../core/i18n.js'
 
-const PIN_ICON_OUTLINE_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2.5h5l-.6 3.7 1.85 1.85a.5.5 0 0 1-.35.85H4.6a.5.5 0 0 1-.35-.85L6.1 6.2 5.5 2.5Z"/><path d="M8 8.9V13.8"/></svg>'
-const PIN_ICON_FILLED_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2.5h5l-.6 3.7 1.85 1.85a.5.5 0 0 1-.35.85H4.6a.5.5 0 0 1-.35-.85L6.1 6.2 5.5 2.5Z"/><path d="M8 8.9V13.8" fill="none" stroke-width="1.4"/></svg>'
+// Match the Session row's 14px icon, 16px layout slot and 24px hit target.
+export const WORKSPACE_PIN_BOX = 'display:inline-flex;flex:none;align-items:center;justify-content:center;width:24px;height:24px;margin:-4px;padding:0;border:none;border-radius:var(--dsw-radius-xs,4px);background:transparent;'
+export const WORKSPACE_PIN_IDLE = 'var(--dsw-alias-label-caption,#adb2b8)'
+export const WORKSPACE_PIN_HOVER = 'var(--dsw-alias-label-primary,#17191c)'
 
-export function workspacePinSvg(pinned) {
-  return pinned ? PIN_ICON_FILLED_SVG : PIN_ICON_OUTLINE_SVG
+export function workspacePinSvg(pinned, doc) {
+  const id = `dsw-icon-pin-${pinned ? 'fill' : 'outline'}-regular`
+  if (doc?.getElementById?.(id)) {
+    return `<svg width="14" height="14" data-icon="${id}" aria-hidden="true"><use href="#${id}"></use></svg>`
+  }
+  // Standalone previews have no DSH theme sprite.
+  return `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linejoin="round" aria-hidden="true"><path d="M10 1.7l3.2 2.2-2.3 4.2.6 3.5-.8 1.1-8.2-5.7.8-1.1 3.5-.6Z" fill="${pinned ? 'currentColor' : 'none'}"></path><path d="M6.6 9.9l-3 4.3" stroke-linecap="round" stroke-width="1.3"></path></svg>`
 }
 
 export function installWorkspacePinButtons(settingsStore, pinnedStore) {
@@ -27,20 +34,12 @@ export function installWorkspacePinButtons(settingsStore, pinnedStore) {
     const style = document.createElement('style')
     style.setAttribute(STYLE_ATTR, '1')
     style.textContent = [
-      `.${BTN_CLASS} {`,
-      '  display: inline-flex; align-items: center; justify-content: center;',
-      '  width: 22px; height: 22px; padding: 0; border: none; border-radius: 6px;',
-      '  background: transparent; color: var(--ds-text-secondary, currentColor);',
-      '  cursor: pointer; flex-shrink: 0; transition: background-color 120ms ease, color 120ms ease;',
-      '}',
-      `.${BTN_CLASS}:hover { background: var(--ds-surface-hover, rgba(128, 128, 128, 0.14)); color: var(--ds-text-primary, currentColor); }`,
-      `.${BTN_CLASS}[data-pinned="true"] { color: var(--ds-accent-primary, var(--ds-color-primary, #2563eb)); }`,
-      '[data-row-key^="workspace:"][data-tweakeroo-pinned="true"] { position: relative; }',
-      '[data-row-key^="workspace:"][data-tweakeroo-pinned="true"]::before {',
-      '  content: ""; position: absolute; left: 2px; top: 50%; transform: translateY(-50%);',
-      '  width: 3px; height: 12px; border-radius: 99px;',
-      '  background: var(--ds-accent-primary, var(--ds-color-primary, #2563eb));',
-      '}',
+      `.${BTN_CLASS} { ${WORKSPACE_PIN_BOX} order:1; cursor:pointer; color:${WORKSPACE_PIN_IDLE}; }`,
+      // Keep the hit target in the tab order without stealing clicks while hidden.
+      `@media (hover:hover) { [data-row-key^="workspace:"]:not(:hover) > .${BTN_CLASS}[aria-pressed="false"]:not(:focus-visible) { opacity:0; pointer-events:none; } }`,
+      `.${BTN_CLASS}:focus-visible { color:${WORKSPACE_PIN_HOVER}; outline:2px solid var(--dsw-focus-ring-color,currentColor); outline-offset:-2px; }`,
+      `@media (hover:hover) { .${BTN_CLASS}:hover { color:${WORKSPACE_PIN_HOVER}; } }`,
+      `@media (prefers-reduced-motion:no-preference) { .${BTN_CLASS} { transition:opacity 100ms ease,color 120ms ease; } }`,
     ].join('\n')
     document.head?.appendChild(style)
   }
@@ -51,15 +50,15 @@ export function installWorkspacePinButtons(settingsStore, pinnedStore) {
 
   function removeAllInjected() {
     document.querySelectorAll(`.${BTN_CLASS}`).forEach(el => el.remove())
-    document.querySelectorAll('[data-tweakeroo-pinned]').forEach(el => el.removeAttribute('data-tweakeroo-pinned'))
   }
 
   function observeRoot() {
     if (!observer || disposed || settingsStore.getSnapshot().workspacePinButton !== true) return
-    const target = document.querySelector('aside, nav') || document.body
+    // The panel navigation and workspace list are siblings in the scrollport.
+    const target = document.querySelector('[data-sidebar-scrollport]') || document.body
     if (!target) return
     try {
-      observer.observe(target, { childList: true, subtree: true })
+      observer.observe(target, { childList: true, subtree: true, attributeFilter: ['data-row-key'] })
     } catch {
       // Ignore observer attach errors.
     }
@@ -81,18 +80,12 @@ export function installWorkspacePinButtons(settingsStore, pinnedStore) {
       for (const row of rows) {
         const rowKey = row.getAttribute('data-row-key') || ''
         const workspaceId = rowKey.slice('workspace:'.length)
-        if (!workspaceId) continue
-
+        let btn = row.querySelector(`:scope > .${BTN_CLASS}`)
+        if (!workspaceId) {
+          btn?.remove()
+          continue
+        }
         const pinned = pinnedStore.isPinned(workspaceId)
-        const wasPinned = row.getAttribute('data-tweakeroo-pinned') === 'true'
-        if (pinned && !wasPinned) row.setAttribute('data-tweakeroo-pinned', 'true')
-        else if (!pinned && wasPinned) row.removeAttribute('data-tweakeroo-pinned')
-
-        const spans = [...row.children].filter(el => el.tagName === 'SPAN')
-        const actionsSpan = spans.length > 0 ? spans[spans.length - 1] : null
-        if (!actionsSpan) continue
-
-        let btn = actionsSpan.querySelector(`.${BTN_CLASS}`)
         if (!btn) {
           btn = document.createElement('button')
           btn.type = 'button'
@@ -103,22 +96,22 @@ export function installWorkspacePinButtons(settingsStore, pinnedStore) {
             const id = btn.getAttribute('data-workspace-id')
             if (id) pinnedStore.togglePin(id)
           })
-          actionsSpan.insertBefore(btn, actionsSpan.firstChild)
+          // Keep the pin outside the native hover-only More/New Session strip.
+          row.appendChild(btn)
         }
         const pinnedStr = pinned ? 'true' : 'false'
         if (btn.getAttribute('data-workspace-id') !== workspaceId) {
           btn.setAttribute('data-workspace-id', workspaceId)
         }
-        if (btn.getAttribute('data-pinned') !== pinnedStr) {
-          btn.setAttribute('data-pinned', pinnedStr)
+        if (btn.getAttribute('aria-pressed') !== pinnedStr) {
+          btn.setAttribute('aria-pressed', pinnedStr)
+          btn.innerHTML = workspacePinSvg(pinned, row.ownerDocument)
         }
         const label = pinned ? t('pin.unpin') : t('pin.action')
         if (btn.getAttribute('aria-label') !== label) {
           btn.setAttribute('aria-label', label)
           btn.setAttribute('title', label)
         }
-        const expectedSvg = workspacePinSvg(pinned)
-        if (btn.innerHTML !== expectedSvg) btn.innerHTML = expectedSvg
       }
     } finally {
       observeRoot()

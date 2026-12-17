@@ -10,7 +10,7 @@ import {
   readWorkspaceViewState,
 } from '../../core/settings-store.js'
 
-function currentRowSessionId(list) {
+export function currentRowSessionId(list) {
   const byId = list?.byId
   if (!byId || typeof byId !== 'object') return undefined
   let session = Object.values(byId).find(row => (row?.retainedBy?.mainView ?? 0) > 0)

@@ -1,6 +1,7 @@
 // Local + host-synced settings store for dsh-tweakeroo.
 
 import { apiGet, apiPost } from './services.js'
+import { followupOptions } from '../../host/services/followup-options.js'
 
 export const WORKSPACE_VIEW_STORAGE_KEY = 'dsh.workspace.view.v5'
 export const TWEAKEROO_SETTINGS_STORAGE_KEY = 'dsh-tweakeroo:settings'
@@ -12,7 +13,20 @@ const DEFAULT_VIEW_STATE = Object.freeze({
   archivedFilter: 'default',
 })
 
+function normalizeSessionSearch(value) {
+  return {
+    enabled: value?.enabled === true,
+    includeUser: value?.includeUser !== false,
+    includeAssistant: value?.includeAssistant === true,
+    includeTools: value?.includeTools === true,
+    includeArchived: value?.includeArchived === true,
+    highlight: value?.highlight !== false,
+    currentWorkspace: value?.currentWorkspace === true,
+  }
+}
+
 const DEFAULT_TWEAKS = Object.freeze({
+  sessionSearch: Object.freeze(normalizeSessionSearch()),
   workspaceRecentSort: false,
   workspacePinButton: false,
   removeTimeContext: false,
@@ -21,6 +35,11 @@ const DEFAULT_TWEAKS = Object.freeze({
   quickAttachButton: false,
   claudeAttachmentCards: false,
   attachmentCardStyle: 'claude',
+  followupSuggestions: false,
+  followupCount: 3,
+  selectionFollowup: false,
+  suggestionOptions: Object.freeze(followupOptions()),
+  selectionOptions: Object.freeze(followupOptions(null, true)),
 })
 
 function sanitizeAttachmentCardStyle(value) {
@@ -85,6 +104,7 @@ export function parseTweakerooSettings(raw) {
         : DEFAULT_TWEAKS.workspacePinButton,
       removeTimeContext: timeContextMode === 'remove',
       timeContextMode,
+      sessionSearch: normalizeSessionSearch(parsed.sessionSearch),
       tempWorkspaceSession: typeof parsed.tempWorkspaceSession === 'boolean'
         ? parsed.tempWorkspaceSession
         : DEFAULT_TWEAKS.tempWorkspaceSession,
@@ -95,6 +115,11 @@ export function parseTweakerooSettings(raw) {
         ? parsed.claudeAttachmentCards
         : DEFAULT_TWEAKS.claudeAttachmentCards,
       attachmentCardStyle: sanitizeAttachmentCardStyle(parsed.attachmentCardStyle),
+      followupSuggestions: parsed.followupSuggestions === true,
+      followupCount: [1, 2, 3].includes(parsed.followupCount) ? parsed.followupCount : DEFAULT_TWEAKS.followupCount,
+      selectionFollowup: parsed.selectionFollowup === true,
+      suggestionOptions: followupOptions(parsed.suggestionOptions),
+      selectionOptions: followupOptions(parsed.selectionOptions, true),
     }
   } catch {
     return { ...DEFAULT_TWEAKS }
@@ -142,6 +167,12 @@ export function createSettingsStore(storage, win, fetchFn) {
       ? partial.timeContextMode
       : (hasRemoveBool ? (partial.removeTimeContext ? 'remove' : 'default') : current.timeContextMode)
     const next = {
+      sessionSearch: partial.sessionSearch ? normalizeSessionSearch(partial.sessionSearch) : current.sessionSearch,
+      suggestionOptions: partial.suggestionOptions ? followupOptions(partial.suggestionOptions) : current.suggestionOptions,
+      selectionOptions: partial.selectionOptions ? followupOptions(partial.selectionOptions, true) : current.selectionOptions,
+      followupSuggestions: typeof partial.followupSuggestions === 'boolean' ? partial.followupSuggestions : current.followupSuggestions,
+      selectionFollowup: typeof partial.selectionFollowup === 'boolean' ? partial.selectionFollowup : current.selectionFollowup,
+      followupCount: [1, 2, 3].includes(partial.followupCount) ? partial.followupCount : current.followupCount,
       workspaceRecentSort: typeof partial.workspaceRecentSort === 'boolean'
         ? partial.workspaceRecentSort
         : current.workspaceRecentSort,
@@ -165,6 +196,7 @@ export function createSettingsStore(storage, win, fetchFn) {
     }
     if (
       next.workspaceRecentSort === current.workspaceRecentSort
+      && JSON.stringify(next.sessionSearch) === JSON.stringify(current.sessionSearch)
       && next.workspacePinButton === current.workspacePinButton
       && next.removeTimeContext === current.removeTimeContext
       && next.timeContextMode === current.timeContextMode
@@ -172,6 +204,11 @@ export function createSettingsStore(storage, win, fetchFn) {
       && next.quickAttachButton === current.quickAttachButton
       && next.claudeAttachmentCards === current.claudeAttachmentCards
       && next.attachmentCardStyle === current.attachmentCardStyle
+      && next.followupSuggestions === current.followupSuggestions
+      && next.followupCount === current.followupCount
+      && next.selectionFollowup === current.selectionFollowup
+      && JSON.stringify(next.suggestionOptions) === JSON.stringify(current.suggestionOptions)
+      && JSON.stringify(next.selectionOptions) === JSON.stringify(current.selectionOptions)
     ) {
       return
     }
@@ -199,6 +236,14 @@ export function createSettingsStore(storage, win, fetchFn) {
   }
 
   function setSetting(key, value) {
+    if (key === 'suggestionOptions' || key === 'selectionOptions' || key === 'sessionSearch') {
+      applyPartial({ [key]: { ...current[key], ...value } })
+      return
+    }
+    if (key === 'followupCount' || key === 'followupSuggestions' || key === 'selectionFollowup') {
+      applyPartial({ [key]: value })
+      return
+    }
     if (key === 'timeContextMode') {
       const mode = value === 'compact' || value === 'remove' ? value : 'default'
       const removeFlag = mode === 'remove'

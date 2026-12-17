@@ -1,5 +1,5 @@
 // Standalone built-in smooth-streaming engine for dsh-tweakeroo.
-// Inspired by dsh-smooth-stream & SpookySandwich/dsh-plugin-smooth-stream:
+// Assistant-step takeover and restoration: see THIRD_PARTY_NOTICES.md.
 // - Adaptive rAF typewriter pacing on `conversation.chat.node` (`assistant-step`)
 // - CSS Custom Highlight API logarithmic fade-in (zero DOM mutation)
 // - Optional spring-damped bottom follow scroll (yields immediately when user scrolls up)

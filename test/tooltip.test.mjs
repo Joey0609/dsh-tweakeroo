@@ -6,14 +6,13 @@ import { createGeneralTab } from '../src/client/ui/tabs/GeneralTab.js'
 import { SETTINGS_SEARCH_INDEX, filterSettingsSearch } from '../src/client/ui/SettingsApp.js'
 import { featureDemoPlacement } from '../src/client/ui/demos/tooltip.js'
 import { FEATURE_SCENES, mountFeatureDemo } from '../src/client/ui/demos/player.js'
+import { WORKSPACE_PIN_IDLE, WORKSPACE_PIN_HOVER, workspacePinSvg } from '../src/client/features/workspace/pin-ui.js'
 import { bindLocale, t } from '../src/client/core/i18n.js'
 
-test('only the ten demonstrated main rows show play buttons and summaries in both languages', () => {
-  const expected = [
-    'sort-recency', 'folder-pin', 'attach-cards', 'temp-workspace', 'paste-dock',
-    'prompt-presets', 'prompt-polish', 'effort-slider', 'smooth-stream', 'lan-access',
-  ]
-  assert.deepEqual(Object.keys(FEATURE_SCENES).sort(), [...expected].sort())
+test('every General root has one demo in both languages; child rows have none', () => {
+  const expected = SETTINGS_SEARCH_INDEX.filter(item => item.tab === 'general' && !item.group).map(item => item.id).sort()
+  assert.equal(expected.length, 17)
+  assert.deepEqual(Object.keys(FEATURE_SCENES).sort(), expected)
   const R = { ...createFakeReact(), useId: () => 'demo-id', useLayoutEffect() {} }
   const ui = createBasicPrimitives(R)
   const GeneralTab = createGeneralTab(R, ui, {})
@@ -34,7 +33,7 @@ test('only the ten demonstrated main rows show play buttons and summaries in bot
     }
     try {
       visit(GeneralTab({ state: {}, disclose: id => ({ id, open: false }) }))
-      assert.deepEqual(buttons.map(node => node.props['data-tweakeroo-demo']), expected)
+      assert.deepEqual(buttons.map(node => node.props['data-tweakeroo-demo']).sort(), expected)
       for (const button of buttons) {
         const id = button.props['data-tweakeroo-demo']
         const item = SETTINGS_SEARCH_INDEX.find(row => row.id === id)
@@ -42,13 +41,20 @@ test('only the ten demonstrated main rows show play buttons and summaries in bot
         assert.equal(button.type, 'button')
         assert.equal(button.props['aria-expanded'], false)
         assert.ok(button.props['aria-label'].includes(t(item.titleKey)))
-        assert.ok(texts.includes(summary))
+        if (id === 'selection-followup' || id === 'followup-suggestions') {
+          assert.ok(texts.includes(t(id === 'selection-followup' ? 'selection.cost' : 'followups.cost')))
+        } else if (id !== 'instructions') {
+          assert.ok(texts.includes(summary))
+          assert.ok(summary.length < t(item.descKey).length)
+          assert.ok(!texts.includes(t(item.descKey)))
+        }
         assert.ok(filterSettingsSearch(summary, t).some(row => row.id === id && row.desc === summary))
         assert.ok(filterSettingsSearch(t(item.descKey), t).some(row => row.id === id))
         assert.notEqual(summary, `demo.${id}`)
-        assert.ok(summary.length < t(item.descKey).length)
-        assert.ok(!texts.includes(t(item.descKey)))
       }
+      texts.length = 0
+      visit(GeneralTab({ state: { suggestionOptions: { mode: 'cache' }, selectionOptions: { mode: 'cache' } }, disclose: id => ({ id, open: false }) }))
+      assert.equal(texts.filter(s => s === t('followups.warning')).length, 2)
     } finally {
       cleanup()
     }
@@ -84,6 +90,8 @@ function makeDemoHost() {
   doc.createElement = doc.createElementNS = () => ({
     style: {}, ownerDocument: doc, children: [], setAttribute() {},
     appendChild(el) { this.children.push(el); el.parent = this; return el },
+    append(...nodes) { nodes.forEach(node => this.appendChild(node)) },
+    replaceChildren(...nodes) { this.children = []; this.append(...nodes) },
     get firstElementChild() { return this.children[0] },
     remove() { this.parent.children = this.parent.children.filter(el => el !== this) },
   })
@@ -92,6 +100,77 @@ function makeDemoHost() {
   const step = time => { const cb = tick; tick = null; cb(time) }
   return { doc, host, step, motion, pending: () => tick }
 }
+
+test('new General scenes animate offline, rewind cleanly and leave a legible reduced-motion result', t => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('offline preview must not access the network'))
+  const cases = [
+    ['quick-attach', '销售数据.csv', 'Sales.csv'],
+    ['time-context', '未注入时间信息', 'No date included'],
+    ['session-search', '界面草图', 'UI mockups'],
+    ['selection-followup', '存活时间', 'how long a cache entry lasts'],
+    ['followup-suggestions', '给我一个示例', 'Show an example'],
+    ['instructions', '已保存', 'Saved'],
+    ['archive-cleaner', '已清理 1 个归档', '1 archive removed'],
+  ]
+  function visible(node) {
+    if (node.style.opacity === '0') return ''
+    return [node.style.opacity, node.style.transform, node.textContent, ...node.children.map(visible)].join(' ')
+  }
+  for (const [id, zh, en] of cases) for (const english of [false, true]) {
+    const { host, step, motion, pending } = makeDemoHost()
+    const stop = mountFeatureDemo(host, id, english)
+    step(0)
+    const before = visible(host)
+    step(1250)
+    assert.notEqual(visible(host), before, id)
+    step(2250)
+    const result = visible(host)
+    assert.ok(result.includes(english ? en : zh), `${id}: ${result}`)
+    assert.notEqual(result, before, id)
+    step(2500)
+    assert.equal(visible(host), before, id)
+    stop()
+    motion.matches = true
+    const finish = mountFeatureDemo(host, id, english)
+    step(0); step(2500)
+    assert.equal(visible(host), result, id)
+    assert.equal(pending(), null)
+    finish()
+    assert.equal(host.children.length, 0)
+  }
+})
+
+test('only the hovered or pinned workspace shows a pin, including reorder and replay', () => {
+  const { doc, host, step } = makeDemoHost()
+  doc.getElementById = id => ['dsw-icon-pin-outline-regular', 'dsw-icon-pin-fill-regular'].includes(id)
+  const stop = mountFeatureDemo(host, 'folder-pin', false)
+  const groups = host.firstElementChild.firstElementChild.children
+  const pins = groups.map(group => group.firstElementChild.children.at(-1))
+  assert.equal(pins.length, 5)
+  const idle = () => {
+    for (const pin of pins) {
+      assert.equal(pin.style.opacity, '0')
+      assert.equal(pin.style.color, WORKSPACE_PIN_IDLE)
+      assert.match(pin.innerHTML, /href="#dsw-icon-pin-outline-regular"/)
+    }
+  }
+  step(0); idle()
+  step(850)
+  assert.deepEqual(pins.map(pin => pin.style.opacity), ['0', '0', '0', '1', '0'])
+  assert.equal(pins[3].style.color, WORKSPACE_PIN_HOVER)
+  assert.equal(pins[2].style.color, WORKSPACE_PIN_IDLE)
+  step(1000)
+  assert.match(pins[3].innerHTML, /href="#dsw-icon-pin-fill-regular"/)
+  step(1600)
+  assert.deepEqual(pins.map(pin => pin.style.opacity), ['0', '0', '0', '1', '0'])
+  assert.equal(groups[3].style.transform, 'translateY(-96px)')
+  assert.equal(pins[3].style.color, WORKSPACE_PIN_IDLE)
+  assert.match(pins[3].innerHTML, /href="#dsw-icon-pin-fill-regular"/)
+  step(2500); idle()
+  stop()
+  assert.match(workspacePinSvg(false), /<path /)
+  assert.notEqual(workspacePinSvg(true), workspacePinSvg(false))
+})
 
 test('attachment previews turn inline references into separate cards before showing the compact layout', () => {
   for (const english of [false, true]) {

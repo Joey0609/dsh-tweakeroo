@@ -1,4 +1,4 @@
-// Built-in Paste Dock engine for dsh-tweakeroo (inspired by drscrewdriver/dsh-paste-dock).
+// Built-in Paste Dock engine for dsh-tweakeroo.
 //
 // - Default OFF (`enabled: false`): zero slot swap, zero listeners, zero DOM until enabled.
 // - Integrates natively with DSH's Lexical composer (`conversation.composer.bar` -> `inputActions`

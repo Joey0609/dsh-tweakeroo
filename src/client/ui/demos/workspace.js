@@ -1,5 +1,5 @@
 import { demoPointer } from './shared.js'
-import { workspacePinSvg } from '../../features/workspace/pin-ui.js'
+import { WORKSPACE_PIN_BOX, WORKSPACE_PIN_IDLE, WORKSPACE_PIN_HOVER, workspacePinSvg } from '../../features/workspace/pin-ui.js'
 import { tempWorkspaceCloseSvg } from '../../features/workspace/temp-workspace.js'
 import { applyPinnedWorkspaceOrder, sortWorkspacesByRecency } from '../../features/workspace/sort.js'
 import { LOCALE_EN } from '../../locales/en.js'
@@ -10,7 +10,6 @@ import { LOCALE_ZH } from '../../locales/zh.js'
 export function createWorkspaceScene(root, id, en) {
   const document = root.ownerDocument
   const hover = 'var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.14))'
-  const accent = 'var(--ds-accent-primary,var(--ds-color-primary,#2563eb))'
   const muted = 'var(--dsw-alias-label-tertiary,currentColor)'
   const flex = 'display:flex;align-items:center;box-sizing:border-box;'
   const radius = 'border-radius:var(--dsw-radius-md,8px);'
@@ -37,7 +36,7 @@ export function createWorkspaceScene(root, id, en) {
   function icon(parent, name, path, size = 16) {
     const el = add(parent, `display:flex;color:inherit;width:${size}px;height:${size}px;`)
     const symbol = `dsw-icon-${name}-regular`
-    el.innerHTML = document.getElementById(symbol)
+    el.innerHTML = document.getElementById?.(symbol)
       ? `<svg width="${size}" height="${size}" aria-hidden="true"><use href="#${symbol}"/></svg>`
       : `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`
     return el
@@ -74,29 +73,37 @@ export function createWorkspaceScene(root, id, en) {
     group.style.zIndex = '1'
     let update
     if (pin) {
-      const mark = add(header, `position:absolute;left:2px;top:10px;width:3px;height:12px;border-radius:99px;background:${accent};`)
       const arrow = icon(header, 'triangle-right-fill', 'M6 4L11 8L6 12Z')
       arrow.style.cssText += `order:-1;color:${muted};fill:currentColor;`
       const actions = add(header, flex + `gap:12px;color:${muted};`)
-      const button = add(actions, flex + 'justify-content:center;width:22px;height:22px;border-radius:6px;')
-      const empty = add(button, 'display:flex;')
-      empty.innerHTML = workspacePinSvg(false)
-      const filled = add(button, `display:flex;color:${accent};`)
-      filled.innerHTML = workspacePinSvg(true)
-      icon(actions, 'more-outline', 'M3 8h.5M7.75 8h.5M12.5 8h.5', 16)
+      icon(actions, 'ellipsis-outline', 'M3 8h.5M7.75 8h.5M12.5 8h.5', 16)
       icon(actions, 'new-chat-outline', 'M8 2H3Q2 2 2 3V13Q2 14 3 14H13Q14 14 14 13V8M6 10L6.5 8L13 1.5L14.5 3L8 9.5Z', 14)
+      const outline = workspacePinSvg(false, document)
+      const filled = workspacePinSvg(true, document)
+      const buttons = groups.map(entry => {
+        const pinButton = add(entry.header, WORKSPACE_PIN_BOX)
+        pinButton.style.color = WORKSPACE_PIN_IDLE
+        pinButton.style.opacity = '0'
+        pinButton.innerHTML = outline
+        return pinButton
+      })
+      const button = buttons[target]
+      let wasPinned = false
       update = p => {
         const over = p >= .21 && p < .43
         const pinned = p >= .39
-        mark.style.opacity = pinned ? '1' : '0'
-        empty.style.display = pinned ? 'none' : 'flex'
-        filled.style.display = pinned ? 'flex' : 'none'
+        button.style.opacity = over || pinned ? '1' : '0'
+        if (pinned !== wasPinned) {
+          button.innerHTML = pinned ? filled : outline
+          wasPinned = pinned
+        }
         glyph.style.display = over ? 'none' : 'flex'
         arrow.style.display = actions.style.display = over ? 'flex' : 'none'
         header.style.background = over ? hover : 'transparent'
-        button.style.background = p >= .29 ? 'var(--ds-surface-hover,rgba(128,128,128,.14))' : 'transparent'
         const move = ease(p, .06, .31)
-        pointer(208 + 69 * move, 157 - 35 * move, Math.max(0, 1 - Math.abs(p - .39) / .045), 1 - ease(p, .41, .46))
+        button.style.color = over && move > .905 ? WORKSPACE_PIN_HOVER : WORKSPACE_PIN_IDLE
+        // Right inset 8px + half the 16px slot, independent of the hover actions.
+        pointer(208 + 126 * move, 157 - 35 * move, Math.max(0, 1 - Math.abs(p - .39) / .045), 1 - ease(p, .39, .43))
       }
     } else {
       const titles = en ? ['Refine navigation', 'Sync offline notes'] : ['调整导航布局', '同步离线笔记']

@@ -86,6 +86,9 @@ import {
   parsePromptPresetsSettings,
 } from './features/prompts/presets-engine.js'
 import { installQuickAttachButton } from './features/composer/quick-attach.js'
+import { installSessionSearch } from './features/workspace/session-search.js'
+import { installFollowupSuggestions } from './features/prompts/followup-suggestions.js'
+import { installSelectionFollowup } from './features/prompts/selection-followup.js'
 import {
   resolveAttachmentBadge,
   formatAttachmentSize,
@@ -118,6 +121,7 @@ function apply(ctx) {
 
   ctx.effect(() => {
     const disposeSort = installWorkspaceRecencySort(ctx, settingsStore, pinnedStore)
+    const disposeSearch = installSessionSearch(ctx, settingsStore)
     const disposeButtons = installWorkspacePinButtons(settingsStore, pinnedStore)
     const disposeTempBtn = installTempWorkspaceButton(ctx, settingsStore)
     const disposeSmooth = installSmoothStreamEngine(ctx, smoothStore)
@@ -125,6 +129,8 @@ function apply(ctx) {
     const disposeEffort = installEffortSliderEngine(ctx, effortStore)
     const disposeNotify = installNotifySoundEngine(ctx, notifyStore)
     const disposePolish = installPromptPolishEngine(ctx, polishStore)
+    const disposeSuggestions = installFollowupSuggestions(ctx, settingsStore)
+    const disposeSelection = installSelectionFollowup(ctx, settingsStore)
     const disposePresets = installPromptPresetsEngine(ctx, presetsStore)
     const disposeQuickAttach = installQuickAttachButton(ctx, settingsStore)
     const disposeAttachCards = installClaudeAttachmentCards(ctx, settingsStore)
@@ -137,6 +143,8 @@ function apply(ctx) {
       safeDispose(disposeQuickAttach)
       safeDispose(disposePresets)
       safeDispose(disposePolish)
+      safeDispose(disposeSelection)
+      safeDispose(disposeSuggestions)
       safeDispose(disposeNotify)
       safeDispose(disposeEffort)
       safeDispose(disposePaste)
@@ -144,6 +152,7 @@ function apply(ctx) {
       safeDispose(disposeTempBtn)
       safeDispose(disposeButtons)
       safeDispose(disposeSort)
+      safeDispose(disposeSearch)
       safeDispose(() => presetsStore.dispose())
       safeDispose(() => polishStore.dispose())
       safeDispose(() => notifyStore.dispose())

@@ -17,10 +17,10 @@ function composerDemoEase(p, start, end) {
   return t * t * (3 - 2 * t)
 }
 
-function composerDemoGlyph(parent, size, view, stroke, d) {
+export function composerDemoGlyph(parent, size, view, stroke, d) {
   const svg = parent.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg')
   svg.setAttribute('viewBox', `0 0 ${view} ${view}`)
-  svg.style.cssText = `width:${size}px;height:${size}px;fill:none;stroke:currentColor;stroke-width:${stroke};stroke-linecap:round;stroke-linejoin:round`
+  svg.style.cssText = `display:block;width:${size}px;height:${size}px;fill:none;stroke:currentColor;stroke-width:${stroke};stroke-linecap:round;stroke-linejoin:round`
   const path = parent.ownerDocument.createElementNS(svg.namespaceURI, 'path')
   path.setAttribute('d', d)
   svg.appendChild(path)
@@ -55,15 +55,9 @@ function composerDemoFileIcon(tile, sheet, tint) {
   return svg
 }
 
-function composerDemoRail(stage, en) {
-  const files = [[en ? 'Report.ppt' : '报告.ppt', 84], [en ? 'Sales.csv' : '销售.csv', 15]]
-  const draft = composerDemoPart(stage, 'position:absolute;top:68px;left:2px;right:2px;height:44px;padding:0 13px;display:flex;align-items:center;gap:8px;white-space:nowrap;border-radius:14px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.3));background:var(--dsw-specific-input-major,transparent);font-size:14px')
-  composerDemoPart(draft, '', en ? 'Compare' : '帮我对比')
-  const refs = composerDemoPart(draft, 'display:flex;gap:8px;font-weight:500;color:var(--dsw-alias-state-business-primary,var(--ds-accent-primary,#4d6bfe))')
-  for (const [name] of files) composerDemoPart(refs, '', `@${name}`)
-  // Keep the same draft and filenames while moving the references above the text.
-  const rail = composerDemoPart(stage, 'position:absolute;inset:6px 0 auto;display:flex;align-items:center;justify-content:center;gap:12px;transform-origin:50% 100%')
-  const cards = files.map(([name, kb]) => {
+// The quick-attach preview uses the same cards at the compact endpoint (t = 1).
+export function composerDemoCards(rail, files) {
+  return files.map(([name, kb]) => {
     const { bg: tint, ext } = resolveAttachmentBadge(name)
     const card = composerDemoPart(rail, 'position:relative;border-radius:12px;border:1px solid;flex:none')
     const tile = composerDemoPart(card, 'position:absolute;display:grid;place-items:center;border-radius:8px')
@@ -96,6 +90,17 @@ function composerDemoRail(stage, en) {
       size.style.lineHeight = `${13 + 2 * t}px`
     }
   })
+}
+
+function composerDemoRail(stage, en) {
+  const files = [[en ? 'Report.ppt' : '报告.ppt', 84], [en ? 'Sales.csv' : '销售.csv', 15]]
+  const draft = composerDemoPart(stage, 'position:absolute;top:68px;left:2px;right:2px;height:44px;padding:0 13px;display:flex;align-items:center;gap:8px;white-space:nowrap;border-radius:14px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.3));background:var(--dsw-specific-input-major,transparent);font-size:14px')
+  composerDemoPart(draft, '', en ? 'Compare' : '帮我对比')
+  const refs = composerDemoPart(draft, 'display:flex;gap:8px;font-weight:500;color:var(--dsw-alias-state-business-primary,var(--ds-accent-primary,#4d6bfe))')
+  for (const [name] of files) composerDemoPart(refs, '', `@${name}`)
+  // Keep the same draft and filenames while moving the references above the text.
+  const rail = composerDemoPart(stage, 'position:absolute;inset:6px 0 auto;display:flex;align-items:center;justify-content:center;gap:12px;transform-origin:50% 100%')
+  const cards = composerDemoCards(rail, files)
   return (p) => {
     const lift = composerDemoEase(p, .20, .32)
     const fade = composerDemoEase(p, .20, .28)

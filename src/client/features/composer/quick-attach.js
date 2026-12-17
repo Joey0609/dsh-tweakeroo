@@ -52,6 +52,8 @@ function removeAttachStyles() {
   if (el && el.parentNode) el.parentNode.removeChild(el)
 }
 
+export const QUICK_ATTACH_ICON_PATH = 'M11.75 5.75V10.25A3.75 3.75 0 0 1 4.25 10.25V4.75A2.5 2.5 0 0 1 9.25 4.75V10.25A1.25 1.25 0 0 1 6.75 10.25V5.75'
+
 function PaperclipGlyph(R) {
   const h = R.createElement
   // Upright vertical paperclip matching DSH's native attachment icon geometry.
@@ -66,7 +68,7 @@ function PaperclipGlyph(R) {
       style: { display: 'block', flexShrink: 0 },
     },
     h('path', {
-      d: 'M11.75 5.75V10.25A3.75 3.75 0 0 1 4.25 10.25V4.75A2.5 2.5 0 0 1 9.25 4.75V10.25A1.25 1.25 0 0 1 6.75 10.25V5.75',
+      d: QUICK_ATTACH_ICON_PATH,
       stroke: 'currentColor',
       strokeWidth: 1.5,
       strokeLinecap: 'round',

@@ -17,6 +17,8 @@ const CLIENT_MODULES = [
   'src/client/locales/en.js',
   'src/client/core/i18n.js',
   'src/client/core/host-pref-sync.js',
+  'src/host/services/followup-options.js',
+  'src/host/services/followup-requests.js',
   'src/client/core/settings-store.js',
   'src/client/core/pinned-store.js',
 
@@ -24,6 +26,8 @@ const CLIENT_MODULES = [
   'src/client/features/workspace/sort.js',
   'src/client/features/workspace/pin-ui.js',
   'src/client/features/workspace/temp-workspace.js',
+  'src/client/features/workspace/search-jump.js',
+  'src/client/features/workspace/session-search.js',
   'src/client/features/composer/quick-attach.js',
   'src/client/features/composer/attachment-cards.js',
   'src/client/features/composer/paste-dock.js',
@@ -31,6 +35,8 @@ const CLIENT_MODULES = [
   'src/client/features/prompts/builtin-presets.js',
   'src/client/features/prompts/presets-engine.js',
   'src/client/features/prompts/polish-engine.js',
+  'src/client/features/prompts/followup-suggestions.js',
+  'src/client/features/prompts/selection-followup.js',
   'src/client/features/smooth-stream.js',
   'src/client/features/notify-sound.js',
 
@@ -41,6 +47,7 @@ const CLIENT_MODULES = [
   'src/client/ui/demos/prompts.js',
   'src/client/ui/demos/workspace.js',
   'src/client/ui/demos/lan.js',
+  'src/client/ui/demos/general.js',
   'src/client/ui/demos/player.js',
   'src/client/ui/demos/tooltip.js',
 
@@ -55,11 +62,15 @@ const CLIENT_MODULES = [
   'src/client/ui/cards/LanAccessCard.js',
   'src/client/ui/cards/PromptPolishCard.js',
   'src/client/ui/cards/PromptPresetsCard.js',
+  'src/client/ui/cards/FollowupCard.js',
+  'src/client/ui/cards/SessionSearchCard.js',
 
   // 5. Top-level settings tabs & shell
   'src/client/ui/tabs/GeneralTab.js',
   'src/client/ui/tabs/NotifySoundTab.js',
   'src/client/ui/tabs/ContextRulesTab.js',
+  'src/client/ui/tabs/InstructionsTab.js',
+  'src/client/ui/tabs/StorageTab.js',
   'src/client/ui/tabs/about/markdown.js',
   'src/client/ui/tabs/about/UpdateModal.js',
   'src/client/ui/tabs/about/AboutDshTab.js',
@@ -117,9 +128,11 @@ export function build() {
   )
 
   // 2. Client half: bundle ordered client modules into DSH __ModuleLoader__ IIFE.
+  const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   const chunks = CLIENT_MODULES.map((relPath) => {
     const absPath = join(root, relPath)
-    const raw = readFileSync(absPath, 'utf8')
+    // Normalize before stripping imports and indenting, including Windows checkouts.
+    const raw = readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n')
     const body = stripModuleSyntax(raw).trim()
     return `    // --- ${relPath} ---\n${body.split('\n').map((line) => (line ? `    ${line}` : '')).join('\n')}`
   })
@@ -132,6 +145,7 @@ export function build() {
     '  factory: (require) => {',
     '    var module = { exports: {} };',
     '    var exports = module.exports;',
+    `    const TWEAKEROO_VERSION = ${JSON.stringify(version)};`,
     '',
     '    let React = null;',
     '    try {',

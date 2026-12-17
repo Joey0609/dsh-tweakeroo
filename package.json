@@ -1,7 +1,7 @@
 {
   "name": "dsh-tweakeroo",
-  "version": "1.0.4",
-  "description": "All-in-one modular quality-of-life tweaks for DeepSeek Harness: workspace recency sort, folder pin, quick attach paperclip button, temp no-workspace chats, LAN access with QR code & cross-origin sync, Paste Dock, 24 Prompt Presets, Prompt Polish, reasoning effort slider, smooth streaming, desktop notifications & sound manager, settings search, context injection rules, About DSH update checker, and auto archive cleaner.",
+  "version": "1.0.5",
+  "description": "DeepSeek Harness tweaks for workspaces, message search, attachments, prompts, follow-up suggestions, selection Q&A, instruction editing, storage analysis, streaming, LAN access, notifications and context rules.",
   "license": "MIT",
   "author": "Joey0609",
   "repository": {
@@ -24,6 +24,7 @@
     "lib",
     "cordis.patch.yml",
     "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
     "README.md"
   ],
   "keywords": [
@@ -33,16 +34,21 @@
     "tweakeroo",
     "tweaks",
     "workspace",
-    "paste-dock",
+    "session-search",
+    "large-paste",
     "effort-slider",
     "lan-access",
     "smooth-stream",
     "notifications",
     "sound",
     "context-injection",
-    "archive-cleaner",
+    "archive-management",
     "prompt-presets",
     "prompt-polish",
+    "follow-up",
+    "text-selection",
+    "agents-md",
+    "disk-usage",
     "about-dsh"
   ],
   "engines": {
@@ -50,7 +56,7 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "*",
-    "react": "^18.0.0"
+    "react": "^18.0.0 || ^19.0.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
