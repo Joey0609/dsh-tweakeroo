@@ -631,6 +631,80 @@ test('paste-dock uses 【字段N】 placeholder and expands to inline text (defa
   assert.deepEqual(realKb.getSubmitted(), [{ mode: 'queue', trigger: 'enter' }])
 })
 
+test('paste-dock expands the live draft before steer/interject submits even when React draft is stale', () => {
+  const { expandPasteDraftBeforeSubmit, wrapKeyboardForSubmit } = loadClientModule()
+  const entries = [
+    { fieldIndex: 1, badge: '【字段1】', text: '第一段长文本内容', filePath: 'C:\\Users\\demo\\.dsh\\tweakeroo\\paste\\p1.txt' },
+  ]
+  // Simulate a fast Ctrl/Cmd+Enter interjection right after paste: React's
+  // useInput draft has not rendered the badge yet, but the live Lexical
+  // projection already contains it.
+  const live = { draft: '请总结 【字段1】' }
+  const setDraftCalls = []
+  const inputActions = {
+    setDraft(next) {
+      setDraftCalls.push(next)
+      live.draft = next
+    },
+  }
+  const submitted = []
+  const keyboard = {
+    get snapshot() { return { draft: live.draft } },
+    submit(mode, trigger) { submitted.push({ mode, trigger, draft: live.draft }) },
+  }
+  const wrapped = wrapKeyboardForSubmit(keyboard, () => {
+    expandPasteDraftBeforeSubmit(keyboard, inputActions, '请总结 ', entries, 'inline')
+  })
+  wrapped.submit('steer', 'enter')
+  assert.deepEqual(setDraftCalls, ['请总结 第一段长文本内容'])
+  assert.deepEqual(submitted, [{ mode: 'steer', trigger: 'enter', draft: '请总结 第一段长文本内容' }])
+
+  // Older hosts without keyboard.snapshot keep the React fallback.
+  const fallbackLive = { draft: '备用 【字段1】' }
+  const fallbackActions = { setDraft(next) { fallbackLive.draft = next } }
+  assert.equal(
+    expandPasteDraftBeforeSubmit(null, fallbackActions, fallbackLive.draft, entries, 'inline'),
+    '备用 第一段长文本内容',
+  )
+  assert.equal(fallbackLive.draft, '备用 第一段长文本内容')
+})
+
+test('paste-dock defers expansion and submit out of an active Lexical update (normal Enter / Ctrl+Enter)', async () => {
+  const { expandPasteDraftBeforeSubmit, wrapKeyboardForSubmit } = loadClientModule()
+  const entries = [
+    { fieldIndex: 1, badge: '【字段1】', text: '第一段长文本内容', filePath: 'C:\\Users\\demo\\.dsh\\tweakeroo\\paste\\p1.txt' },
+  ]
+  const live = { draft: '请总结 【字段1】' }
+  const events = []
+  const inputActions = {
+    setDraft(next) {
+      events.push('setDraft')
+      live.draft = next
+    },
+  }
+  const keyboard = {
+    editor: { _updating: true },
+    get snapshot() { return { draft: live.draft } },
+    submit(mode, trigger) {
+      events.push(`submit:${mode}:${trigger}:${live.draft}`)
+    },
+  }
+  const wrapped = wrapKeyboardForSubmit(keyboard, () => {
+    events.push('before')
+    expandPasteDraftBeforeSubmit(keyboard, inputActions, '', entries, 'inline')
+  })
+  wrapped.submit('queue', 'enter')
+  // Still inside the Lexical update: neither setDraft nor submit may run now.
+  assert.deepEqual(events, [])
+  keyboard.editor._updating = false
+  await new Promise((resolve) => queueMicrotask(resolve))
+  assert.deepEqual(events, [
+    'before',
+    'setDraft',
+    'submit:queue:enter:请总结 第一段长文本内容',
+  ])
+})
+
 test('prompt-presets defaults OFF, supports custom CRUD/pin/filter, and registers conversation.input.left when enabled', () => {
   const clientMod = loadClientModule()
   const { storage } = createMemoryStorage()
