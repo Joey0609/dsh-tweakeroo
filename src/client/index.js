@@ -41,6 +41,7 @@ import {
 import {
   TWEAKEROO_PASTE_DOCK_KEY,
   createPasteDockStore,
+  expandPasteDraftBeforeSubmit,
   expandPastePlaceholders,
   formatFieldPlaceholder,
   formatPasteBadge,
@@ -233,6 +234,7 @@ exports.shouldInterceptPaste = shouldInterceptPaste
 exports.formatPasteBadge = formatPasteBadge
 exports.formatFieldPlaceholder = formatFieldPlaceholder
 exports.expandPastePlaceholders = expandPastePlaceholders
+exports.expandPasteDraftBeforeSubmit = expandPasteDraftBeforeSubmit
 exports.wrapKeyboardForSubmit = wrapKeyboardForSubmit
 exports.installPasteDockEngine = installPasteDockEngine
 exports.TWEAKEROO_EFFORT_SLIDER_KEY = TWEAKEROO_EFFORT_SLIDER_KEY

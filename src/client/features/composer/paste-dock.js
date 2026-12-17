@@ -116,14 +116,28 @@ export function formatFieldPlaceholder(fieldIndex) {
 
 export function wrapKeyboardForSubmit(kb, onBeforeSubmit) {
   if (!kb || typeof kb.submit !== 'function') return kb
+  // Lexical Enter/Ctrl+Enter handlers run inside an active editor update.
+  // Calling inputActions.setDraft() there throws/defer the nested discrete
+  // update, so the submit would read the unexpanded draft. Defer both the
+  // expansion and the submit to the next microtask after that update commits.
+  const submit = (target, mode, trigger) => {
+    let updating = false
+    try { updating = target?.editor?._updating === true } catch { /* ignore */ }
+    if (updating) {
+      queueMicrotask(() => {
+        try { onBeforeSubmit?.() } catch { /* never block send */ }
+        target.submit(mode, trigger)
+      })
+      return
+    }
+    try { onBeforeSubmit?.() } catch { /* never block send */ }
+    return target.submit(mode, trigger)
+  }
   if (typeof Proxy === 'function') {
     return new Proxy(kb, {
       get(target, prop) {
         if (prop === 'submit') {
-          return (mode, trigger) => {
-            try { onBeforeSubmit?.() } catch { /* never block send */ }
-            return target.submit(mode, trigger)
-          }
+          return (mode, trigger) => submit(target, mode, trigger)
         }
         const value = Reflect.get(target, prop, target)
         return typeof value === 'function' ? value.bind(target) : value
@@ -131,10 +145,7 @@ export function wrapKeyboardForSubmit(kb, onBeforeSubmit) {
     })
   }
   const wrapped = Object.create(kb)
-  wrapped.submit = (mode, trigger) => {
-    try { onBeforeSubmit?.() } catch { /* never block send */ }
-    return kb.submit(mode, trigger)
-  }
+  wrapped.submit = (mode, trigger) => submit(kb, mode, trigger)
   return wrapped
 }
 
@@ -150,6 +161,28 @@ export function expandPastePlaceholders(draft, entries, submitMode = 'inline') {
     result = result.split(entry.badge).join(replacement)
   }
   return result
+}
+
+/**
+ * Expand paste placeholders immediately before a composer submit.
+ *
+ * The React `useInput` draft can lag one render behind the live Lexical
+ * projection. A fast interjection (Ctrl/Cmd+Enter or queue-row Steer) can
+ * therefore submit the placeholder `【字段N】` before React refreshes the
+ * wrapper. Read `keyboard.snapshot.draft` synchronously when available and
+ * only fall back to the React draft for older hosts.
+ */
+export function expandPasteDraftBeforeSubmit(keyboard, inputActions, fallbackDraft, entries, submitMode = 'inline') {
+  let liveDraft = fallbackDraft
+  try {
+    const snapshotDraft = keyboard?.snapshot?.draft
+    if (typeof snapshotDraft === 'string') liveDraft = snapshotDraft
+  } catch { /* fall back to the React draft */ }
+  const expanded = expandPastePlaceholders(liveDraft, entries, submitMode)
+  if (expanded !== liveDraft && inputActions && typeof inputActions.setDraft === 'function') {
+    inputActions.setDraft(expanded)
+  }
+  return expanded
 }
 
 function currentSessionCwd(ctx) {
@@ -615,13 +648,16 @@ export function installPasteDockEngine(ctx, pasteStore) {
       const wrappedKeyboard = typeof R.useMemo === 'function'
         ? R.useMemo(() => wrapKeyboardForSubmit(props?.keyboard, () => {
           const curList = getEntries(sessionKey)
-          if (curList.length > 0 && props?.inputActions && typeof props.inputActions.setDraft === 'function') {
-            const curDraft = draftRef.current || ''
+          if (curList.length > 0) {
             const modeSetting = pasteStore.getSnapshot().submitMode
-            const expanded = expandPastePlaceholders(curDraft, curList, modeSetting)
-            if (expanded !== curDraft) {
-              props.inputActions.setDraft(expanded)
-            }
+            const expanded = expandPasteDraftBeforeSubmit(
+              props?.keyboard,
+              props?.inputActions,
+              draftRef.current || '',
+              curList,
+              modeSetting,
+            )
+            draftRef.current = expanded
           }
         }), [props?.keyboard, props?.inputActions, sessionKey])
         : props?.keyboard
