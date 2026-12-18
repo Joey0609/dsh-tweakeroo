@@ -52,7 +52,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
     enterForNewline: false,
     claudeAttachmentCards: false,
     attachmentCardStyle: 'claude',
-    followupSuggestions: false, followupCount: 3, selectionFollowup: false,
+    followupSuggestions: false, followupCount: 3, followupPosition: 'tail', selectionFollowup: false,
   })
   assert.deepEqual(parseTweakerooSettings('not-json'), {
     archiveDelete: false,
@@ -71,7 +71,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
     enterForNewline: false,
     claudeAttachmentCards: false,
     attachmentCardStyle: 'claude',
-    followupSuggestions: false, followupCount: 3, selectionFollowup: false,
+    followupSuggestions: false, followupCount: 3, followupPosition: 'tail', selectionFollowup: false,
   })
   assert.deepEqual(
     parseTweakerooSettings(JSON.stringify({
@@ -88,7 +88,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
       enterForNewline: true,
       claudeAttachmentCards: true,
       attachmentCardStyle: 'compact',
-      followupSuggestions: true, followupCount: 2, selectionFollowup: true,
+      followupSuggestions: true, followupCount: 2, followupPosition: 'input', selectionFollowup: true,
     })),
     {
       ...followupDefaults,
@@ -107,7 +107,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
       enterForNewline: true,
       claudeAttachmentCards: true,
       attachmentCardStyle: 'compact',
-      followupSuggestions: true, followupCount: 2, selectionFollowup: true,
+      followupSuggestions: true, followupCount: 2, followupPosition: 'input', selectionFollowup: true,
     },
   )
 })

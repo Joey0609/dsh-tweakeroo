@@ -39,6 +39,8 @@ function isAllDefaultPrefSnapshot(key, rawValue) {
         && parsed.archiveDelete !== true
         && parsed.connectorMonitor !== true
         && parsed.sessionFind !== true
+        && parsed.followupSuggestions !== true
+        && parsed.followupPosition !== 'input'
         && parsed.enterForNewline !== true
         && parsed.claudeAttachmentCards !== true
         && (parsed.attachmentCardStyle === undefined || parsed.attachmentCardStyle === 'claude')

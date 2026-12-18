@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as tick } from 'node:timers/promises'
 import { createFakeReact } from './helpers.mjs'
-import { installFollowupSuggestions } from '../src/client/features/prompts/followup-suggestions.js'
+import { handleFollowupKey, installFollowupSuggestions } from '../src/client/features/prompts/followup-suggestions.js'
 import { installSelectionFollowup, renderSelectionMarkdown } from '../src/client/features/prompts/selection-followup.js'
 import { StorageTab, StorageFileActions } from '../src/client/ui/tabs/StorageTab.js'
 import { InstructionsTab } from '../src/client/ui/tabs/InstructionsTab.js'
@@ -46,11 +46,21 @@ test('follow-up cards retain independent mode, reasoning and budget controls acr
   const Card = createFollowupCard(createFakeReact(), { ...ui, SettingRow: 'row', ExpandableCard: 'card' }, store)
   const render = selection => Card({ selection, state: store.getSnapshot(), disclosure: { open: false } }).children.filter(c => c.type === 'row').map(c => c.props.control.props)
   const suggestion = render(false)
-  assert.equal(suggestion[1].value, 'compact')
+  assert.equal(suggestion[0].value, 'tail')
+  suggestion[1].onChange(2)
+  suggestion[0].onChange('input')
+  assert.equal(render(false)[1].value, 1)
+  assert.equal(render(false)[1].disabled, true)
+  render(false)[1].onChange(3)
+  suggestion[0].onChange('tail')
+  assert.equal(render(false)[1].value, 2)
+  assert.equal(render(false)[1].disabled, false)
+  suggestion[0].onChange('input')
+  assert.equal(suggestion[2].value, 'compact')
   assert.equal(suggestion.at(-1).value, 30)
   suggestion.at(-1).onChange(49)
-  suggestion[1].onChange('cache')
-  assert.equal(render(false)[2].disabled, true)
+  suggestion[2].onChange('cache')
+  assert.equal(render(false)[3].disabled, true)
   const selection = render(true)
   selection[0].onChange('custom')
   selection[1].onChange('recent')
@@ -58,8 +68,94 @@ test('follow-up cards retain independent mode, reasoning and budget controls acr
   store.dispose()
   const reopened = createSettingsStore(storage)
   const { suggestionOptions: a, selectionOptions: b } = reopened.getSnapshot()
+  assert.equal(reopened.getSnapshot().followupPosition, 'input')
+  assert.equal(reopened.getSnapshot().followupCount, 2)
   assert.deepEqual([a.mode, a.timeoutMs, b.mode, b.context, b.model], ['cache', 49000, 'custom', 'recent', 'tiny'])
   reopened.dispose()
+})
+
+test('input placement requests one suggestion, scopes its placeholder and preserves drafts', async () => {
+  const R = hooks(), slots = slotMock(), counts = []
+  const prefs = { followupSuggestions: true, followupCount: 3, followupPosition: 'input' }
+  let draft = '', select
+  const register = slots.register.bind(slots)
+  slots.register = (spec, render) => { if (spec.select) select = spec.select; return register(spec, render) }
+  const stop = installFollowupSuggestions({ slots }, { getSnapshot: () => prefs }, async (_, init) => {
+    counts.push(JSON.parse(init.body).count)
+    return Response.json({ ok: true, items: ['Next?', 'Extra'] })
+  }, R)
+  const props = { sessionId: 'inline', turn: { turn: 2, status: 'closed' }, seq: 10,
+    useChat: fn => fn({ timeline: { turnOrder: [2] } }), useInput: fn => fn({ draft, phase: 'plain' }) }
+  const tail = slots['conversation.chat.turnTail']
+  const row = tail(props)
+  assert.equal(R.render(row.type, row.props), null)
+  await tick()
+  draft = 'existing'
+  assert.equal(R.render(row.type, row.props), null)
+  draft = ''
+  const inline = R.render(row.type, row.props)
+  assert.equal(inline.props.text, 'Next?')
+  hooks().render(inline.type, inline.props)
+  assert.equal(select({ sessionId: 'other' }), null)
+  assert.equal(select(props), 'Next?')
+  prefs.followupPosition = 'tail'
+  assert.equal(R.render(row.type, tail(props).props).children[0].children[0], 'Next?')
+  assert.deepEqual(counts, [1])
+  inline.props.dismiss()
+  assert.equal(tail(props), null)
+  stop()
+})
+
+test('ghost accepts only explicit Tab in an empty editor; Esc never inserts or sends', () => {
+  const editor = { textContent: '', hasAttribute: () => false, getAttribute: key => key === 'contenteditable' ? 'true' : null }
+  const ghost = { isConnected: true, checkVisibility: () => true }
+  const events = []
+  const actions = { captureInsertion: () => 9, insertText: (text, rev) => { events.push([text, rev]); return true } }
+  const press = patch => handleFollowupKey({ target: editor, key: 'Tab', preventDefault() { events.push('prevent') }, stopPropagation() {}, ...patch }, editor, ghost, actions, 'Next?', () => events.push('dismiss'))
+  for (const patch of [{ key: 'Enter' }, { shiftKey: true }, { isComposing: true }, { target: {} }]) press(patch)
+  editor.textContent = 'new draft'; press(); editor.textContent = ''
+  ghost.checkVisibility = () => false; press(); ghost.checkVisibility = () => true
+  assert.deepEqual(events, [])
+  press({ key: 'Escape' }); press()
+  assert.deepEqual(events, ['prevent', 'dismiss', ['Next?', 9], 'prevent', 'dismiss'])
+})
+
+test('suggestion timer counts seconds, resets on refresh and stops on unmount', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'] })
+  const R = hooks(), slots = slotMock()
+  const stop = installFollowupSuggestions({ slots }, { getSnapshot: () => ({ followupSuggestions: true }) },
+    async () => Response.json({ ok: true, items: ['Next?'] }), R)
+  const row = slots['conversation.chat.turnTail']({ sessionId: 'timer', turn: { turn: 1, status: 'closed' }, seq: 7,
+    useChat: fn => fn({ timeline: { turnOrder: [1] } }), useInput: fn => fn({ draft: '' }) })
+  const render = () => R.render(row.type, row.props)
+  function checkTimer() {
+    const timer = find(render(), 'span').children[1]
+    const clock = hooks()
+    let cleanup
+    const text = () => {
+      const { useState, useEffect } = R
+      R.useState = clock.useState
+      R.useEffect = fn => clock.useEffect(() => (cleanup = fn()))
+      try { return clock.render(timer.type, timer.props).children[0] }
+      finally { Object.assign(R, { useState, useEffect }) }
+    }
+    assert.equal(text(), ' 0s')
+    t.mock.timers.tick(1000)
+    assert.equal(text(), ' 1s')
+    t.mock.timers.tick(2000)
+    assert.equal(text(), ' 3s')
+    cleanup()
+    t.mock.timers.tick(1000)
+    assert.equal(text(), ' 3s')
+  }
+  checkTimer()
+  await tick()
+  assert.equal(find(render(), 'span'), undefined)
+  const refresh = render().children.find(n => n?.type === 'div').children[0].props.onClick()
+  checkTimer()
+  await refresh
+  assert.equal(find(render(), 'span'), undefined)
+  stop()
 })
 
 test('dismissing a loading suggestion or disabling the feature cancels its fetch', async () => {
@@ -89,6 +185,41 @@ test('dismissing a loading suggestion or disabling the feature cancels its fetch
   sync()
   assert.equal(signals[1].aborted, true)
   dispose()
+})
+
+test('suggestion errors show the actual cause and only manual refresh sends another request', async () => {
+  const R = hooks(), slots = slotMock(), calls = []
+  const prefs = { followupSuggestions: true, followupPosition: 'input', suggestionOptions: { mode: 'cache', timeoutMs: 49000 } }
+  const stop = installFollowupSuggestions({ slots }, { getSnapshot: () => prefs }, async (_, init) => {
+    calls.push(JSON.parse(init.body))
+    switch (calls.length) {
+      case 1: return Response.json({ ok: false, error: 'Provider 429: quota exceeded, Bearer private-data' }, { status: 400 })
+      case 2: return Response.json({ ok: false, error: 'The operation was aborted due to timeout' }, { status: 400 })
+      case 3: return Response.json({ ok: false, error: 'max-tokens: 320' }, { status: 400 })
+      case 4: return new Response('<html>gateway</html>', { status: 502 })
+      case 5: throw new Error('Failed to fetch')
+      case 6: return Response.json({ ok: true, items: [] })
+      case 7: return Response.json({ ok: false, error: 'Closing reply differs from latest assistant message' }, { status: 400 })
+      default: return Response.json({ ok: true, items: ['Next?'] })
+    }
+  }, R)
+  const row = slots['conversation.chat.turnTail']({ sessionId: 'errors', turn: { turn: 4, status: 'closed' }, seq: 52,
+    useChat: fn => fn({ timeline: { turnOrder: [4] } }), useInput: fn => fn({ draft: '', phase: 'plain' }) })
+  const render = () => R.render(row.type, row.props)
+  render()
+  await tick()
+  assert.equal(calls.length, 1)
+  for (const reason of [/HTTP 400.*Provider 429: quota exceeded/, /49/, /max-tokens: 320/, /HTTP 502.*JSON/, /Failed to fetch/, /items=0/, /(?:ID 不一致|differs from latest).*turn=4, seq=52/]) {
+    const result = render()
+    const text = find(result, 'span').children[0]
+    assert.match(text, reason)
+    assert.doesNotMatch(text, /private-data|建议暂不可用|Suggestions unavailable/)
+    await find(result, 'button').props.onClick()
+  }
+  assert.equal(render().props.text, 'Next?')
+  assert.equal(calls.length, 8)
+  assert.ok(calls.every((req, index) => req.options.mode === 'cache' && req.refresh === (index > 0)))
+  stop()
 })
 
 test('turn tail uses the current draft, requests once and does not submit', async () => {

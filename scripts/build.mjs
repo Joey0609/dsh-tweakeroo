@@ -34,6 +34,7 @@ const CLIENT_MODULES = [
   'src/client/features/composer/quick-attach.js',
   'src/client/features/composer/smart-list.js',
   'src/client/features/composer/cache-hit.js',
+  'src/client/features/composer/full-access.js',
   'src/client/features/composer/attachment-cards.js',
   'src/client/features/composer/paste-dock.js',
   'src/client/features/composer/effort-slider.js',
@@ -58,6 +59,7 @@ const CLIENT_MODULES = [
 
   // 3. UI primitives
   'src/client/ui/primitives/controls.js',
+  'src/client/ui/primitives/EffortShapeSlider.js',
   'src/client/ui/primitives/select.js',
   'src/client/ui/primitives/index.js',
 

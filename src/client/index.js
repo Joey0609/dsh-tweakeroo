@@ -92,6 +92,7 @@ import { installCacheHitPrecision } from './features/composer/cache-hit.js'
 import { installSessionSearch } from './features/workspace/session-search.js'
 import { installSessionFind } from './features/workspace/session-find.js'
 import { installArchiveDelete } from './features/workspace/archive-delete.js'
+import { installFullAccessShortcut } from './features/composer/full-access.js'
 import { installFollowupSuggestions } from './features/prompts/followup-suggestions.js'
 import { installSelectionFollowup } from './features/prompts/selection-followup.js'
 import {
@@ -123,6 +124,7 @@ function apply(ctx) {
   void hostSync.hydrateFromHost()
 
   ctx.effect(() => bindLocale(ctx), 'tweakeroo: locale')
+  ctx.effect(() => installFullAccessShortcut(serviceOf(ctx, 'slots'), React), 'tweakeroo: permission slot')
 
   ctx.effect(() => {
     const disposeSort = installWorkspaceRecencySort(ctx, settingsStore, pinnedStore)

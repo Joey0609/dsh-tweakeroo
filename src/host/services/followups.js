@@ -17,16 +17,23 @@ function messageText(message, limit) {
 }
 
 async function closingExchange(session, turn, seq, limit) {
-  if (!Number.isSafeInteger(turn) || !Number.isSafeInteger(seq) || seq < 0 || !session) return null
+  if (!Number.isSafeInteger(turn) || !Number.isSafeInteger(seq) || seq < 0) throw new Error('Invalid turn coordinates')
   const [answer] = await session.readEvents(seq, seq + 1)
-  if (answer?.type !== 'assistant/message' || answer.data.turn !== turn || answer.data.interrupted) return null
+  if (!answer) throw new Error('Closing event not found')
+  if (answer.type === 'turn/end') throw new Error('Turn ended without a closing reply')
+  if (answer.type !== 'assistant/message') throw new Error(`Expected assistant/message, received ${answer.type}`)
+  if (answer.data.turn !== turn) throw new Error(`Closing reply belongs to turn ${answer.data.turn}`)
+  if (answer.data.interrupted) throw new Error('Closing reply interrupted')
   const messages = session.deriveMessages()
   const last = messages.findLast(m => m.role === 'assistant')
-  if (!last || last.id !== answer.data.message.id) return null
-  if (messages.slice(messages.lastIndexOf(last) + 1).some(m => m.role === 'user' && m.source?.kind === 'user')) return null
+  if (!last) throw new Error('No assistant message in session context')
+  if (last.id !== answer.data.message.id) throw new Error('Closing reply differs from latest assistant message')
+  if (messages.slice(messages.lastIndexOf(last) + 1).some(m => m.role === 'user' && m.source?.kind === 'user')) throw new Error('New user message after closing reply')
   const user = messages.findLast(m => m.role === 'user' && ['user', 'user-question-reply'].includes(m.source?.kind))
   const tail = message => messageText(message, Number.MAX_SAFE_INTEGER).slice(-limit)
-  return { user: tail(user), reply: tail(last) }
+  const reply = tail(last)
+  if (!reply) throw new Error('Closing reply contains no text')
+  return { user: tail(user), reply }
 }
 
 // Only include visible text, never reasoning, injected messages or tool payloads.
@@ -121,7 +128,7 @@ function buildMessages(plan, system, input) {
   }
 }
 
-async function* visibleResponse(llm, plan, system, input, purpose, signal, report) {
+async function* visibleResponse(llm, plan, system, input, purpose, signal, report, onFinish) {
   if (!llm?.stream && !llm?.prepareCall) throw new Error('DSH model service unavailable')
   signal.throwIfAborted()
   const { options, route, header } = plan
@@ -158,6 +165,9 @@ async function* visibleResponse(llm, plan, system, input, purpose, signal, repor
     } else if (chunk.type === 'block-end' && chunk.block?.type === 'text' && !streamed.has(chunk.index)) {
       text = chunk.block.text
     } else if (chunk.type === 'finish') {
+      onFinish?.(chunk.reason?.kind)
+      // The suggestion parser may still accept a complete array at the limit.
+      if (onFinish && chunk.reason?.kind === 'max-tokens') return
       if (chunk.reason?.kind === 'tool-calls') throw new Error('Tool calls are disabled for follow-ups')
       if (['error', 'aborted'].includes(chunk.reason?.kind)) throw new Error(chunk.reason.failure?.message || 'Model request failed')
       break
@@ -193,7 +203,6 @@ export function createFollowupService({ getLlm, getSession, getDefaultModel }) {
     const count = [1, 2, 3].includes(input.count) ? input.count : 3
     const prompt = await closingExchange(session, input.turn, input.seq, options.maxContextChars)
     disconnect?.throwIfAborted()
-    if (!prompt?.reply) return { items: [] }
     const key = createHash('sha256').update(JSON.stringify([route, options, input.sessionId, input.turn, input.seq, count, prompt])).digest('hex')
     if (!pending.has(key)) {
       if (!input.refresh && answers.has(key)) return { ...answers.get(key), reused: true }
@@ -205,9 +214,16 @@ export function createFollowupService({ getLlm, getSession, getDefaultModel }) {
       let output = ''
       const data = { ...(options.mode === 'cache' ? {} : prompt), avoid: answers.get(key)?.items }
       let usage
-      for await (const text of visibleResponse(getLlm(), plan, system, data, 'tweakeroo-suggestions', signal, value => { usage = value })) output += text
-      signal.throwIfAborted()
+      let finish
+      try {
+        for await (const text of visibleResponse(getLlm(), plan, system, data, 'tweakeroo-suggestions', signal,
+          value => { usage = value }, kind => { finish = kind })) output += text
+        signal.throwIfAborted()
+      } catch (error) {
+        throw signal.reason ?? error
+      }
       const items = parseSuggestedPrompts(output, count)
+      if (!items.length && finish === 'max-tokens') throw new Error(`max-tokens: ${options.maxTokens}`)
       if (!items.length) throw new Error('No valid suggestions')
       const result = { items, ...(usage ? { usage } : {}) }
       answers.set(key, result)

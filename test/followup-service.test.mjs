@@ -41,7 +41,7 @@ function fixture() {
 
 test('suggestions use real session coordinates, share in-flight work and cache only the relevant session', async () => {
   const { service, calls } = fixture()
-  assert.deepEqual(await service.suggest({ ...turn, seq: 102 }), { items: [] })
+  await assert.rejects(service.suggest({ ...turn, seq: 102 }), /Closing event not found/)
   const [a, b] = await Promise.all([service.suggest(turn), service.suggest(turn)])
   assert.deepEqual(a, { items: ['First', 'Second'] })
   assert.deepEqual(a, b)
@@ -59,6 +59,45 @@ test('suggestions use real session coordinates, share in-flight work and cache o
   assert.deepEqual(parseSuggestedPrompts('```json\n{"items":["Foo"]}\n```', 2), ['Foo'])
   assert.deepEqual(parseSuggestedPrompts('1. Hello\n2. World', 2), ['Hello', 'World'])
   assert.deepEqual(parseSuggestedPrompts('["truncated', 2), [])
+})
+
+test('closing reply diagnostics distinguish preflight failures without invoking the model', async () => {
+  const { session, service, calls } = fixture()
+  const [answer] = await session.readEvents(103, 104)
+  const messages = session.deriveMessages()
+  for (const [event, context, reason] of [
+    [{ type: 'turn/end' }, messages, /Turn ended without/],
+    [{ type: 'step/end' }, messages, /received step\/end/],
+    [{ ...answer, data: { turn: 8 } }, messages, /belongs to turn 8/],
+    [{ ...answer, data: { ...answer.data, interrupted: true } }, messages, /interrupted/],
+    [answer, [], /No assistant message/],
+    [answer, [...messages, msg('assistant', 'other')], /differs from latest/],
+    [answer, [...messages, msg('user', 'next')], /New user message/],
+    [answer, [{ ...messages.at(-1), content: [] }], /contains no text/],
+  ]) {
+    session.readEvents = async () => [event]
+    session.deriveMessages = () => context
+    await assert.rejects(service.suggest(turn), reason)
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('suggestions distinguish token limits, malformed output, empty text and provider errors without retrying', async () => {
+  for (const [text, kind, message] of [
+    ['', 'max-tokens', /max-tokens: 320/], ['["short', 'max-tokens', /max-tokens: 320/],
+    ['["short', 'stop', /No valid suggestions/], ['', 'stop', /Empty model response/],
+    ['', 'error', /provider quota exceeded/],
+  ]) {
+    const { service, llm } = fixture()
+    let calls = 0
+    llm.stream = async function* () {
+      calls++
+      if (text) yield { type: 'text-delta', index: 0, text }
+      yield { type: 'finish', reason: { kind, failure: { message: 'provider quota exceeded' } } }
+    }
+    await assert.rejects(service.suggest(turn), message)
+    assert.equal(calls, 1)
+  }
 })
 
 test('shared suggestions abort only after the last client leaves and a retry starts cleanly', async () => {

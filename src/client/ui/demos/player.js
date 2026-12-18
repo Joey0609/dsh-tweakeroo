@@ -22,6 +22,7 @@ export const FEATURE_SCENES = Object.freeze({
   'smart-list': createGeneralScene,
   'cache-hit': createGeneralScene,
   'archive-delete': createGeneralScene,
+  'full-access': createGeneralScene,
   'connector-monitor': createGeneralScene,
   'session-find': createGeneralScene,
   'enter-newline': createGeneralScene,

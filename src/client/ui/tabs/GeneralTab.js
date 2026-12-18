@@ -11,7 +11,9 @@ import { createPromptPolishCard } from '../cards/PromptPolishCard.js'
 import { createPromptPresetsCard } from '../cards/PromptPresetsCard.js'
 import { createFollowupCard } from '../cards/FollowupCard.js'
 import { createSessionSearchCard } from '../cards/SessionSearchCard.js'
+import { createEffortShapeSlider } from '../primitives/EffortShapeSlider.js'
 import { InstructionsTab } from './InstructionsTab.js'
+import { skipFullAccess, subscribeFullAccess, setSkipFullAccess } from '../../features/composer/full-access.js'
 
 const TEMP_WS_ROUTE = '/plugins/tweakeroo/temp-workspace'
 
@@ -58,11 +60,13 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
   const PromptPresetsCard = createPromptPresetsCard(R, ui, presetsStore)
   const FollowupCard = createFollowupCard(R, ui, settingsStore)
   const SessionSearchCard = createSessionSearchCard(R, ui, settingsStore)
+  const EffortShapeSlider = createEffortShapeSlider(R)
   // Keep edits across tab changes without writing drafts to preferences.
   const instructionDraft = { current: null }
 
   return function GeneralTab({ state, disclose, hasConnectors }) {
     useLocaleRevision(R)
+    const directAccess = R.useSyncExternalStore?.(subscribeFullAccess, skipFullAccess) ?? false
     const pasteState = pasteStore && typeof R.useSyncExternalStore === 'function'
       ? R.useSyncExternalStore(pasteStore.subscribe, pasteStore.getSnapshot)
       : (pasteStore ? pasteStore.getSnapshot() : { enabled: false, minChars: 800, minLines: 15, badgeFormat: 'at-path' })
@@ -166,6 +170,7 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
 
     const canBrowse = Boolean(serviceOf(ctx, 'uiWorkspace')?.pickDirectory)
     const instructions = disclose('instructions')
+    const effortDisclosure = disclose('effort-slider')
     const dirStatusText = dirNoticeKey
       ? t(dirNoticeKey)
       : (customDir ? t('general.tempWs.customActive') : t('general.tempWs.defaultDir', { dir: defaultDir || '~/.dsh/tweakeroo/temp-workspaces' }))
@@ -266,6 +271,17 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
             checked: state.preciseCacheHit === true,
             ariaLabel: t('general.cacheHit.title'),
             onChange: (next) => settingsStore.setSetting('preciseCacheHit', next),
+          }),
+        }),
+        h(Divider),
+        h(SettingRow, {
+          title: t('general.fullAccess.title'),
+          demoId: 'full-access',
+          description: t('general.fullAccess.desc'),
+          control: h(ToggleSwitch, {
+            checked: directAccess,
+            ariaLabel: t('general.fullAccess.title'),
+            onChange: setSkipFullAccess,
           }),
         }),
         h(Divider),
@@ -464,7 +480,7 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
       h(
         ExpandableCard,
         {
-          disclosure: disclose('effort-slider'),
+          disclosure: effortDisclosure,
           title: t('general.effort.title'),
           description: t('general.effort.desc'),
           checked: effortState.enabled === true,
@@ -489,13 +505,9 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
         h(SettingRow, {
           title: t('general.effort.knob'),
           description: t('general.effort.knobDesc'),
-          control: h(SegmentedControl, {
-            value: effortState.knobShape ?? 'pill',
-            options: [
-              { value: 'pill', label: t('general.effort.knob.pill') },
-              { value: 'circle', label: t('general.effort.knob.circle') },
-              { value: 'diamond', label: t('general.effort.knob.diamond') },
-            ],
+          control: h(EffortShapeSlider, {
+            open: effortDisclosure.open,
+            settings: effortState,
             onChange: (knobShape) => effortStore?.update({ knobShape }),
           }),
         }),

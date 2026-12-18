@@ -47,10 +47,19 @@ export function createFollowupCard(R, ui, store) {
     const number = (label, key, min, max, unit = 1) => row(label, h(NumberField, {
       value: options[key] / unit, min, max, label: t(label), onChange: value => update({ [key]: value * unit }),
     }))
-    if (!selection) row('followups.count', h(ui.SegmentedControl, {
-      value: state.followupCount, options: [1, 2, 3].map(value => ({ value, label: String(value) })),
-      onChange: count => store.setSetting('followupCount', count),
-    }))
+    if (!selection) {
+      const inline = state.followupPosition === 'input'
+      row('followups.position', h(ui.SegmentedControl, {
+        value: inline ? 'input' : 'tail',
+        options: ['tail', 'input'].map(value => ({ value, label: t(`followups.${value}`) })),
+        onChange: value => store.setSetting('followupPosition', value),
+      }))
+      row('followups.count', h(ui.SegmentedControl, {
+        value: inline ? 1 : state.followupCount, disabled: inline,
+        options: [1, 2, 3].map(value => ({ value, label: String(value) })),
+        onChange: count => { if (!inline) store.setSetting('followupCount', count) },
+      }))
+    }
     select('followups.mode', 'mode', ['compact', 'cache', 'custom'])
     if (custom) {
       const key = options.provider && options.model ? JSON.stringify([options.provider, options.model]) : ''

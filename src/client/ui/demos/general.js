@@ -19,6 +19,7 @@ export function createGeneralScene(stage, id, en) {
     'enter-newline': enterNewline,
     'cache-hit': cacheHit,
     'archive-delete': archiveDeletePreview,
+    'full-access': fullAccessPreview,
     'connector-monitor': connectorMonitor,
     'session-find': sessionFind,
     'quick-attach': attach, 'time-context': time, 'session-search': search, 'followup-suggestions': suggestions,
@@ -289,6 +290,19 @@ export function createGeneralScene(stage, id, en) {
       save.style.opacity = String(1 - saved)
       reveal(done, saved)
       pointer(120 - 7 * ease(p, .22, .4) + 201 * move, 108 - 85 * ease(p, .22, .4), press(p, .4) + press(p, .73), 1 - saved)
+    }
+  }
+
+  function fullAccessPreview() {
+    const labels = en ? ['Read Only', 'Workspace Write', 'Full access'] : ['仅可查看', '工作区内修改', '完全权限']
+    const menu = at(root, 86, 12, `${popup}width:188px;padding:5px;`)
+    const rows = labels.map(label => add(menu, 'padding:5px 12px;border-radius:7px;', label))
+    const current = at(root, 86, 125, `${box}${center}width:188px;height:36px;`)
+    return p => {
+      current.textContent = labels[p < .55 ? 1 : 2] + '  ▾'
+      rows[2].style.background = p > .35 ? tint : ''
+      pointer(222, 147 - 58 * ease(p, .15, .45), press(p, .53), 1 - ease(p, .56, .7))
+      reveal(menu, ease(p, .05, .2) - ease(p, .55, .65))
     }
   }
 

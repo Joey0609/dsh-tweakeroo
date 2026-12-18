@@ -43,6 +43,7 @@ const DEFAULT_TWEAKS = Object.freeze({
   attachmentCardStyle: 'claude',
   followupSuggestions: false,
   followupCount: 3,
+  followupPosition: 'tail',
   selectionFollowup: false,
   suggestionOptions: Object.freeze(followupOptions()),
   selectionOptions: Object.freeze(followupOptions(null, true)),
@@ -129,6 +130,7 @@ export function parseTweakerooSettings(raw) {
       attachmentCardStyle: sanitizeAttachmentCardStyle(parsed.attachmentCardStyle),
       followupSuggestions: parsed.followupSuggestions === true,
       followupCount: [1, 2, 3].includes(parsed.followupCount) ? parsed.followupCount : DEFAULT_TWEAKS.followupCount,
+      followupPosition: parsed.followupPosition === 'input' ? 'input' : 'tail',
       selectionFollowup: parsed.selectionFollowup === true,
       suggestionOptions: followupOptions(parsed.suggestionOptions),
       selectionOptions: followupOptions(parsed.selectionOptions, true),
@@ -185,6 +187,7 @@ export function createSettingsStore(storage, win, fetchFn) {
       followupSuggestions: typeof partial.followupSuggestions === 'boolean' ? partial.followupSuggestions : current.followupSuggestions,
       selectionFollowup: typeof partial.selectionFollowup === 'boolean' ? partial.selectionFollowup : current.selectionFollowup,
       followupCount: [1, 2, 3].includes(partial.followupCount) ? partial.followupCount : current.followupCount,
+      followupPosition: ['tail', 'input'].includes(partial.followupPosition) ? partial.followupPosition : current.followupPosition,
       workspaceRecentSort: typeof partial.workspaceRecentSort === 'boolean'
         ? partial.workspaceRecentSort
         : current.workspaceRecentSort,
@@ -230,6 +233,7 @@ export function createSettingsStore(storage, win, fetchFn) {
       && next.attachmentCardStyle === current.attachmentCardStyle
       && next.followupSuggestions === current.followupSuggestions
       && next.followupCount === current.followupCount
+      && next.followupPosition === current.followupPosition
       && next.selectionFollowup === current.selectionFollowup
       && JSON.stringify(next.suggestionOptions) === JSON.stringify(current.suggestionOptions)
       && JSON.stringify(next.selectionOptions) === JSON.stringify(current.selectionOptions)
@@ -264,7 +268,7 @@ export function createSettingsStore(storage, win, fetchFn) {
       applyPartial({ [key]: { ...current[key], ...value } })
       return
     }
-    if (key === 'followupCount' || key === 'followupSuggestions' || key === 'selectionFollowup') {
+    if (key === 'followupPosition' || key === 'followupCount' || key === 'followupSuggestions' || key === 'selectionFollowup') {
       applyPartial({ [key]: value })
       return
     }

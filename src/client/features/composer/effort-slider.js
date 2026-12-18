@@ -12,7 +12,7 @@ export const TWEAKEROO_EFFORT_SLIDER_KEY = 'dsh-tweakeroo:effort-slider'
 export const DEFAULT_EFFORT_SLIDER_SETTINGS = Object.freeze({
   enabled: false,
   style: 'codex',      // kept for backward compatibility
-  knobShape: 'pill',   // particle / knob style option: 'pill' (dot) | 'circle' (spark) | 'diamond'
+  knobShape: 'pill',
   accent: 'violet',    // 'violet' (default nebula) | 'cyan' | 'pink' | 'amber'
   starfield: true,
 })
@@ -75,7 +75,7 @@ const ACCENT_PALETTES = Object.freeze({
 })
 
 const VALID_STYLES = new Set(['codex', 'mosaic', 'neon', 'aurora'])
-const VALID_KNOBS = new Set(['pill', 'circle', 'diamond'])
+export const EFFORT_KNOB_SHAPES = Object.freeze(['pill', 'circle', 'diamond'])
 const VALID_ACCENTS = new Set(['violet', 'cyan', 'pink', 'amber'])
 
 export function parseEffortSliderSettings(raw) {
@@ -86,7 +86,7 @@ export function parseEffortSliderSettings(raw) {
     return {
       enabled: p.enabled === true,
       style: VALID_STYLES.has(p.style) ? p.style : DEFAULT_EFFORT_SLIDER_SETTINGS.style,
-      knobShape: VALID_KNOBS.has(p.knobShape) ? p.knobShape : DEFAULT_EFFORT_SLIDER_SETTINGS.knobShape,
+      knobShape: EFFORT_KNOB_SHAPES.includes(p.knobShape) ? p.knobShape : DEFAULT_EFFORT_SLIDER_SETTINGS.knobShape,
       accent: VALID_ACCENTS.has(p.accent) ? p.accent : DEFAULT_EFFORT_SLIDER_SETTINGS.accent,
       starfield: typeof p.starfield === 'boolean' ? p.starfield : DEFAULT_EFFORT_SLIDER_SETTINGS.starfield,
     }
@@ -541,6 +541,7 @@ export function buildStarfieldWidget(manual = false) {
     burstPlane,
     burst,
     knobMotion,
+    knob,
     lastIdx: null,
   }
   return widget

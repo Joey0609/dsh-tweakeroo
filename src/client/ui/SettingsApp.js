@@ -14,6 +14,7 @@ import { createAboutDshTab } from './tabs/about/AboutDshTab.js'
 
 export const SETTINGS_SEARCH_INDEX = Object.freeze([
   // General tab
+  { id: 'full-access', tab: 'general', titleKey: 'general.fullAccess.title', descKey: 'general.fullAccess.desc', keywords: '权限 确认 弹窗 风险 提示 跳过 full access permission confirmation dialog' },
   { id: 'session-search', tab: 'general', titleKey: 'history.name', descKey: 'history.desc', keywords: '聊天 历史 全文 搜索 查找 对话 会话 绘画 图片 search sessions history sidebar find messages' },
   { id: 'instructions', tab: 'general', titleKey: 'tab.instructions', descKey: 'instructions.index', keywords: 'AGENTS.md .agents .dsh Markdown 全局 共享 指令文件 规则 编辑 预览 rules editor' },
   { id: 'followup-suggestions', tab: 'general', titleKey: 'followups.title', descKey: 'followups.cost', keywords: '智能 后续 追问 建议 followup suggestions next prompt' },
@@ -63,7 +64,7 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
 const FOLLOWUP_LABELS = ['followups.mode', 'followups.cache', 'followups.compact', 'followups.custom', 'followups.model', 'followups.effort', 'followups.maxTokens', 'followups.timeout']
 const DETAIL_LABELS = {
   'session-search': ['history.includeUser', 'history.includeAssistant', 'history.includeTools', 'history.includeArchived', 'history.highlight', 'history.scope', 'history.rebuild'],
-  'followup-suggestions': ['followups.count', 'followups.contextSide', ...FOLLOWUP_LABELS],
+  'followup-suggestions': ['followups.position', 'followups.tail', 'followups.input', 'followups.count', 'followups.contextSide', ...FOLLOWUP_LABELS],
   'selection-followup': ['followups.context', 'followups.contextTotal', ...FOLLOWUP_LABELS],
   'attach-cards': ['general.attachCards.styleLabel'],
   'paste-dock': ['general.paste.minChars', 'general.paste.minLines', 'general.paste.submitMode'],
