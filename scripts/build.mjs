@@ -23,12 +23,17 @@ const CLIENT_MODULES = [
   'src/client/core/pinned-store.js',
 
   // 2. Feature engines
+  'src/client/features/connector-monitor.js',
   'src/client/features/workspace/sort.js',
   'src/client/features/workspace/pin-ui.js',
   'src/client/features/workspace/temp-workspace.js',
   'src/client/features/workspace/search-jump.js',
   'src/client/features/workspace/session-search.js',
+  'src/client/features/workspace/session-find.js',
+  'src/client/features/workspace/archive-delete.js',
   'src/client/features/composer/quick-attach.js',
+  'src/client/features/composer/smart-list.js',
+  'src/client/features/composer/cache-hit.js',
   'src/client/features/composer/attachment-cards.js',
   'src/client/features/composer/paste-dock.js',
   'src/client/features/composer/effort-slider.js',

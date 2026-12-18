@@ -8,7 +8,7 @@ import { t } from '../../core/i18n.js'
 
 // Match the Session row's 14px icon, 16px layout slot and 24px hit target.
 export const WORKSPACE_PIN_BOX = 'display:inline-flex;flex:none;align-items:center;justify-content:center;width:24px;height:24px;margin:-4px;padding:0;border:none;border-radius:var(--dsw-radius-xs,4px);background:transparent;'
-export const WORKSPACE_PIN_IDLE = 'var(--dsw-alias-label-caption,#adb2b8)'
+export const WORKSPACE_PIN_IDLE = 'var(--dsw-alias-label-tertiary,currentColor)'
 export const WORKSPACE_PIN_HOVER = 'var(--dsw-alias-label-primary,#17191c)'
 
 export function workspacePinSvg(pinned, doc) {
@@ -34,12 +34,13 @@ export function installWorkspacePinButtons(settingsStore, pinnedStore) {
     const style = document.createElement('style')
     style.setAttribute(STYLE_ATTR, '1')
     style.textContent = [
-      `.${BTN_CLASS} { ${WORKSPACE_PIN_BOX} order:1; cursor:pointer; color:${WORKSPACE_PIN_IDLE}; }`,
+      // Outside the native action strip, the row gap is 6px smaller. Keep the trailing edge fixed.
+      `.${BTN_CLASS} { ${WORKSPACE_PIN_BOX} margin-inline-start:2px; order:1; cursor:pointer; color:${WORKSPACE_PIN_IDLE}; }`,
       // Keep the hit target in the tab order without stealing clicks while hidden.
       `@media (hover:hover) { [data-row-key^="workspace:"]:not(:hover) > .${BTN_CLASS}[aria-pressed="false"]:not(:focus-visible) { opacity:0; pointer-events:none; } }`,
       `.${BTN_CLASS}:focus-visible { color:${WORKSPACE_PIN_HOVER}; outline:2px solid var(--dsw-focus-ring-color,currentColor); outline-offset:-2px; }`,
       `@media (hover:hover) { .${BTN_CLASS}:hover { color:${WORKSPACE_PIN_HOVER}; } }`,
-      `@media (prefers-reduced-motion:no-preference) { .${BTN_CLASS} { transition:opacity 100ms ease,color 120ms ease; } }`,
+      `@media (prefers-reduced-motion:no-preference) { .${BTN_CLASS} { transition:color 120ms ease; } }`,
     ].join('\n')
     document.head?.appendChild(style)
   }

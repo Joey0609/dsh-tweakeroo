@@ -33,6 +33,12 @@ const DEFAULT_TWEAKS = Object.freeze({
   timeContextMode: 'default',
   tempWorkspaceSession: false,
   quickAttachButton: false,
+  smartList: false,
+  preciseCacheHit: false,
+  archiveDelete: false,
+  connectorMonitor: false,
+  sessionFind: false,
+  enterForNewline: false,
   claudeAttachmentCards: false,
   attachmentCardStyle: 'claude',
   followupSuggestions: false,
@@ -111,6 +117,12 @@ export function parseTweakerooSettings(raw) {
       quickAttachButton: typeof parsed.quickAttachButton === 'boolean'
         ? parsed.quickAttachButton
         : DEFAULT_TWEAKS.quickAttachButton,
+      smartList: parsed.smartList === true,
+      preciseCacheHit: parsed.preciseCacheHit === true,
+      archiveDelete: parsed.archiveDelete === true,
+      connectorMonitor: parsed.connectorMonitor === true,
+      sessionFind: parsed.sessionFind === true,
+      enterForNewline: parsed.enterForNewline === true,
       claudeAttachmentCards: typeof parsed.claudeAttachmentCards === 'boolean'
         ? parsed.claudeAttachmentCards
         : DEFAULT_TWEAKS.claudeAttachmentCards,
@@ -187,6 +199,12 @@ export function createSettingsStore(storage, win, fetchFn) {
       quickAttachButton: typeof partial.quickAttachButton === 'boolean'
         ? partial.quickAttachButton
         : current.quickAttachButton,
+      smartList: typeof partial.smartList === 'boolean' ? partial.smartList : current.smartList,
+      preciseCacheHit: typeof partial.preciseCacheHit === 'boolean' ? partial.preciseCacheHit : current.preciseCacheHit,
+      archiveDelete: typeof partial.archiveDelete === 'boolean' ? partial.archiveDelete : current.archiveDelete,
+      connectorMonitor: typeof partial.connectorMonitor === 'boolean' ? partial.connectorMonitor : current.connectorMonitor,
+      sessionFind: typeof partial.sessionFind === 'boolean' ? partial.sessionFind : current.sessionFind,
+      enterForNewline: typeof partial.enterForNewline === 'boolean' ? partial.enterForNewline : current.enterForNewline,
       claudeAttachmentCards: typeof partial.claudeAttachmentCards === 'boolean'
         ? partial.claudeAttachmentCards
         : current.claudeAttachmentCards,
@@ -202,6 +220,12 @@ export function createSettingsStore(storage, win, fetchFn) {
       && next.timeContextMode === current.timeContextMode
       && next.tempWorkspaceSession === current.tempWorkspaceSession
       && next.quickAttachButton === current.quickAttachButton
+      && next.smartList === current.smartList
+      && next.preciseCacheHit === current.preciseCacheHit
+      && next.archiveDelete === current.archiveDelete
+      && next.connectorMonitor === current.connectorMonitor
+      && next.sessionFind === current.sessionFind
+      && next.enterForNewline === current.enterForNewline
       && next.claudeAttachmentCards === current.claudeAttachmentCards
       && next.attachmentCardStyle === current.attachmentCardStyle
       && next.followupSuggestions === current.followupSuggestions

@@ -86,7 +86,12 @@ import {
   parsePromptPresetsSettings,
 } from './features/prompts/presets-engine.js'
 import { installQuickAttachButton } from './features/composer/quick-attach.js'
+import { installSmartList } from './features/composer/smart-list.js'
+import { installConnectorMonitor } from './features/connector-monitor.js'
+import { installCacheHitPrecision } from './features/composer/cache-hit.js'
 import { installSessionSearch } from './features/workspace/session-search.js'
+import { installSessionFind } from './features/workspace/session-find.js'
+import { installArchiveDelete } from './features/workspace/archive-delete.js'
 import { installFollowupSuggestions } from './features/prompts/followup-suggestions.js'
 import { installSelectionFollowup } from './features/prompts/selection-followup.js'
 import {
@@ -122,6 +127,8 @@ function apply(ctx) {
   ctx.effect(() => {
     const disposeSort = installWorkspaceRecencySort(ctx, settingsStore, pinnedStore)
     const disposeSearch = installSessionSearch(ctx, settingsStore)
+    const disposeFind = installSessionFind(ctx, settingsStore)
+    const disposeArchiveDelete = installArchiveDelete(ctx, React, settingsStore)
     const disposeButtons = installWorkspacePinButtons(settingsStore, pinnedStore)
     const disposeTempBtn = installTempWorkspaceButton(ctx, settingsStore)
     const disposeSmooth = installSmoothStreamEngine(ctx, smoothStore)
@@ -133,6 +140,9 @@ function apply(ctx) {
     const disposeSelection = installSelectionFollowup(ctx, settingsStore)
     const disposePresets = installPromptPresetsEngine(ctx, presetsStore)
     const disposeQuickAttach = installQuickAttachButton(ctx, settingsStore)
+    const disposeSmartList = installSmartList(ctx, settingsStore)
+    const disposeMonitor = installConnectorMonitor(ctx, settingsStore)
+    const disposeCacheHit = installCacheHitPrecision(ctx, settingsStore)
     const disposeAttachCards = installClaudeAttachmentCards(ctx, settingsStore)
     const safeDispose = (fn) => {
       if (typeof fn !== 'function') return
@@ -141,6 +151,9 @@ function apply(ctx) {
     return () => {
       safeDispose(disposeAttachCards)
       safeDispose(disposeQuickAttach)
+      safeDispose(disposeSmartList)
+      safeDispose(disposeMonitor)
+      safeDispose(disposeCacheHit)
       safeDispose(disposePresets)
       safeDispose(disposePolish)
       safeDispose(disposeSelection)
@@ -153,6 +166,8 @@ function apply(ctx) {
       safeDispose(disposeButtons)
       safeDispose(disposeSort)
       safeDispose(disposeSearch)
+      safeDispose(disposeFind)
+      safeDispose(disposeArchiveDelete)
       safeDispose(() => presetsStore.dispose())
       safeDispose(() => polishStore.dispose())
       safeDispose(() => notifyStore.dispose())

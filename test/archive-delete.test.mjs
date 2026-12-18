@@ -1,0 +1,190 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { deleteArchivedSession } from '../src/host/services/archive-delete.js'
+import { confirmArchiveDelete, installArchiveDelete } from '../src/client/features/workspace/archive-delete.js'
+import { bindLocale } from '../src/client/core/i18n.js'
+import { createSettingsStore } from '../src/client/core/settings-store.js'
+import { registerHttpRoutes } from '../src/host/core/http-router.js'
+import { Readable } from 'node:stream'
+import { EventEmitter } from 'node:events'
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'tweakeroo-delete-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const id = 'session-123'
+  const dir = join(root, 'project', id)
+  mkdirSync(dir, { recursive: true })
+  const log = join(dir, 'session.v4.jsonl.zstd')
+  const old = join(dir, 'session.jsonl.zstd')
+  const unrelated = join(dir, 'notes.jsonl')
+  const neighbor = join(root, 'project', id + '-other', 'session.v4.jsonl.zstd')
+  mkdirSync(join(root, 'project', id + '-other'))
+  for (const file of [log, old, unrelated, neighbor]) writeFileSync(file, 'fixture')
+  const events = []
+  const ws = { sessionIds: [id], detachSession: key => events.push('detach:' + key) }
+  const access = {
+    registry: { enqueueOperation: fn => fn(), archivedSessionIds: [id], list: () => [ws], unarchiveSession: key => events.push('clear:' + key) },
+    sessions: { get: () => undefined },
+    store: { root, stat: async () => ({ header: { id }, revision: 'v1', location: { kind: 'jsonl', path: log } }),
+      acquireWriteLease: async () => ({ release: () => events.push('release') }) },
+    removed: key => events.push('remove:' + key), cache: { table: { delete: key => events.push('cache:' + key) } },
+  }
+  const run = (body = {}) => deleteArchivedSession({ sessionId: id, confirmed: true, ...body }, access)
+  return { id, access, log, old, neighbor, unrelated, run, events }
+}
+
+test('delete one archive: remove only its exact log generations, release and update indexes', async t => {
+  const { run, log, old, unrelated, neighbor, events, id } = fixture(t)
+  assert.deepEqual(await run(), { deleted: true })
+  assert.deepEqual([log, old, unrelated, neighbor].map(f => existsSync(f)), [false, false, true, true])
+  assert.deepEqual(events, ['release', 'remove:' + id, 'cache:' + id, 'clear:' + id, 'detach:' + id])
+})
+
+test('reject missing confirmation, path input, live session, non-archive, other file and shared storage', async t => {
+  const { access, run, log, neighbor, id, events } = fixture(t)
+  assert.equal((await run({ confirmed: 'true' })).error, 'invalid')
+  assert.equal((await run({ sessionId: '../bad' })).error, 'invalid')
+  access.registry.archivedSessionIds = []
+  assert.equal((await run()).error, 'stale')
+  access.registry.archivedSessionIds = [id]
+  access.sessions.get = () => ({})
+  assert.equal((await run()).error, 'busy')
+  access.sessions.get = () => undefined
+  for (const location of [{ kind: 'jsonl', path: neighbor }, { kind: 'sqlite', path: log }]) {
+    access.store.stat = async () => ({ header: { id }, location })
+    assert.equal((await run()).error, 'unsupported')
+  }
+  assert.ok(existsSync(log) && existsSync(neighbor))
+  assert.deepEqual(events, [])
+})
+
+test('restore during lock acquisition prevents deletion', async t => {
+  const { access, run, log, events } = fixture(t)
+  access.store.acquireWriteLease = async () => {
+    access.registry.archivedSessionIds = []
+    return { release: () => events.push('release') }
+  }
+  assert.equal((await run()).error, 'stale')
+  assert.ok(existsSync(log))
+  assert.deepEqual(events, ['release'])
+})
+
+test('authenticated delete route refuses LAN and foreign origins before looking up any session', async t => {
+  const { access, id, log } = fixture(t)
+  let route
+  const clientPrefs = {}
+  const stop = registerHttpRoutes({ register(r) { if (r.path.endsWith('/archive-delete')) route = r } }, {
+    archiveAccess: () => access, getSettings: () => ({ clientPrefs }),
+  })
+  t.after(stop)
+  assert.equal(route.auth, 'required')
+  async function post(headers) {
+    const req = Readable.from([JSON.stringify({ sessionId: id, confirmed: true })])
+    req.method = 'POST'
+    req.headers = { host: '127.0.0.1:3000', 'content-type': 'application/json', ...headers }
+    req.socket = { remoteAddress: '127.0.0.1' }
+    const res = Object.assign(new EventEmitter(), { writeHead(status) { this.status = status }, end(data) { this.body = JSON.parse(data) } })
+    await route.handler(req, res)
+    return res
+  }
+  assert.equal((await post({ 'x-tweakeroo-lan': '1' })).status, 403)
+  assert.equal((await post({ origin: 'https://example.com' })).status, 403)
+  assert.deepEqual((await post({})).body, { ok: false, error: 'disabled' })
+  clientPrefs['dsh-tweakeroo:settings'] = JSON.stringify({ archiveDelete: true })
+  assert.ok(existsSync(log))
+  assert.deepEqual((await post({ origin: 'http://127.0.0.1:3000' })).body, { ok: true, deleted: true })
+  assert.ok(!existsSync(log))
+})
+
+function element() {
+  return { children: [], style: {}, setAttribute() {}, appendChild(child) { this.children.push(child) },
+    focus() { this.focused = true }, showModal() { this.open = true }, close() { this.open = false; this.onclose() }, remove() {} }
+}
+
+test('confirmation has two localized lines, cancel is focused, backdrop cancels, double-click sends one request', async () => {
+  const doc = { body: element(), createElement: element }
+  const calls = []
+  const open = () => confirmArchiveDelete(doc, 's1', '<新会话>', async (...args) => { calls.push(args); return { ok: true, deleted: true } })
+  const dialog = open()
+  const [title, warning, , buttons] = dialog.children[0].children
+  assert.equal(title.textContent, '你确定要删除这个会话吗？')
+  assert.equal(warning.textContent, '‘<新会话>’ 将会永久失去！（真的很久！）')
+  assert.ok(buttons.children[0].focused)
+  dialog.onclick({ target: dialog })
+  assert.equal(dialog.open, false)
+  assert.equal(calls.length, 0)
+  const dispose = bindLocale({ locale: { getSnapshot: () => ({ locale: 'en' }), register: () => () => {} } })
+  try {
+    const en = open()
+    assert.equal(en.children[0].children[1].textContent, '‘<新会话>’ will be lost forever! (A long time!)')
+    const confirm = en.children[0].children[3].children[1]
+    await Promise.all([confirm.onclick(), confirm.onclick()])
+    assert.deepEqual(calls, [['/plugins/tweakeroo/archive-delete', { sessionId: 's1', confirmed: true }]])
+    assert.equal(en.open, false)
+  } finally { dispose() }
+})
+
+for (const url of ['dsh-app://app/', 'http://127.0.0.1:3000/', 'http://app/', 'dsh-app://shell/', 'http://192.168.1.2/']) test(`archive actions on ${url}`, () => {
+  const original = globalThis.window
+  globalThis.window = { location: new URL(url) }
+  try {
+    const components = []
+    const slots = { inject: (_, mount) => mount(), register: (_, c) => { components.push(c); return () => components.pop() } }
+    const list = { subscribe() {}, getSnapshot: () => ({ archivedSessionIds: ['old'] }) }
+    const R = { createElement: (tag, props) => ({ tag, props }), useSyncExternalStore: (_, read) => read() }
+    let menu
+    const inject = (deps, install) => {
+      assert.deepEqual(deps, ['contextMenus'])
+      return install({ contextMenus: { register(item) { menu = item; return () => { menu = null } } } })
+    }
+    const settings = createSettingsStore({ __isHostSynced: true })
+    const dispose = installArchiveDelete({ inject, slots, workspaces: { list } }, R, settings)
+    assert.equal(components.length, 0)
+    assert.equal(menu, undefined)
+    settings.setSetting('archiveDelete', true)
+    if (!['app', '127.0.0.1'].includes(window.location.hostname) || url === 'http://app/') {
+      assert.equal(components.length, 0)
+      assert.equal(menu, undefined)
+      dispose()
+      return
+    }
+    assert.equal(components.length, 1)
+    assert.equal(menu.target, 'session')
+    assert.equal(menu.order, 610)
+    assert.deepEqual(menu.resolve({ sessionId: 'new' }), [])
+    const [action] = menu.resolve({ sessionId: 'old', displayTitle: '测试桌面' })
+    assert.equal(action.afterContent, true)
+    assert.equal(action.danger, true)
+    assert.equal(action.label, '永久删除')
+    globalThis.window.document = { body: element(), createElement: element }
+    action.run()
+    const dialog = window.document.body.children[0]
+    assert.equal(dialog.children[0].children[1].textContent, '‘测试桌面’ 将会永久失去！（真的很久！）')
+    dialog.close()
+    list.getSnapshot = () => ({ archivedSessionIds: [] })
+    action.run()
+    assert.equal(window.document.body.children.length, 1)
+    list.getSnapshot = () => ({ archivedSessionIds: ['old'] })
+    for (const render of components) {
+      assert.equal(render({ sessionId: 'new' }), null)
+      assert.equal(render({ sessionId: 'old', useSessionAccess: () => false }), null)
+      assert.equal(render({ sessionId: 'old' }).props['aria-label'], '永久删除')
+    }
+    action.run()
+    const pending = window.document.body.children[1]
+    settings.setSetting('archiveDelete', false)
+    assert.equal(pending.open, false)
+    assert.equal(menu, null)
+    assert.equal(components.length, 0)
+    action.run()
+    assert.equal(window.document.body.children.length, 2)
+    settings.setSetting('archiveDelete', true)
+    assert.equal(components.length, 1)
+    dispose()
+    assert.equal(menu, null)
+    assert.equal(components.length, 0)
+  } finally { if (original === undefined) delete globalThis.window; else globalThis.window = original }
+})

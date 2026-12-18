@@ -16,8 +16,13 @@ export function createGeneralScene(stage, id, en) {
   const pointer = demoPointer(stage)
   const root = add(stage, 'position:absolute;inset:0;white-space:nowrap;')
   const scenes = {
+    'enter-newline': enterNewline,
+    'cache-hit': cacheHit,
+    'archive-delete': archiveDeletePreview,
+    'connector-monitor': connectorMonitor,
+    'session-find': sessionFind,
     'quick-attach': attach, 'time-context': time, 'session-search': search, 'followup-suggestions': suggestions,
-    'selection-followup': selection, instructions, 'archive-cleaner': archive,
+    'selection-followup': selection, instructions, 'archive-cleaner': archive, 'smart-list': smartList,
   }
   return { seek: scenes[id]() }
 
@@ -48,6 +53,109 @@ export function createGeneralScene(stage, id, en) {
     const pill = at(bar, 3, 3, `${cell}${surface}border-radius:6px;box-shadow:0 1px 3px #0002`)
     for (const label of labels) add(bar, `${cell}position:relative`, label)
     return index => { pill.style.transform = `translateX(${index * width}px)` }
+  }
+
+  function enterNewline() {
+    const draft = at(root, 20, 20, `${box}width:320px;padding:12px 16px;font-size:14px;line-height:25px`)
+    add(draft, '', en ? 'Check the changes' : '检查改动')
+    const next = add(draft, 'min-height:25px')
+    const key = at(root, 180, 120, `${box}${surface}padding:5px 12px;font-size:12px;border-radius:7px`)
+    const text = en ? 'Then run tests' : '再运行测试'
+    return p => {
+      const sent = ease(p, .72, .85)
+      const down = press(p, .18) + press(p, .72)
+      next.textContent = text.slice(0, Math.floor(text.length * ease(p, .24, .55))) + (p >= .18 && p < .72 ? '▏' : '')
+      key.textContent = p < .58 ? 'Enter' : 'Shift + Enter'
+      key.style.transform = `translateX(-50%) scale(${1 - .08 * down})`
+      draft.style.transform = `translateY(${-8 * sent}px)`
+      draft.style.background = sent > .5 ? tint : 'var(--dsw-alias-bg-layer-2,Canvas)'
+      key.style.opacity = String(1 - sent)
+    }
+  }
+
+  function cacheHit() {
+    const pill = at(root, 40, 57, `${surface}${box}${center}width:280px;height:66px;display:flex;justify-content:center;gap:12px`)
+    add(pill, muted, en ? 'Cache hit' : '缓存命中')
+    const value = add(pill, 'font-size:19px;font-weight:600;font-variant-numeric:tabular-nums')
+    return p => {
+      const progress = ease(p, .28, .48)
+      value.textContent = progress < .5 ? '96%' : '96.35%'
+      value.style.transform = `scale(${1 + .08 * Math.sin(progress * Math.PI)})`
+      value.style.color = progress < .5 ? 'inherit' : accent
+    }
+  }
+
+  function sessionFind() {
+    const term = en ? 'cache' : '缓存'
+    const bar = at(root, 110, 12, `${popup}display:flex;align-items:center;gap:10px;padding:8px 10px;width:238px`)
+    composerDemoGlyph(bar, 16, 16, 1.5, 'M11 6.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0M10 10l4 4')
+    const query = add(bar, `flex:1;border-left:2px solid ${accent};padding-left:4px`)
+    const count = add(bar, `${muted}font-variant-numeric:tabular-nums`)
+    composerDemoGlyph(bar, 16, 16, 1.5, 'M3 10l5-5 5 5')
+    const down = add(bar, `${center}width:22px;height:22px;border-radius:5px`)
+    composerDemoGlyph(down, 16, 16, 1.5, 'M3 6l5 5 5-5')
+    composerDemoGlyph(bar, 16, 16, 1.5, 'M4 4l8 8M12 4l-8 8')
+    const lines = en ? [['How do I clear the ', '?'], ['Open the ', ' settings.']] : [['如何清除', '？'], ['打开', '设置。']]
+    const hits = lines.map(([before, after], i) => {
+      const row = at(root, i ? 20 : 336, 66 + i * 52, `display:flex;white-space:pre;padding:9px 12px;${i ? '' : `${box}background:${tint};transform:translateX(-100%);`}`)
+      add(row, '', before)
+      const hit = add(row, 'border-radius:3px', term)
+      add(row, '', after)
+      return hit
+    })
+    return p => {
+      reveal(bar, ease(p, 0, .14))
+      const ready = p >= .34
+      const index = p < .64 ? 0 : 1
+      query.textContent = term.slice(0, Math.floor(ease(p, .14, .34) * term.length))
+      count.textContent = ready ? `${index + 1}/2` : '0/0'
+      hits.forEach((hit, i) => {
+        hit.style.background = !ready ? 'transparent' : i === index ? accent : 'color-mix(in srgb,orange 35%,transparent)'
+        hit.style.color = ready && i === index ? 'white' : 'inherit'
+      })
+      const move = ease(p, .36, .64)
+      down.style.background = move === 1 ? tint : 'transparent'
+      pointer(210 + 90 * move, 90 - 58 * move, press(p, .64), 1 - ease(p, .7, .84))
+    }
+  }
+
+  function connectorMonitor() {
+    const row = at(root, 18, 18, `${surface}${box}width:324px;height:52px;display:flex;align-items:center;padding:0 12px;gap:8px`)
+    add(row, 'flex:1;font-weight:600', 'LCEDA-MCP')
+    const dot = add(row, 'width:8px;height:8px;border-radius:50%;background:currentColor')
+    const terminal = add(row, `${center}${box}width:30px;height:28px;border-radius:7px`)
+    composerDemoGlyph(terminal, 16, 16, 1.5, 'M1 2h14v12H1z M4 6l2 2-2 2M8 10h4')
+    const logs = at(root, 18, 80, `${popup}width:324px;padding:12px 14px;font:12px/24px monospace`)
+    add(logs, muted, en ? '10:24:01  Connecting…' : '10:24:01  正在连接…')
+    add(logs, '', en ? '10:24:02  Connected · 12 tools' : '10:24:02  已连接 · 12 个工具')
+    return p => {
+      const connected = p >= .24
+      dot.style.color = connected ? 'var(--ds-success,#16965a)' : 'var(--dsw-alias-state-warning-primary,#c17e12)'
+      const move = ease(p, .24, .5)
+      pointer(220 + 96 * move, 110 - 65 * move, press(p, .5), 1 - ease(p, .56, .7))
+      terminal.style.background = move === 1 ? tint : 'transparent'
+      reveal(logs, ease(p, .5, .64))
+    }
+  }
+
+  function smartList() {
+    const draft = at(root, 20, 18, `${box}width:320px;padding:12px 16px;font-size:14px;line-height:25px;white-space:pre`)
+    const first = add(draft, 'width:max-content', en ? '1. Review changes' : '1. 检查改动')
+    const second = add(draft, 'width:max-content')
+    const third = add(draft, `width:max-content;color:${accent}`, '3. ')
+    const key = at(root, 180, 132, `${box}${surface}padding:4px 12px;font-size:12px;border-radius:7px`, en ? 'New line' : '换行')
+    const text = en ? 'Run tests' : '运行测试'
+    return p => {
+      const down = press(p, .20) + press(p, .72)
+      key.style.transform = `translateX(-50%) scale(${1 - .08 * down})`
+      key.style.background = down > .2 ? tint : 'var(--dsw-alias-bg-layer-2,Canvas)'
+      const line = '2. ' + text.slice(0, Math.floor(text.length * ease(p, .33, .61)))
+      if (second.textContent !== line) second.textContent = line
+      reveal(second, ease(p, .20, .26))
+      reveal(third, ease(p, .72, .78))
+      const active = p < .20 ? first : p < .72 ? second : third
+      for (const row of [first, second, third]) row.style.borderRight = row === active ? `2px solid ${accent}` : ''
+    }
   }
 
   function attach() {
@@ -181,6 +289,47 @@ export function createGeneralScene(stage, id, en) {
       save.style.opacity = String(1 - saved)
       reveal(done, saved)
       pointer(120 - 7 * ease(p, .22, .4) + 201 * move, 108 - 85 * ease(p, .22, .4), press(p, .4) + press(p, .73), 1 - saved)
+    }
+  }
+
+  function archiveDeletePreview() {
+    const row = at(root, 6, 3, `${muted}width:285px;height:26px;line-height:26px;padding-left:22px;background:#8882;border-radius:8px`, en ? 'Sample conversation' : '示例会话')
+    at(row, 233, -3, 'font-size:16px', '…')
+    function icon(parent, path) {
+      const svg = stage.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg')
+      svg.setAttribute('viewBox', '0 0 24 24')
+      svg.style.cssText = 'width:13px;height:13px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round'
+      const shape = stage.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'path')
+      shape.setAttribute('d', path)
+      svg.appendChild(shape)
+      parent.appendChild(svg)
+    }
+    const archiveIcon = 'M3 4h18v5H3zM5 9v11h14V9M10 13h4'
+    icon(at(row, 262, 6, 'line-height:1'), archiveIcon)
+    for (let i = 0; i < 5; i++) at(root, 28, 40 + 27 * i, `height:8px;width:${[140, 94, 124, 82, 117][i]}px;background:#8882;border-radius:4px`)
+    const menu = at(root, 128, 28, `${popup}width:218px;padding:4px 8px;overflow:hidden;font-size:12px`)
+    function entry(label, path, shortcut = '') {
+      const line = add(menu, 'display:flex;align-items:center;gap:6px;height:21px;padding:0 4px')
+      icon(line, path)
+      add(line, '', label)
+      if (shortcut) add(line, `${muted}font-size:11px;margin-left:auto`, shortcut)
+      return line
+    }
+    const divider = () => add(menu, 'height:1px;margin:2px 4px;background:#8884')
+    entry(en ? 'Rename' : '重命名', 'M12 5H5v14h14v-7M10 14l1-4 8-8 3 3-8 8z', 'Ctrl + Alt + G')
+    entry(en ? 'Fork session' : '分叉会话', 'M6 4v16M6 12h5q7 0 7-7m-3 2 3-4 3 4', 'Ctrl + Alt + F')
+    divider()
+    entry(en ? 'Copy Session ID' : '复制 Session ID', 'M8 8h12v12H8zM4 16V4h12')
+    entry(en ? 'Open in app' : '在应用中打开', 'M5 19 19 5M6 5h13v13', '❯')
+    divider()
+    entry(en ? 'Unarchive' : '取消归档', archiveIcon)
+    const item = entry(en ? 'Delete permanently' : '永久删除', 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7')
+    item.style.color = 'var(--dsw-alias-text-error,#d04444)'
+    return p => {
+      const show = ease(p, .32, .58)
+      menu.style.height = `${125 + 21 * show}px`
+      item.style.opacity = String(show)
+      item.style.transform = `translateY(${(show - 1) * 7}px)`
     }
   }
 

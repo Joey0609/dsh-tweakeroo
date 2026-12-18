@@ -1,0 +1,51 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createNotifySoundStore, installNotifySoundEngine, supportsTaskbarFlash } from '../src/client/features/notify-sound.js'
+import { flashScript } from '../src/host/services/taskbar-flash.js'
+
+test('taskbar flashes independently, only on background event transitions', () => {
+  const store = createNotifySoundStore()
+  let listener, background = true
+  const state = new Map([['a', { running: true }]])
+  const sessionStatus = {
+    getSnapshot: () => state,
+    subscribe(fn) { listener = fn; return () => { listener = null } },
+  }
+  const seen = []
+  const dispose = installNotifySoundEngine({ uiSession: { sessionStatus } }, store, {
+    isUnfocused: () => background, flashTaskbar: event => seen.push(event),
+    sendNotification: () => assert.fail('unexpected notification'), playSound: () => assert.fail('unexpected sound'),
+  })
+  assert.ok(!listener)
+  const emit = (running, kind, key) => {
+    state.set('a', { running, pendingInteraction: kind && { kind, key } })
+    listener(); listener()
+  }
+  store.update({ approvalFlash: true })
+  emit(true, 'approval', 'p')
+  emit(true, 'user-question', 'q')
+  emit(false)
+  assert.deepEqual(seen, ['approval'])
+  store.update({ approvalFlash: false, questionFlash: true, turnCompleteFlash: true })
+  emit(true, 'approval', 'p2')
+  emit(true, 'user-question', 'q2')
+  emit(false)
+  background = false
+  emit(true, 'user-question', 'q3')
+  emit(false)
+  assert.deepEqual(seen, ['approval', 'question', 'turnComplete'])
+  store.update({ questionFlash: false, turnCompleteFlash: false })
+  assert.ok(!listener)
+  dispose()
+})
+
+test('only Windows Desktop exposes the controls and native requests use numeric process IDs', () => {
+  const win = { navigator: { platform: 'Win32' } }
+  assert.equal(supportsTaskbarFlash(win), false)
+  win.__DSH_HOST_PATHS__ = {}
+  assert.equal(supportsTaskbarFlash(win), true)
+  win.navigator.platform = 'MacIntel'
+  assert.equal(supportsTaskbarFlash(win), false)
+  assert.throws(() => flashScript('1; exit'))
+  assert.match(flashScript(123), /Get-Process -Id 123\s/)
+})

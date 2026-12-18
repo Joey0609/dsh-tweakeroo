@@ -36,6 +36,7 @@ const sessionSearch = { enabled: false, includeUser: true, includeAssistant: fal
 
 test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', () => {
   assert.deepEqual(parseTweakerooSettings(null), {
+    archiveDelete: false,
     sessionSearch,
     ...followupDefaults,
     workspaceRecentSort: false,
@@ -44,11 +45,17 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
     timeContextMode: 'default',
     tempWorkspaceSession: false,
     quickAttachButton: false,
+    smartList: false,
+    preciseCacheHit: false,
+    connectorMonitor: false,
+    sessionFind: false,
+    enterForNewline: false,
     claudeAttachmentCards: false,
     attachmentCardStyle: 'claude',
     followupSuggestions: false, followupCount: 3, selectionFollowup: false,
   })
   assert.deepEqual(parseTweakerooSettings('not-json'), {
+    archiveDelete: false,
     sessionSearch,
     ...followupDefaults,
     workspaceRecentSort: false,
@@ -57,6 +64,11 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
     timeContextMode: 'default',
     tempWorkspaceSession: false,
     quickAttachButton: false,
+    smartList: false,
+    preciseCacheHit: false,
+    connectorMonitor: false,
+    sessionFind: false,
+    enterForNewline: false,
     claudeAttachmentCards: false,
     attachmentCardStyle: 'claude',
     followupSuggestions: false, followupCount: 3, selectionFollowup: false,
@@ -68,6 +80,12 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
       removeTimeContext: true,
       tempWorkspaceSession: true,
       quickAttachButton: true,
+      smartList: true,
+      preciseCacheHit: true,
+      archiveDelete: true,
+      connectorMonitor: true,
+      sessionFind: true,
+      enterForNewline: true,
       claudeAttachmentCards: true,
       attachmentCardStyle: 'compact',
       followupSuggestions: true, followupCount: 2, selectionFollowup: true,
@@ -81,6 +99,12 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
       timeContextMode: 'remove',
       tempWorkspaceSession: true,
       quickAttachButton: true,
+      smartList: true,
+      preciseCacheHit: true,
+      archiveDelete: true,
+      connectorMonitor: true,
+      sessionFind: true,
+      enterForNewline: true,
       claudeAttachmentCards: true,
       attachmentCardStyle: 'compact',
       followupSuggestions: true, followupCount: 2, selectionFollowup: true,
@@ -216,7 +240,7 @@ test('createHostSyncedStorage syncs all client tweak settings between Desktop an
   try {
     // 1. Desktop browser already had tweaks enabled in its localStorage before upgrading
     const desktopRaw = createMemoryStorage()
-    desktopRaw.storage.setItem('dsh-tweakeroo:settings', JSON.stringify({ workspaceRecentSort: true, quickAttachButton: true }))
+    desktopRaw.storage.setItem('dsh-tweakeroo:settings', JSON.stringify({ workspaceRecentSort: true, quickAttachButton: true, smartList: true, enterForNewline: true }))
     desktopRaw.storage.setItem('dsh-tweakeroo:prompt-presets', JSON.stringify({ enabled: true, customPresets: [{ id: 'custom:1', name: 'MyPreset', category: 'custom', body: 'Hello' }] }))
     desktopRaw.storage.setItem('dsh-tweakeroo:pinned-workspaces', JSON.stringify(['ws-top']))
 
@@ -239,6 +263,8 @@ test('createHostSyncedStorage syncs all client tweak settings between Desktop an
 
     assert.equal(lanSettings.getSnapshot().workspaceRecentSort, true, 'LAN inherits workspaceRecentSort')
     assert.equal(lanSettings.getSnapshot().quickAttachButton, true, 'LAN inherits quickAttachButton')
+    assert.equal(lanSettings.getSnapshot().smartList, true)
+    assert.equal(lanSettings.getSnapshot().enterForNewline, true)
     assert.equal(lanPresets.getSnapshot().enabled, true, 'LAN inherits prompt-presets enabled')
     assert.equal(lanPresets.getSnapshot().customPresets.length, 1, 'LAN inherits custom presets')
     assert.deepEqual(lanPinned.getSnapshot(), ['ws-top'], 'LAN inherits pinned workspaces')

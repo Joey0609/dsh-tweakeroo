@@ -61,7 +61,7 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
   // Keep edits across tab changes without writing drafts to preferences.
   const instructionDraft = { current: null }
 
-  return function GeneralTab({ state, disclose }) {
+  return function GeneralTab({ state, disclose, hasConnectors }) {
     useLocaleRevision(R)
     const pasteState = pasteStore && typeof R.useSyncExternalStore === 'function'
       ? R.useSyncExternalStore(pasteStore.subscribe, pasteStore.getSnapshot)
@@ -233,6 +233,72 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
             checked: state.quickAttachButton === true,
             ariaLabel: t('general.quickAttach.title'),
             onChange: (next) => settingsStore.setSetting('quickAttachButton', next),
+          }),
+        }),
+        h(Divider),
+        h(SettingRow, {
+          title: t('general.enterForNewline.title'),
+          demoId: 'enter-newline',
+          description: t('general.enterForNewline.desc'),
+          control: h(ToggleSwitch, {
+            checked: state.enterForNewline === true,
+            ariaLabel: t('general.enterForNewline.title'),
+            onChange: (next) => settingsStore.setSetting('enterForNewline', next),
+          }),
+        }),
+        h(Divider),
+        h(SettingRow, {
+          title: t('general.smartList.title'),
+          demoId: 'smart-list',
+          description: t('general.smartList.desc'),
+          control: h(ToggleSwitch, {
+            checked: state.smartList === true,
+            ariaLabel: t('general.smartList.title'),
+            onChange: (next) => settingsStore.setSetting('smartList', next),
+          }),
+        }),
+        h(Divider),
+        h(SettingRow, {
+          title: t('general.cacheHit.title'),
+          demoId: 'cache-hit',
+          description: t('general.cacheHit.desc'),
+          control: h(ToggleSwitch, {
+            checked: state.preciseCacheHit === true,
+            ariaLabel: t('general.cacheHit.title'),
+            onChange: (next) => settingsStore.setSetting('preciseCacheHit', next),
+          }),
+        }),
+        h(Divider),
+        h(SettingRow, {
+          title: t('general.archiveDelete.title'),
+          demoId: 'archive-delete',
+          description: t('general.archiveDelete.desc'),
+          control: h(ToggleSwitch, {
+            checked: state.archiveDelete === true,
+            ariaLabel: t('general.archiveDelete.title'),
+            onChange: next => settingsStore.setSetting('archiveDelete', next),
+          }),
+        }),
+        hasConnectors && h(Divider),
+        hasConnectors && h(SettingRow, {
+          title: t('general.connectorMonitor.title'),
+          demoId: 'connector-monitor',
+          description: t('general.connectorMonitor.desc'),
+          control: h(ToggleSwitch, {
+            checked: state.connectorMonitor === true,
+            ariaLabel: t('general.connectorMonitor.title'),
+            onChange: (next) => settingsStore.setSetting('connectorMonitor', next),
+          }),
+        }),
+        h(Divider),
+        h(SettingRow, {
+          title: t('general.sessionFind.title'),
+          demoId: 'session-find',
+          description: t('general.sessionFind.desc'),
+          control: h(ToggleSwitch, {
+            checked: state.sessionFind === true,
+            ariaLabel: t('general.sessionFind.title'),
+            onChange: next => settingsStore.setSetting('sessionFind', next),
           }),
         }),
         h(Divider),

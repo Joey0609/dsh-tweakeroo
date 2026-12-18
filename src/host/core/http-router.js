@@ -1,5 +1,7 @@
 // HTTP API router for dsh-tweakeroo host endpoints (/plugins/tweakeroo/*).
 import { once } from 'node:events'
+import { flashTaskbar } from '../services/taskbar-flash.js'
+import { deleteArchivedSession } from '../services/archive-delete.js'
 
 export const SETTINGS_ROUTE = '/plugins/tweakeroo/settings'
 export const CONTEXT_ROUTE = '/plugins/tweakeroo/context'
@@ -62,11 +64,13 @@ function toggleInList(list, item, enabled) {
 }
 
 export function registerHttpRoutes(webServer, {
+  monitor,
   getSettings,
   updateSettings,
   contextCtrl,
   tempWorkspaceSvc,
   archiveCleanerSvc,
+  archiveAccess,
   pasteDockSvc,
   soundSvc,
   lanAccessSvc,
@@ -133,6 +137,7 @@ export function registerHttpRoutes(webServer, {
     }, 'required')
   }
   post(INSTRUCTIONS_ROUTE, body => instructionsSvc.handle(body), { local: true, maxBytes: 2 * 1024 * 1024 })
+  post('/plugins/tweakeroo/connector-monitor', body => monitor.read(body), { local: true, maxBytes: 512 })
   post(STORAGE_ROUTE, async (body, signal, res) => {
     if (body.action !== 'scan' || body.streamFormat !== 'ndjson') return storageInspectorSvc.handle(body, signal)
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
@@ -309,6 +314,20 @@ export function registerHttpRoutes(webServer, {
     }
     sendJson(res, 400, { ok: false, error: 'unknown action' })
   })
+
+  post('/plugins/tweakeroo/archive-delete', async (body, signal) => {
+    const prefs = JSON.parse(getSettings().clientPrefs?.['dsh-tweakeroo:settings'] || '{}')
+    if (prefs?.archiveDelete !== true) return { ok: false, error: 'disabled' }
+    const result = await deleteArchivedSession(body, archiveAccess(), signal)
+    return { ok: !result.error, ...result }
+  }, { local: true, maxBytes: 1024 })
+
+  post('/plugins/tweakeroo/taskbar-flash', async ({ event }) => {
+    if (!['turnComplete', 'approval', 'question'].includes(event)) throw new Error('Invalid event')
+    const prefs = JSON.parse(getSettings().clientPrefs?.['dsh-tweakeroo:notify-sound'] || '{}')
+    if (prefs?.[`${event}Flash`] !== true) return { flashed: false }
+    return { flashed: await flashTaskbar() }
+  }, { local: true, maxBytes: 128 })
 
   // 6. Custom notification sounds (~/.dsh/tweakeroo/sounds/)
   add(SOUNDS_ROUTE, async (req, res, method) => {

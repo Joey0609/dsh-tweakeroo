@@ -34,6 +34,12 @@ function isAllDefaultPrefSnapshot(key, rawValue) {
         && parsed.workspacePinButton !== true
         && parsed.tempWorkspaceSession !== true
         && parsed.quickAttachButton !== true
+        && parsed.smartList !== true
+        && parsed.preciseCacheHit !== true
+        && parsed.archiveDelete !== true
+        && parsed.connectorMonitor !== true
+        && parsed.sessionFind !== true
+        && parsed.enterForNewline !== true
         && parsed.claudeAttachmentCards !== true
         && (parsed.attachmentCardStyle === undefined || parsed.attachmentCardStyle === 'claude')
         && parsed.removeTimeContext !== true
@@ -43,6 +49,7 @@ function isAllDefaultPrefSnapshot(key, rawValue) {
       return (parsed.turnCompleteNotify === undefined || parsed.turnCompleteNotify === 'off')
         && (parsed.approvalNotify === undefined || parsed.approvalNotify === 'off')
         && (parsed.questionNotify === undefined || parsed.questionNotify === 'off')
+        && !parsed.turnCompleteFlash && !parsed.approvalFlash && !parsed.questionFlash
         && (parsed.soundTurnComplete === undefined || parsed.soundTurnComplete === 'none')
         && (parsed.soundApproval === undefined || parsed.soundApproval === 'none')
         && (parsed.soundQuestion === undefined || parsed.soundQuestion === 'none')
@@ -81,6 +88,12 @@ function mergeHostTimeContextIntoSettingsRaw(raw, hostSettings) {
     workspacePinButton: base.workspacePinButton === true,
     tempWorkspaceSession: base.tempWorkspaceSession === true,
     quickAttachButton: base.quickAttachButton === true,
+    smartList: base.smartList === true,
+    preciseCacheHit: base.preciseCacheHit === true,
+    archiveDelete: base.archiveDelete === true,
+    connectorMonitor: base.connectorMonitor === true,
+    sessionFind: base.sessionFind === true,
+    enterForNewline: base.enterForNewline === true,
     ...base,
     timeContextMode: mode,
     removeTimeContext: mode === 'remove',

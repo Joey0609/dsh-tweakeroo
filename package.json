@@ -1,6 +1,6 @@
 {
   "name": "dsh-tweakeroo",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "DeepSeek Harness tweaks for workspaces, message search, attachments, prompts, follow-up suggestions, selection Q&A, instruction editing, storage analysis, streaming, LAN access, notifications and context rules.",
   "license": "MIT",
   "author": "Joey0609",
@@ -79,6 +79,7 @@
         "@deepseek-ai/dsh-api-workspace-controller",
         "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-context-menu",
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-connection",
         "@deepseek-ai/dsh-client-locale",

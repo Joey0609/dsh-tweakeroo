@@ -6,6 +6,8 @@ import { createUiPrimitives } from './primitives/index.js'
 import { FEATURE_SCENES } from './demos/player.js'
 import { createGeneralTab } from './tabs/GeneralTab.js'
 import { createNotifySoundTab } from './tabs/NotifySoundTab.js'
+import { supportsTaskbarFlash } from '../features/notify-sound.js'
+import { connectorAvailability } from '../features/connector-monitor.js'
 import { createContextRulesTab } from './tabs/ContextRulesTab.js'
 import { StorageTab } from './tabs/StorageTab.js'
 import { createAboutDshTab } from './tabs/about/AboutDshTab.js'
@@ -19,6 +21,12 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
   { id: 'sort-recency', tab: 'general', titleKey: 'general.recentSort.title', descKey: 'general.recentSort.desc', keywords: 'workspace sort recency 工作区 排序 最近更新 侧边栏' },
   { id: 'folder-pin', tab: 'general', titleKey: 'general.pinButton.title', descKey: 'general.pinButton.desc', keywords: 'pin folder bookmark 置顶 文件夹 侧边栏' },
   { id: 'quick-attach', tab: 'general', titleKey: 'general.quickAttach.title', descKey: 'general.quickAttach.desc', keywords: 'upload file attach paperclip image composer 上传 文件 附件 回形针 图片 输入框 按钮' },
+  { id: 'enter-newline', tab: 'general', titleKey: 'general.enterForNewline.title', descKey: 'general.enterForNewline.desc', keywords: 'enter shift+enter newline send swap shortcut 回车 换行 发送 提交 交换 快捷键 输入框' },
+  { id: 'smart-list', tab: 'general', titleKey: 'general.smartList.title', descKey: 'general.smartList.desc', keywords: 'smart list auto numbering bullets markdown composer shift+enter 输入框 列表 自动续号 编号 序号 项目符号 换行' },
+  { id: 'archive-delete', tab: 'general', titleKey: 'general.archiveDelete.title', descKey: 'general.archiveDelete.desc', keywords: 'sidebar permanently delete archived session 左侧边栏 已归档 会话 永久删除 垃圾桶' },
+  { id: 'cache-hit', tab: 'general', titleKey: 'general.cacheHit.title', descKey: 'general.cacheHit.desc', keywords: 'cache hit rate percentage tokens precision 缓存 命中率 百分比 精度 两位小数 统计' },
+  { id: 'connector-monitor', tab: 'general', titleKey: 'general.connectorMonitor.title', descKey: 'general.connectorMonitor.desc', keywords: 'mcp connector status logs terminal server plugin 连接器 状态 日志 运行 终端 服务器 插件' },
+  { id: 'session-find', tab: 'general', titleKey: 'general.sessionFind.title', descKey: 'general.sessionFind.desc', keywords: 'ctrl+f ctrl f find in session search conversation highlight next previous 当前会话 对话 查找 搜索 高亮 跳转 快捷键' },
   { id: 'attach-cards', tab: 'general', titleKey: 'general.attachCards.title', descKey: 'general.attachCards.desc', keywords: 'claude attachment cards drop overlay pdf doc xls zip json preview 附件 卡片 拖拽 遮罩 预览' },
   { id: 'time-context', tab: 'general', titleKey: 'general.timeCtx.title', descKey: 'general.timeCtx.desc', keywords: 'time-context date wrapper compact prompt inject 时间 日期 上下文 注入 简化 压缩 移除' },
   { id: 'temp-workspace', tab: 'general', titleKey: 'general.tempWs.title', descKey: 'general.tempWs.desc', keywords: 'temp workspace chat folder 无工作区 临时 对话 目录' },
@@ -32,6 +40,7 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
   { id: 'lan-port', group: 'lan-access', tab: 'general', titleKey: 'lan.portTitle', descKey: 'lan.portDesc', keywords: 'lan port 3081 3082 3090 fallback 局域网 端口 回退' },
   { id: 'lan-password', group: 'lan-access', tab: 'general', titleKey: 'lan.passwordTitle', descKey: 'lan.passwordEnabled', keywords: 'lan password auth lock 局域网 密码 验证 保护' },
   // Notifications & Sounds tab
+  ...(supportsTaskbarFlash() ? [{ id: 'taskbar-flash', tab: 'notify', titleKey: 'notify.flash.title', descKey: 'notify.flash.turnComplete', keywords: 'flash taskbar windows 任务栏 闪烁 轮次完成 申请权限 等待回复' }] : []),
   { id: 'notify-turn', tab: 'notify', titleKey: 'notify.desktop.turnComplete', descKey: 'notify.desktop.turnCompleteDesc', keywords: 'notification desktop turn complete 桌面 通知 完成 提醒' },
   { id: 'notify-approval', tab: 'notify', titleKey: 'notify.desktop.approval', descKey: 'notify.desktop.approvalDesc', keywords: 'notification permission approval 权限 批准 审批 通知' },
   { id: 'notify-question', tab: 'notify', titleKey: 'notify.desktop.question', descKey: 'notify.desktop.questionDesc', keywords: 'notification question plan 提问 问题 通知' },
@@ -65,12 +74,13 @@ const DETAIL_LABELS = {
   'archive-cleaner': ['archive.dryRun.title', 'archive.grace.title', 'archive.interval.title'],
 }
 
-export function filterSettingsSearch(query, translate = t) {
+export function filterSettingsSearch(query, translate = t, hasConnectors = true) {
   const raw = typeof query === 'string' ? query.trim().toLowerCase() : ''
   if (!raw) return []
   const tokens = raw.split(/\s+/).filter(Boolean)
   const results = []
   for (const item of SETTINGS_SEARCH_INDEX) {
+    if (item.id === 'connector-monitor' && !hasConnectors) continue
     const title = translate(item.titleKey, { range: '3081–3090', n: '' }).replace(/（\s*）|\(\s*\)/g, '').trim()
     const desc = translate(item.descKey, { range: '3081–3090', n: '' })
     const summary = Object.hasOwn(FEATURE_SCENES, item.id) ? translate(`demo.${item.id}`) : ''
@@ -114,6 +124,7 @@ function highlightMatchingSetting(container, targetTitle) {
 }
 
 export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore, effortStore, notifyStore, polishStore, presetsStore, hostSync) {
+  const connectors = connectorAvailability(ctx)
   if (!React || typeof React.createElement !== 'function') {
     return () => null
   }
@@ -168,7 +179,10 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
 
     const trimmedQuery = query.trim()
     const isSearching = trimmedQuery.length > 0
-    const searchResults = isSearching ? filterSettingsSearch(trimmedQuery, t) : []
+    const hasConnectors = React.useSyncExternalStore
+      ? React.useSyncExternalStore(connectors.subscribe, connectors.getSnapshot)
+      : connectors.getSnapshot()
+    const searchResults = isSearching ? filterSettingsSearch(trimmedQuery, t, hasConnectors) : []
 
     // Use the host's existing scroll column; adding another would trap wheel events.
     useLayout(() => {
@@ -265,7 +279,7 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
             ),
           ),
       )
-      : ({ about: h(AboutDshTab), context: h(ContextRulesTab), notify: h(NotifySoundTab), general: h(GeneralTab, { state, disclose }) })[activeTab]
+      : ({ about: h(AboutDshTab), context: h(ContextRulesTab), notify: h(NotifySoundTab), general: h(GeneralTab, { state, disclose, hasConnectors }) })[activeTab]
 
     return h(
       'div',

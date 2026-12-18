@@ -9,11 +9,19 @@
 //   3. User questions (`pendingInteraction` kind question)
 // - Built-in Web Audio API synthesized chimes + custom local audio files (~/.dsh/tweakeroo/sounds/).
 
-import { apiOrigin, serviceOf } from '../core/services.js'
+import { apiOrigin, apiPost, serviceOf } from '../core/services.js'
 import { t } from '../core/i18n.js'
 
 export const TWEAKEROO_NOTIFY_SOUND_KEY = 'dsh-tweakeroo:notify-sound'
 export const SOUNDS_API_ROUTE = '/plugins/tweakeroo/sounds'
+
+export function supportsTaskbarFlash(win = globalThis.window) {
+  return !!win?.__DSH_HOST_PATHS__ && /^Win/i.test(win.navigator?.platform ?? '')
+}
+
+function requestTaskbarFlash(event) {
+  if (supportsTaskbarFlash()) void apiPost('/plugins/tweakeroo/taskbar-flash', { event }).catch(() => {})
+}
 
 export const BUILTIN_SOUND_IDS = Object.freeze([
   'none',
@@ -26,6 +34,9 @@ export const BUILTIN_SOUND_IDS = Object.freeze([
 ])
 
 export const DEFAULT_NOTIFY_SOUND_SETTINGS = Object.freeze({
+  turnCompleteFlash: false,
+  approvalFlash: false,
+  questionFlash: false,
   turnCompleteNotify: 'off', // 'off' | 'unfocused' | 'always'
   approvalNotify: 'off',     // 'off' | 'unfocused' | 'always'
   questionNotify: 'off',     // 'off' | 'unfocused' | 'always'
@@ -65,6 +76,9 @@ export function parseNotifySoundSettings(raw) {
       turnCompleteNotify: sanitizeNotifyMode(parsed.turnCompleteNotify),
       approvalNotify: sanitizeNotifyMode(parsed.approvalNotify),
       questionNotify: sanitizeNotifyMode(parsed.questionNotify),
+      turnCompleteFlash: parsed.turnCompleteFlash === true,
+      approvalFlash: parsed.approvalFlash === true,
+      questionFlash: parsed.questionFlash === true,
       soundTrigger: sanitizeSoundTrigger(parsed.soundTrigger),
       soundVolume: Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : 0.7,
       soundTurnComplete: sanitizeSoundId(parsed.soundTurnComplete),
@@ -86,6 +100,7 @@ export function hasAnyNotifyOrSoundEnabled(cfg) {
   return cfg.turnCompleteNotify !== 'off'
     || cfg.approvalNotify !== 'off'
     || cfg.questionNotify !== 'off'
+    || cfg.turnCompleteFlash || cfg.approvalFlash || cfg.questionFlash
     || soundActive
 }
 
@@ -337,6 +352,7 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
   const playFn = typeof hooks.playSound === 'function' ? hooks.playSound : playNotificationSound
   const notifyFn = typeof hooks.sendNotification === 'function' ? hooks.sendNotification : sendDesktopNotification
   const unfocusedFn = typeof hooks.isUnfocused === 'function' ? hooks.isUnfocused : isWindowUnfocused
+  const flashFn = hooks.flashTaskbar ?? requestTaskbarFlash
 
   let disposed = false
   let unsubStatus = null
@@ -355,6 +371,7 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
   function handleEvent(eventType, sessionId) {
     const cfg = notifyStore.getSnapshot()
     const unfocused = unfocusedFn()
+    if (unfocused && cfg[`${eventType}Flash`] === true) flashFn(eventType)
 
     // 1. Desktop Notification
     const notifyMode = eventType === 'turnComplete'

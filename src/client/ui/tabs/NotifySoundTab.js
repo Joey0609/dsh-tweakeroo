@@ -7,6 +7,7 @@ import {
   SOUNDS_API_ROUTE,
   playNotificationSound,
   sendDesktopNotification,
+  supportsTaskbarFlash,
 } from '../../features/notify-sound.js'
 
 function formatSize(bytes) {
@@ -262,6 +263,18 @@ export function createNotifySoundTab(R, ui, notifyStore) {
               patch({ questionNotify })
             },
           }),
+        }),
+      ),
+
+      supportsTaskbarFlash() && h(SettingCard, null,
+        h('div', { style: { padding: '12px 16px 6px', fontSize: 13, fontWeight: 600 } }, t('notify.flash.title')),
+        ...['turnComplete', 'approval', 'question'].map((event, index) => {
+          const title = t(`notify.flash.${event}`)
+          const key = `${event}Flash`
+          return h(R.Fragment, { key }, index > 0 && h(Divider), h(SettingRow, {
+            title,
+            control: h(ToggleSwitch, { checked: cfg[key] === true, ariaLabel: title, onChange: value => patch({ [key]: value }) }),
+          }))
         }),
       ),
 

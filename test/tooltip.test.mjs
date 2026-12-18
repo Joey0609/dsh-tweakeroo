@@ -11,7 +11,7 @@ import { bindLocale, t } from '../src/client/core/i18n.js'
 
 test('every General root has one demo in both languages; child rows have none', () => {
   const expected = SETTINGS_SEARCH_INDEX.filter(item => item.tab === 'general' && !item.group).map(item => item.id).sort()
-  assert.equal(expected.length, 17)
+  assert.equal(expected.length, 23)
   assert.deepEqual(Object.keys(FEATURE_SCENES).sort(), expected)
   const R = { ...createFakeReact(), useId: () => 'demo-id', useLayoutEffect() {} }
   const ui = createBasicPrimitives(R)
@@ -32,7 +32,11 @@ test('every General root has one demo in both languages; child rows have none', 
       visit(node.children)
     }
     try {
-      visit(GeneralTab({ state: {}, disclose: id => ({ id, open: false }) }))
+      visit(GeneralTab({ state: { connectorMonitor: true }, hasConnectors: false, disclose: id => ({ id, open: false }) }))
+      assert.ok(!texts.includes(t('general.connectorMonitor.title')))
+      assert.deepEqual(buttons.map(node => node.props['data-tweakeroo-demo']).sort(), expected.filter(id => id !== 'connector-monitor'))
+      buttons.length = texts.length = 0
+      visit(GeneralTab({ state: {}, hasConnectors: true, disclose: id => ({ id, open: false }) }))
       assert.deepEqual(buttons.map(node => node.props['data-tweakeroo-demo']).sort(), expected)
       for (const button of buttons) {
         const id = button.props['data-tweakeroo-demo']
@@ -105,6 +109,12 @@ test('new General scenes animate offline, rewind cleanly and leave a legible red
   t.mock.method(globalThis, 'fetch', () => assert.fail('offline preview must not access the network'))
   const cases = [
     ['quick-attach', '销售数据.csv', 'Sales.csv'],
+    ['smart-list', '运行测试', 'Run tests'],
+    ['cache-hit', '96.35%', '96.35%'],
+    ['archive-delete', '永久删除', 'Delete permanently'],
+    ['connector-monitor', '已连接 · 12 个工具', 'Connected · 12 tools'],
+    ['session-find', '2/2', '2/2'],
+    ['enter-newline', '再运行测试', 'Then run tests'],
     ['time-context', '未注入时间信息', 'No date included'],
     ['session-search', '界面草图', 'UI mockups'],
     ['selection-followup', '存活时间', 'how long a cache entry lasts'],
@@ -121,6 +131,10 @@ test('new General scenes animate offline, rewind cleanly and leave a legible red
     const stop = mountFeatureDemo(host, id, english)
     step(0)
     const before = visible(host)
+    if (id === 'archive-delete') {
+      assert.ok(before.includes(english ? 'Unarchive' : '取消归档'))
+      assert.ok(!before.includes(english ? en : zh))
+    }
     step(1250)
     assert.notEqual(visible(host), before, id)
     step(2250)
@@ -155,6 +169,12 @@ test('only the hovered or pinned workspace shows a pin, including reorder and re
     }
   }
   step(0); idle()
+  const actions = groups[3].firstElementChild.children.at(-2)
+  assert.equal(actions.style.display, 'none')
+  step(500) // Pointer inside the row but still outside the pin.
+  assert.equal(actions.style.display, 'grid')
+  assert.equal(pins[3].style.opacity, '1')
+  assert.equal(pins[3].style.color, WORKSPACE_PIN_IDLE)
   step(850)
   assert.deepEqual(pins.map(pin => pin.style.opacity), ['0', '0', '0', '1', '0'])
   assert.equal(pins[3].style.color, WORKSPACE_PIN_HOVER)
@@ -162,6 +182,7 @@ test('only the hovered or pinned workspace shows a pin, including reorder and re
   step(1000)
   assert.match(pins[3].innerHTML, /href="#dsw-icon-pin-fill-regular"/)
   step(1600)
+  assert.equal(actions.style.display, 'none')
   assert.deepEqual(pins.map(pin => pin.style.opacity), ['0', '0', '0', '1', '0'])
   assert.equal(groups[3].style.transform, 'translateY(-96px)')
   assert.equal(pins[3].style.color, WORKSPACE_PIN_IDLE)

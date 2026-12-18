@@ -75,7 +75,8 @@ export function createWorkspaceScene(root, id, en) {
     if (pin) {
       const arrow = icon(header, 'triangle-right-fill', 'M6 4L11 8L6 12Z')
       arrow.style.cssText += `order:-1;color:${muted};fill:currentColor;`
-      const actions = add(header, flex + `gap:12px;color:${muted};`)
+      // All three action centers are 28px apart, independent of the sidebar label gap.
+      const actions = add(header, `display:grid;grid-template-columns:repeat(2,16px);place-items:center;gap:12px;margin-inline-end:calc(12px - var(--dsh-sidebar-label-gap,8px));color:${WORKSPACE_PIN_IDLE};`)
       icon(actions, 'ellipsis-outline', 'M3 8h.5M7.75 8h.5M12.5 8h.5', 16)
       icon(actions, 'new-chat-outline', 'M8 2H3Q2 2 2 3V13Q2 14 3 14H13Q14 14 14 13V8M6 10L6.5 8L13 1.5L14.5 3L8 9.5Z', 14)
       const outline = workspacePinSvg(false, document)
@@ -90,7 +91,10 @@ export function createWorkspaceScene(root, id, en) {
       const button = buttons[target]
       let wasPinned = false
       update = p => {
-        const over = p >= .21 && p < .43
+        const move = ease(p, .06, .31)
+        const x = 208 + 126 * move
+        const y = 157 - 35 * move
+        const over = y < top + (target + 1) * height && p < .43
         const pinned = p >= .39
         button.style.opacity = over || pinned ? '1' : '0'
         if (pinned !== wasPinned) {
@@ -98,12 +102,12 @@ export function createWorkspaceScene(root, id, en) {
           wasPinned = pinned
         }
         glyph.style.display = over ? 'none' : 'flex'
-        arrow.style.display = actions.style.display = over ? 'flex' : 'none'
+        arrow.style.display = over ? 'flex' : 'none'
+        actions.style.display = over ? 'grid' : 'none'
         header.style.background = over ? hover : 'transparent'
-        const move = ease(p, .06, .31)
-        button.style.color = over && move > .905 ? WORKSPACE_PIN_HOVER : WORKSPACE_PIN_IDLE
+        button.style.color = over && x >= 334 - 12 ? WORKSPACE_PIN_HOVER : WORKSPACE_PIN_IDLE
         // Right inset 8px + half the 16px slot, independent of the hover actions.
-        pointer(208 + 126 * move, 157 - 35 * move, Math.max(0, 1 - Math.abs(p - .39) / .045), 1 - ease(p, .39, .43))
+        pointer(x, y, Math.max(0, 1 - Math.abs(p - .39) / .045), 1 - ease(p, .39, .43))
       }
     } else {
       const titles = en ? ['Refine navigation', 'Sync offline notes'] : ['调整导航布局', '同步离线笔记']
