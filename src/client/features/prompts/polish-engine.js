@@ -22,18 +22,24 @@ export const DEFAULT_PROMPT_POLISH_SETTINGS = Object.freeze({
   customInstruction: '',
 })
 
+function normalizePromptPolishSettings(parsed) {
+  if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_PROMPT_POLISH_SETTINGS }
+  return {
+    enabled: parsed.enabled === true,
+    style: VALID_POLISH_STYLES.has(parsed.style) ? parsed.style : DEFAULT_PROMPT_POLISH_SETTINGS.style,
+    provider: typeof parsed.provider === 'string' ? parsed.provider.trim() : '',
+    model: typeof parsed.model === 'string' ? parsed.model.trim() : '',
+    customInstruction: typeof parsed.customInstruction === 'string' ? parsed.customInstruction.slice(0, 800) : '',
+  }
+}
+
+/**
+ * Parse serialized prompt-polish preferences, falling back to defaults.
+ */
 export function parsePromptPolishSettings(raw) {
   if (typeof raw !== 'string' || raw.trim() === '') return { ...DEFAULT_PROMPT_POLISH_SETTINGS }
   try {
-    const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_PROMPT_POLISH_SETTINGS }
-    return {
-      enabled: parsed.enabled === true,
-      style: VALID_POLISH_STYLES.has(parsed.style) ? parsed.style : DEFAULT_PROMPT_POLISH_SETTINGS.style,
-      provider: typeof parsed.provider === 'string' ? parsed.provider.trim() : '',
-      model: typeof parsed.model === 'string' ? parsed.model.trim() : '',
-      customInstruction: typeof parsed.customInstruction === 'string' ? parsed.customInstruction.slice(0, 800) : '',
-    }
+    return normalizePromptPolishSettings(JSON.parse(raw))
   } catch {
     return { ...DEFAULT_PROMPT_POLISH_SETTINGS }
   }
@@ -59,7 +65,7 @@ export function createPromptPolishStore(storage, win) {
 
   function update(patch) {
     if (disposed || !patch || typeof patch !== 'object') return current
-    const next = parsePromptPolishSettings(JSON.stringify({ ...current, ...patch }))
+    const next = normalizePromptPolishSettings({ ...current, ...patch })
     if (JSON.stringify(next) === JSON.stringify(current)) return current
     current = next
     if (storage && typeof storage.setItem === 'function') {

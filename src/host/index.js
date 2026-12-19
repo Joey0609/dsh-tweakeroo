@@ -111,8 +111,7 @@ export function apply(ctx, config = {}) {
       safePatch.clientPrefs = merged
       delete safePatch.clientPrefsPatch
     }
-    const next = normalizeHostSettings({ ...state, ...safePatch })
-    state = saveHostSettings(next, settingsPath)
+    state = saveHostSettings({ ...state, ...safePatch }, settingsPath)
     monitor.sync(state)
     return state
   }

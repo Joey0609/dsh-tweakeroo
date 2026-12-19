@@ -116,41 +116,25 @@ function normalizeClientPrefs(value) {
  * Normalize raw host settings into a complete, validated configuration object.
  */
 export function normalizeHostSettings(input) {
-  if (!input || typeof input !== 'object') {
-    return {
-      removeTimeContext: DEFAULT_HOST_SETTINGS.removeTimeContext,
-      timeContextMode: DEFAULT_HOST_SETTINGS.timeContextMode,
-      disabledSections: [],
-      disabledContexts: [],
-      customRules: [],
-      disabledSkills: [],
-      disabledTools: [],
-      tempWorkspaceDir: '',
-      autoArchiveCleaner: { ...DEFAULT_ARCHIVE_CLEANER },
-      clientPrefs: {},
-    }
-  }
-  const timeContextMode = normalizeTimeContextMode(input)
+  const src = input && typeof input === 'object' ? input : {}
+  const timeContextMode = normalizeTimeContextMode(src)
   return {
-/**
- * Load and normalize host settings from disk, falling back to defaults if missing or invalid.
- */
     removeTimeContext: timeContextMode === 'remove',
     timeContextMode,
-    disabledSections: uniqueStringList(input.disabledSections),
-    disabledContexts: uniqueStringList(input.disabledContexts),
-    customRules: normalizeCustomRules(input.customRules),
-    disabledSkills: uniqueStringList(input.disabledSkills),
-    disabledTools: uniqueStringList(input.disabledTools),
-    tempWorkspaceDir: typeof input.tempWorkspaceDir === 'string' ? input.tempWorkspaceDir.trim() : '',
-    autoArchiveCleaner: normalizeArchiveCleaner(input.autoArchiveCleaner),
-/**
- * Normalize and persist host settings atomically via a temporary file rename.
- */
-    clientPrefs: normalizeClientPrefs(input.clientPrefs),
+    disabledSections: uniqueStringList(src.disabledSections),
+    disabledContexts: uniqueStringList(src.disabledContexts),
+    customRules: normalizeCustomRules(src.customRules),
+    disabledSkills: uniqueStringList(src.disabledSkills),
+    disabledTools: uniqueStringList(src.disabledTools),
+    tempWorkspaceDir: typeof src.tempWorkspaceDir === 'string' ? src.tempWorkspaceDir.trim() : '',
+    autoArchiveCleaner: normalizeArchiveCleaner(src.autoArchiveCleaner),
+    clientPrefs: normalizeClientPrefs(src.clientPrefs),
   }
 }
 
+/**
+ * Load and normalize host settings from disk, falling back to defaults if missing or invalid.
+ */
 export function loadHostSettings(filePath = defaultSettingsPath()) {
   try {
     const raw = readFileSync(filePath, 'utf8')
@@ -160,6 +144,9 @@ export function loadHostSettings(filePath = defaultSettingsPath()) {
   }
 }
 
+/**
+ * Normalize and persist host settings atomically via a temporary file rename.
+ */
 export function saveHostSettings(settings, filePath = defaultSettingsPath()) {
   const normalized = normalizeHostSettings(settings)
   mkdirSync(dirname(filePath), { recursive: true })

@@ -136,13 +136,12 @@ export function createAboutDshTab(R, ui) {
 
     const handleCopyCommand = (version) => {
       const clean = String(version || '').replace(/^v/i, '')
-      if (!clean) return
+      if (!clean || !navigator?.clipboard?.writeText) return
       const cmd = `npm i -g @deepseek-ai/dsh@${clean}`
-      try {
-        navigator?.clipboard?.writeText?.(cmd)
+      navigator.clipboard.writeText(cmd).then(() => {
         setCopiedCmd(true)
         setTimeout(() => setCopiedCmd(false), 1600)
-      } catch { /* ignore */ }
+      }, () => {})
     }
 
     const handleInstallSelected = async () => {

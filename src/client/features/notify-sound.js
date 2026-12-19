@@ -66,25 +66,31 @@ function sanitizeSoundId(val) {
   return 'none'
 }
 
+function normalizeNotifySoundSettings(parsed) {
+  if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_NOTIFY_SOUND_SETTINGS }
+  const vol = Number(parsed.soundVolume)
+  return {
+    turnCompleteNotify: sanitizeNotifyMode(parsed.turnCompleteNotify),
+    approvalNotify: sanitizeNotifyMode(parsed.approvalNotify),
+    questionNotify: sanitizeNotifyMode(parsed.questionNotify),
+    turnCompleteFlash: parsed.turnCompleteFlash === true,
+    approvalFlash: parsed.approvalFlash === true,
+    questionFlash: parsed.questionFlash === true,
+    soundTrigger: sanitizeSoundTrigger(parsed.soundTrigger),
+    soundVolume: Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : 0.7,
+    soundTurnComplete: sanitizeSoundId(parsed.soundTurnComplete),
+    soundApproval: sanitizeSoundId(parsed.soundApproval),
+    soundQuestion: sanitizeSoundId(parsed.soundQuestion),
+  }
+}
+
+/**
+ * Parse serialized notification and sound preferences, falling back to defaults.
+ */
 export function parseNotifySoundSettings(raw) {
   if (!raw || typeof raw !== 'string') return { ...DEFAULT_NOTIFY_SOUND_SETTINGS }
   try {
-    const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_NOTIFY_SOUND_SETTINGS }
-    const vol = Number(parsed.soundVolume)
-    return {
-      turnCompleteNotify: sanitizeNotifyMode(parsed.turnCompleteNotify),
-      approvalNotify: sanitizeNotifyMode(parsed.approvalNotify),
-      questionNotify: sanitizeNotifyMode(parsed.questionNotify),
-      turnCompleteFlash: parsed.turnCompleteFlash === true,
-      approvalFlash: parsed.approvalFlash === true,
-      questionFlash: parsed.questionFlash === true,
-      soundTrigger: sanitizeSoundTrigger(parsed.soundTrigger),
-      soundVolume: Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : 0.7,
-      soundTurnComplete: sanitizeSoundId(parsed.soundTurnComplete),
-      soundApproval: sanitizeSoundId(parsed.soundApproval),
-      soundQuestion: sanitizeSoundId(parsed.soundQuestion),
-    }
+    return normalizeNotifySoundSettings(JSON.parse(raw))
   } catch {
     return { ...DEFAULT_NOTIFY_SOUND_SETTINGS }
   }
@@ -122,7 +128,7 @@ export function createNotifySoundStore(storage, win) {
   }
 
   function update(patch) {
-    const merged = parseNotifySoundSettings(JSON.stringify({ ...current, ...(patch || {}) }))
+    const merged = normalizeNotifySoundSettings({ ...current, ...(patch || {}) })
     if (JSON.stringify(merged) === JSON.stringify(current)) return current
     current = merged
     if (storage && typeof storage.setItem === 'function') {
@@ -264,15 +270,15 @@ function scheduleBuiltinSound(audioCtx, soundId, vol) {
   }
 }
 
+/**
+ * Play a built-in Web Audio chime or uploaded custom sound file at the given volume.
+ */
 export function playNotificationSound(soundId, volume = 0.7) {
   if (!soundId || soundId === 'none') return false
   const vol = Math.max(0, Math.min(1, Number.isFinite(Number(volume)) ? Number(volume) : 0.7))
   if (vol <= 0) return false
 
   if (soundId.startsWith('custom:')) {
-/**
- * Play a built-in Web Audio chime or uploaded custom sound file at the given volume.
- */
     if (typeof Audio === 'undefined') return false
     const filename = soundId.slice('custom:'.length)
     if (!filename) return false
@@ -342,12 +348,12 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
 
   function resolveUiSessionStatus(targetCtx) {
     try {
-      const uis = serviceOf(targetCtx, 'uiSession')
-      if (!uis) return null
-      const src = uis.sessionStatus
-      if (src && typeof src.subscribe === 'function' && typeof src.getSnapshot === 'function') return src
-    } catch { /* uiSession not injected on this context */ }
-    return null
+      const src = serviceOf(targetCtx, 'uiSession')?.sessionStatus
+      return src && typeof src.subscribe === 'function' && typeof src.getSnapshot === 'function' ? src : null
+    } catch {
+      // Cordis throws when accessing uiSession.sessionStatus on a context without inject.
+      return null
+    }
   }
 
   let statusSource = resolveUiSessionStatus(ctx)

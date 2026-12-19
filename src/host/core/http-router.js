@@ -253,6 +253,15 @@ export function registerHttpRoutes(webServer, {
         sendJson(res, 200, { ok: true, ...tempWorkspaceSvc.info() })
         return
       }
+      if (body.action === 'ensure-dir') {
+        try {
+          const ensured = tempWorkspaceSvc.ensureDir(body.dir)
+          sendJson(res, 200, { ok: true, ...ensured })
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err?.message || 'invalid temp workspace directory' })
+        }
+        return
+      }
       const allocated = tempWorkspaceSvc.allocate()
       sendJson(res, 200, { ok: true, ...allocated })
       return

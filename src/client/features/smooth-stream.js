@@ -30,26 +30,32 @@ const FADE_BUCKETS = 12
 const FADE_DURATION_MS = 280
 const FADE_STYLE_ATTR = 'data-dsh-tweakeroo-fade-style'
 
+function normalizeSmoothStreamSettings(p) {
+  if (!p || typeof p !== 'object') return { ...DEFAULT_SMOOTH_STREAM_SETTINGS }
+  return {
+    enabled: p.enabled === true,
+    preset: p.preset === 'realtime' || p.preset === 'balanced' || p.preset === 'silky'
+      ? p.preset
+      : DEFAULT_SMOOTH_STREAM_SETTINGS.preset,
+    logarithmicFade: typeof p.logarithmicFade === 'boolean'
+      ? p.logarithmicFade
+      : DEFAULT_SMOOTH_STREAM_SETTINGS.logarithmicFade,
+    controlScroll: p.controlScroll === true,
+    thinkRunning: p.thinkRunning === 'collapsed' ? 'collapsed' : 'expanded',
+    thinkSettled: p.thinkSettled === 'expanded' ? 'expanded' : 'collapsed',
+    motionPreference: p.motionPreference === 'force-smooth' || p.motionPreference === 'force-reduced'
+      ? p.motionPreference
+      : 'auto',
+  }
+}
+
+/**
+ * Parse serialized smooth-stream preferences, falling back to defaults.
+ */
 export function parseSmoothStreamSettings(raw) {
   if (typeof raw !== 'string' || raw.trim() === '') return { ...DEFAULT_SMOOTH_STREAM_SETTINGS }
   try {
-    const p = JSON.parse(raw)
-    if (!p || typeof p !== 'object') return { ...DEFAULT_SMOOTH_STREAM_SETTINGS }
-    return {
-      enabled: p.enabled === true,
-      preset: p.preset === 'realtime' || p.preset === 'balanced' || p.preset === 'silky'
-        ? p.preset
-        : DEFAULT_SMOOTH_STREAM_SETTINGS.preset,
-      logarithmicFade: typeof p.logarithmicFade === 'boolean'
-        ? p.logarithmicFade
-        : DEFAULT_SMOOTH_STREAM_SETTINGS.logarithmicFade,
-      controlScroll: p.controlScroll === true,
-      thinkRunning: p.thinkRunning === 'collapsed' ? 'collapsed' : 'expanded',
-      thinkSettled: p.thinkSettled === 'expanded' ? 'expanded' : 'collapsed',
-      motionPreference: p.motionPreference === 'force-smooth' || p.motionPreference === 'force-reduced'
-        ? p.motionPreference
-        : 'auto',
-    }
+    return normalizeSmoothStreamSettings(JSON.parse(raw))
   } catch {
     return { ...DEFAULT_SMOOTH_STREAM_SETTINGS }
   }
@@ -74,7 +80,7 @@ export function createSmoothStreamStore(storage, win) {
 
   function update(patch) {
     if (!patch || typeof patch !== 'object') return
-    const next = parseSmoothStreamSettings(JSON.stringify({ ...current, ...patch }))
+    const next = normalizeSmoothStreamSettings({ ...current, ...patch })
     const changed = Object.keys(DEFAULT_SMOOTH_STREAM_SETTINGS).some((k) => next[k] !== current[k])
     if (!changed) return
     current = next

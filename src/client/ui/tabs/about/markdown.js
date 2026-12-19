@@ -205,13 +205,13 @@ export function DeepSeekWhaleLogo(R) {
       'aria-hidden': 'true',
       style: { display: 'block' },
     },
-/**
- * Fetch recent DSH releases directly from the GitHub API when the Host route fails.
- */
     h('path', { d: DEEPSEEK_LOGO_PATH, fill: 'currentColor' }),
   )
 }
 
+/**
+ * Fetch recent DSH releases directly from the GitHub API when the Host route fails.
+ */
 async function fetchReleasesDirectFallback() {
   if (typeof fetch !== 'function') return []
   try {

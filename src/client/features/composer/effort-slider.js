@@ -234,12 +234,26 @@ function starDelayFor(index, duration) {
   return -((phase + jitter) % 1) * duration
 }
 
+function mixRgb(from, to, t) {
+  const k = clamp01(t)
+  return [
+    Math.round(from[0] + (to[0] - from[0]) * k),
+    Math.round(from[1] + (to[1] - from[1]) * k),
+    Math.round(from[2] + (to[2] - from[2]) * k),
+  ]
+}
+
 function rgbStr(c) {
   return `rgb(${c[0]}, ${c[1]}, ${c[2]})`
 }
 
-function fillBackgroundFor(pal) {
-  return `linear-gradient(90deg, ${rgbStr(pal.start)} 0%, ${rgbStr(pal.start)} 33.3%, ${rgbStr(pal.mid)} 66.7%, ${rgbStr(pal.end)} 100%)`
+function fillBackgroundFor(pct, pal) {
+  const t = clamp01(pct)
+  let endRgb
+  if (t <= ENERGY_START) endRgb = pal.start
+  else if (t <= ENERGY_END) endRgb = mixRgb(pal.start, pal.mid, (t - ENERGY_START) / (ENERGY_END - ENERGY_START))
+  else endRgb = mixRgb(pal.mid, pal.end, (t - ENERGY_END) / (1 - ENERGY_END))
+  return `linear-gradient(90deg, ${rgbStr(pal.start)}, ${rgbStr(endRgb)})`
 }
 
 function energyFor(pct) {
@@ -268,13 +282,11 @@ export function effortSliderCss() {
   const fillRadius = `border-radius:${KNOB_RADIUS}px 0 0 ${KNOB_RADIUS}px`
   return [
     `.${WIDGET_CLASS}{box-sizing:border-box;width:100%;padding:2px 10px 8px 10px;user-select:none;-webkit-user-select:none;touch-action:none}`,
-    `.tces-track{position:relative;box-sizing:border-box;width:100%;height:${TRACK_HEIGHT}px;border-radius:999px;background:var(--dsw-alias-border-l1,rgba(32,34,44,.86));cursor:pointer;touch-action:none;user-select:none}`,
-    `.tces-track::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:0 0 16px rgba(var(--tces-glow,168,85,247),.52);opacity:0;transition:opacity 200ms ease}`,
-    `.${WIDGET_CLASS}[data-energy="1"] .tces-track::before{opacity:var(--tces-energy,0)}`,
-    `.${WIDGET_CLASS}[data-dragging="1"] .tces-track::before,.${WIDGET_CLASS}[data-dragging="1"] .tces-energy,.${WIDGET_CLASS}[data-dragging="1"] .tces-stars{transition:none}`,
-    `.tces-visuals{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--tces-fill-edge,14px)) 0 0);pointer-events:none;border-radius:999px;will-change:clip-path;transform:translateZ(0)}`,
-    `.tces-fill{position:absolute;inset:0;${fillRadius};background-size:100% 100%;background-repeat:no-repeat}`,
-    `.tces-energy{position:absolute;inset:0;${fillRadius};overflow:hidden;opacity:var(--tces-energy,0);transition:opacity .2s ease;background-size:100% 100%;background-repeat:no-repeat}`,
+    `.tces-track{position:relative;box-sizing:border-box;width:100%;height:${TRACK_HEIGHT}px;border-radius:999px;background:var(--dsw-alias-border-l1,rgba(32,34,44,.86));cursor:pointer;touch-action:none;user-select:none;transition:box-shadow 200ms ease}`,
+    `.${WIDGET_CLASS}[data-energy="1"] .tces-track{box-shadow:0 0 calc(var(--tces-energy,0) * 16px) rgba(var(--tces-glow,168,85,247),.52)}`,
+    `.tces-visuals{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--tces-fill-edge,14px)) 0 0);pointer-events:none;border-radius:999px}`,
+    `.tces-fill{position:absolute;inset:0;${fillRadius};background-size:var(--tces-fill-edge,14px) 100%;background-repeat:no-repeat}`,
+    `.tces-energy{position:absolute;inset:0;${fillRadius};overflow:hidden;opacity:var(--tces-energy,0);transition:opacity .2s ease;background-size:var(--tces-fill-edge,14px) 100%;background-repeat:no-repeat}`,
     `.tces-energy-sweep{position:absolute;inset:0;background:linear-gradient(100deg,transparent 18%,rgba(255,255,255,.30) 50%,transparent 82%);transform:translateX(100%);animation:tces-sweep 2.4s linear infinite}`,
     `.tces-stars{position:absolute;inset:0;${fillRadius};overflow:hidden;transition:opacity .2s ease}`,
     `.tces-star{position:absolute;left:0;right:0;height:3px;margin-top:-1.5px;pointer-events:none;animation-name:tces-star-sweep;animation-timing-function:linear;animation-iteration-count:infinite}`,
@@ -296,13 +308,13 @@ export function effortSliderCss() {
     `.tces-burst{position:absolute;left:var(--tces-live-knob,14px);margin-left:${-KNOB_RADIUS}px;top:50%}`,
     `.tces-burst i{position:absolute;width:6px;height:6px;margin:-3px;background:radial-gradient(circle,#fffef4 20%,#ffdf99 55%,#ffb961 100%);clip-path:polygon(50% 0,61% 37%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 37%);opacity:0}`,
     `.tces-burst i:nth-child(3){width:8px;height:8px;margin:-4px}`,
-    `.tces-knob-motion{position:absolute;inset:0 ${KNOB_RADIUS}px;pointer-events:none;will-change:transform;transition:transform 170ms cubic-bezier(0.25,1.15,0.5,1)}`,
+    `.tces-knob-motion{position:absolute;inset:0 ${KNOB_RADIUS}px;pointer-events:none;transition:transform 170ms cubic-bezier(0.25,1.15,0.5,1)}`,
     `.tces-knob{position:absolute;top:50%;left:0;width:${KNOB_SIZE}px;height:${KNOB_SIZE}px;margin:${-KNOB_RADIUS}px 0 0 ${-KNOB_RADIUS}px;border-radius:50%;background:#ffffff;box-shadow:0 1px 5px rgba(0,0,0,.34),0 0 0 .5px rgba(0,0,0,.06);pointer-events:none}`,
     `.${WIDGET_CLASS}[data-knob="pill"] .tces-knob{width:${KNOB_SIZE}px;height:${KNOB_SIZE - 2}px;margin:${-(KNOB_RADIUS - 1)}px 0 0 ${-KNOB_RADIUS}px;border-radius:10px}`,
     `.${WIDGET_CLASS}[data-knob="diamond"] .tces-knob{width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:5px;transform:rotate(45deg)}`,
     '@keyframes tces-star-sweep{0%{transform:translate3d(0,0,0);opacity:0}6%{opacity:1}94%{opacity:1}100%{transform:translate3d(-100%,0,0);opacity:0}}',
     '@keyframes tces-sweep{0%{transform:translateX(100%)}100%{transform:translateX(-100%)}}',
-    '@keyframes tces-glint{0%,68%,100%{scale:1}84%{scale:1.45}}',
+    '@keyframes tces-glint{0%,68%,100%{scale:1;filter:brightness(.92)}84%{scale:1.45;filter:brightness(1.35) drop-shadow(0 0 2px #fff)}}',
     '@keyframes tces-glint-rays{0%,68%,100%{opacity:0}84%{opacity:.78}}',
   ].join('\n')
 }
@@ -533,6 +545,7 @@ export function buildStarfieldWidget(manual = false) {
     ticks: [],
     lastEffortsKey: '',
     lastAccent: '',
+    lastFillBg: '',
     lastRate: -1,
     lastValueKey: '',
     lastIdx: null,
@@ -573,12 +586,16 @@ export function createEffortPainter(getSettings, manual = false) {
     if (parts.lastAccent !== accent) {
       parts.lastAccent = accent
       widget.style.setProperty('--tces-glow', pal.glowRgb)
-      parts.fill.style.backgroundImage = fillBackgroundFor(pal)
       parts.energy.style.backgroundImage = pal.energyGrad
     }
 
     parts.visuals.style.setProperty('--tces-fill-edge', isOff ? '0px' : offset)
     parts.burstPlane.style.setProperty('--tces-live-knob', offset)
+    const fillBg = fillBackgroundFor(pct, pal)
+    if (parts.lastFillBg !== fillBg) {
+      parts.lastFillBg = fillBg
+      parts.fill.style.backgroundImage = fillBg
+    }
     parts.knobMotion.style.transform = `translateX(${(pct * 100).toFixed(3)}%)`
 
     // Tick marks for each effort level: build once per efforts list, toggle visibility in-place.

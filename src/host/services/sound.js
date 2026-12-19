@@ -44,10 +44,10 @@ function sanitizeBaseName(raw) {
   return base || 'sound'
 }
 
-export function createSoundService(dshHome = join(homedir(), '.dsh')) {
 /**
  * Create a file-backed service for listing, uploading, reading, and deleting notification sounds.
  */
+export function createSoundService(dshHome = join(homedir(), '.dsh')) {
   const soundsDir = resolve(defaultSoundsDir(dshHome))
 
   function resolveManagedFile(filename) {

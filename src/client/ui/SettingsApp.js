@@ -126,10 +126,8 @@ function highlightMatchingSetting(container, targetTitle) {
   const target = row || match.closest('[style*="border-radius"]') || match.parentElement || match
   const header = container.querySelector('[data-tweakeroo-header]')
   target.style.scrollMarginTop = `${header ? header.offsetHeight + 28 : 0}px`
-  try {
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    target.scrollIntoView?.({ behavior: reduced ? 'instant' : 'smooth', block: 'center' })
-  } catch { /* ignore */ }
+  const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+  target.scrollIntoView?.({ behavior: reduced ? 'instant' : 'smooth', block: 'center' })
   const prevTransition = target.style.transition
   const prevShadow = target.style.boxShadow
   target.style.transition = 'box-shadow 220ms ease'

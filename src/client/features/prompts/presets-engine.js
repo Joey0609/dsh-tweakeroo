@@ -30,7 +30,7 @@ function normalizeCustomPreset(raw, idx) {
   return { id, name, category, body, builtin: false, createdAt }
 }
 
-export function parsePromptPresetsSettings(raw) {
+function normalizePromptPresetsSettings(parsed) {
   const defaults = {
     enabled: false,
     showBuiltins: true,
@@ -38,25 +38,31 @@ export function parsePromptPresetsSettings(raw) {
     customPresets: [],
     pinnedIds: [],
   }
-  if (!raw || typeof raw !== 'string') return defaults
+  if (!parsed || typeof parsed !== 'object') return defaults
+  const customPresets = Array.isArray(parsed.customPresets)
+    ? parsed.customPresets.map(normalizeCustomPreset).filter(Boolean).slice(0, 200)
+    : []
+  const pinnedIds = Array.isArray(parsed.pinnedIds)
+    ? [...new Set(parsed.pinnedIds.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()))].slice(0, 200)
+    : []
+  return {
+    enabled: parsed.enabled === true,
+    showBuiltins: parsed.showBuiltins !== false,
+    insertMode: VALID_INSERT_MODES.has(parsed.insertMode) ? parsed.insertMode : 'append',
+    customPresets,
+    pinnedIds,
+  }
+}
+
+/**
+ * Parse serialized prompt-presets preferences, falling back to defaults.
+ */
+export function parsePromptPresetsSettings(raw) {
+  if (!raw || typeof raw !== 'string') return normalizePromptPresetsSettings(null)
   try {
-    const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object') return defaults
-    const customPresets = Array.isArray(parsed.customPresets)
-      ? parsed.customPresets.map(normalizeCustomPreset).filter(Boolean).slice(0, 200)
-      : []
-    const pinnedIds = Array.isArray(parsed.pinnedIds)
-      ? [...new Set(parsed.pinnedIds.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()))].slice(0, 200)
-      : []
-    return {
-      enabled: parsed.enabled === true,
-      showBuiltins: parsed.showBuiltins !== false,
-      insertMode: VALID_INSERT_MODES.has(parsed.insertMode) ? parsed.insertMode : 'append',
-      customPresets,
-      pinnedIds,
-    }
+    return normalizePromptPresetsSettings(JSON.parse(raw))
   } catch {
-    return defaults
+    return normalizePromptPresetsSettings(null)
   }
 }
 
@@ -88,7 +94,7 @@ export function createPromptPresetsStore(storage, win) {
   }
 
   const update = (patch) => {
-    const merged = parsePromptPresetsSettings(JSON.stringify({ ...current, ...(patch || {}) }))
+    const merged = normalizePromptPresetsSettings({ ...current, ...(patch || {}) })
     if (JSON.stringify(merged) === JSON.stringify(current)) return current
     return persist(merged)
   }

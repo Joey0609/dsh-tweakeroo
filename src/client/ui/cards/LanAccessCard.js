@@ -125,12 +125,11 @@ export function createLanAccessCard(R, ui) {
 
     const onCopyUrl = () => {
       const url = status?.url
-      if (!url) return
-      try {
-        navigator?.clipboard?.writeText?.(url)
+      if (!url || !navigator?.clipboard?.writeText) return
+      navigator.clipboard.writeText(url).then(() => {
         setCopied(true)
         setTimeout(() => setCopied(false), 1600)
-      } catch { /* ignore */ }
+      }, () => {})
     }
 
     const enabled = status?.enabled === true

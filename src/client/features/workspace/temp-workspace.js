@@ -50,7 +50,7 @@ export function isTempWorkspaceSessionRow(row, sessionId) {
   if (id && knownTempSessionIds.has(id)) return true
   const cwd = typeof row?.cwd === 'string' ? normalizePathForMatch(row.cwd) : ''
   if (!cwd) return false
-  if (cwd.includes('/.dsh/tweakeroo/temp-workspaces/')) return true
+  if (cwd.includes('/tweakeroo/temp-workspaces/')) return true
   for (const root of knownTempRoots) {
     if (root && (cwd === root || cwd.startsWith(`${root}/`))) return true
   }
@@ -69,7 +69,76 @@ function isCurrentSessionTempWorkspace(ctx) {
   return Boolean(current && isTempWorkspaceSessionRow(current, current.id))
 }
 
-export async function startTempWorkspaceSession(ctx, fetchFn, win) {
+function rowTimestampMs(row) {
+  const raw = row?.updatedAt ?? row?.createdAt
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw
+  if (typeof raw === 'string' && raw) {
+    const ms = Date.parse(raw)
+    if (Number.isFinite(ms)) return ms
+  }
+  return 0
+}
+
+function findReusableBlankTempSession(ctx) {
+  const sessions = serviceOf(ctx, 'sessions')
+  const byId = sessions?.list?.getSnapshot?.()?.byId
+  if (!byId || typeof byId !== 'object') return null
+
+  const wsSnap = serviceOf(ctx, 'workspaces')?.list?.getSnapshot?.()
+  const archivedRaw = wsSnap?.archivedSessionIds
+  const archivedSet = archivedRaw instanceof Set
+    ? archivedRaw
+    : new Set(Array.isArray(archivedRaw) ? archivedRaw : [])
+  const ownedSessionIds = new Set()
+  if (Array.isArray(wsSnap?.items)) {
+    for (const ws of wsSnap.items) {
+      if (Array.isArray(ws?.sessionIds)) {
+        for (const sid of ws.sessionIds) ownedSessionIds.add(sid)
+      }
+    }
+  }
+
+  let best = null
+  let bestTs = -1
+  for (const row of Object.values(byId)) {
+    if (!row || typeof row.id !== 'string' || !row.id) continue
+    if (row.blank !== true) continue
+    if (row.origin === 'subagent' || row.origin === 'side') continue
+    if (archivedSet.has(row.id) || ownedSessionIds.has(row.id)) continue
+    if (!isTempWorkspaceSessionRow(row, row.id)) continue
+    const ts = rowTimestampMs(row)
+    if (!best || ts > bestTs) {
+      best = row
+      bestTs = ts
+    }
+  }
+  return best
+}
+
+export async function startTempWorkspaceSession(ctx, fetchFn, win, { reuseBlank = true } = {}) {
+  const uiWorkspace = serviceOf(ctx, 'uiWorkspace')
+  if (reuseBlank && uiWorkspace && typeof uiWorkspace.openSession === 'function') {
+    const reusable = findReusableBlankTempSession(ctx)
+    if (reusable && typeof reusable.cwd === 'string' && reusable.cwd.trim() !== '') {
+      const ensured = await apiPost(
+        TEMP_WORKSPACE_API_ROUTE,
+        { action: 'ensure-dir', dir: reusable.cwd },
+        fetchFn,
+        win,
+      )
+      if (ensured && ensured.ok) {
+        knownTempSessionIds.add(reusable.id)
+        uiWorkspace.openSession(reusable.id)
+        return {
+          sessionId: reusable.id,
+          cwd: ensured.cwd || reusable.cwd,
+          reused: true,
+          createdDir: ensured.created === true,
+        }
+      }
+    }
+  }
+
   const allocated = await apiPost(TEMP_WORKSPACE_API_ROUTE, {}, fetchFn, win)
   if (!allocated || !allocated.ok || typeof allocated.cwd !== 'string' || allocated.cwd === '') {
     throw new Error(allocated?.error || '创建临时工作区目录失败')
@@ -84,11 +153,10 @@ export async function startTempWorkspaceSession(ctx, fetchFn, win) {
   // Passing `cwd` without `workspaceId` creates a session in DSH's "未分组" (Ungrouped) bucket.
   const sessionId = await sessions.create({ cwd: allocated.cwd })
   if (sessionId) knownTempSessionIds.add(sessionId)
-  const uiWorkspace = serviceOf(ctx, 'uiWorkspace')
   if (uiWorkspace && typeof uiWorkspace.openSession === 'function') {
     uiWorkspace.openSession(sessionId)
   }
-  return { sessionId, cwd: allocated.cwd }
+  return { sessionId, cwd: allocated.cwd, reused: false }
 }
 
 export function createTempWorkspaceContentWrapper(Inner, settingsStore) {
@@ -245,9 +313,12 @@ export function installTempWorkspaceButton(ctx, settingsStore) {
       try {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
       } catch { /* ignore */ }
-      // Already in a blank temp-workspace session -> keep it active without spawning a duplicate.
+      // Already in a blank temp-workspace session -> ensure its directory exists on disk without spawning a duplicate.
       const current = getCurrentMainSessionRow(ctx)
       if (current && current.blank === true && isTempWorkspaceSessionRow(current, current.id)) {
+        if (typeof current.cwd === 'string' && current.cwd.trim() !== '') {
+          void apiPost(TEMP_WORKSPACE_API_ROUTE, { action: 'ensure-dir', dir: current.cwd })
+        }
         return
       }
       busy = true

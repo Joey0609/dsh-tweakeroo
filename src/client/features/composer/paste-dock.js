@@ -20,24 +20,30 @@ export const DEFAULT_PASTE_DOCK_SETTINGS = Object.freeze({
   submitMode: 'inline', // 'inline' (replace 【字段N】 with pasted text on submit) | 'file-path' (replace with 【字段N：filePath】)
 })
 
+function normalizePasteDockSettings(p) {
+  if (!p || typeof p !== 'object') return { ...DEFAULT_PASTE_DOCK_SETTINGS }
+  const minChars = typeof p.minChars === 'number' && Number.isFinite(p.minChars) && p.minChars >= 50
+    ? Math.round(p.minChars)
+    : DEFAULT_PASTE_DOCK_SETTINGS.minChars
+  const minLines = typeof p.minLines === 'number' && Number.isFinite(p.minLines) && p.minLines >= 2
+    ? Math.round(p.minLines)
+    : DEFAULT_PASTE_DOCK_SETTINGS.minLines
+  return {
+    enabled: p.enabled === true,
+    minChars,
+    minLines,
+    badgeFormat: p.badgeFormat === 'bracket' ? 'bracket' : 'at-path',
+    submitMode: p.submitMode === 'file-path' ? 'file-path' : 'inline',
+  }
+}
+
+/**
+ * Parse serialized paste-dock preferences, falling back to defaults.
+ */
 export function parsePasteDockSettings(raw) {
   if (typeof raw !== 'string' || raw.trim() === '') return { ...DEFAULT_PASTE_DOCK_SETTINGS }
   try {
-    const p = JSON.parse(raw)
-    if (!p || typeof p !== 'object') return { ...DEFAULT_PASTE_DOCK_SETTINGS }
-    const minChars = typeof p.minChars === 'number' && Number.isFinite(p.minChars) && p.minChars >= 50
-      ? Math.round(p.minChars)
-      : DEFAULT_PASTE_DOCK_SETTINGS.minChars
-    const minLines = typeof p.minLines === 'number' && Number.isFinite(p.minLines) && p.minLines >= 2
-      ? Math.round(p.minLines)
-      : DEFAULT_PASTE_DOCK_SETTINGS.minLines
-    return {
-      enabled: p.enabled === true,
-      minChars,
-      minLines,
-      badgeFormat: p.badgeFormat === 'bracket' ? 'bracket' : 'at-path',
-      submitMode: p.submitMode === 'file-path' ? 'file-path' : 'inline',
-    }
+    return normalizePasteDockSettings(JSON.parse(raw))
   } catch {
     return { ...DEFAULT_PASTE_DOCK_SETTINGS }
   }
@@ -62,7 +68,7 @@ export function createPasteDockStore(storage, win) {
 
   function update(patch) {
     if (!patch || typeof patch !== 'object') return
-    const next = parsePasteDockSettings(JSON.stringify({ ...current, ...patch }))
+    const next = normalizePasteDockSettings({ ...current, ...patch })
     const changed = Object.keys(DEFAULT_PASTE_DOCK_SETTINGS).some((k) => next[k] !== current[k])
     if (!changed) return
     current = next

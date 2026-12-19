@@ -309,6 +309,139 @@ test('temp workspace allocates isolated folder and starts ungrouped session with
   }
 })
 
+test('temp workspace reuses existing blank temp session and ensures its folder exists without scanning disk', async () => {
+  const tempHome = mkdtempSync(join(tmpdir(), 'dsh-tweakeroo-tempws-reuse-'))
+  try {
+    const routes = new Map()
+    applyHost({
+      on() {},
+      emit() {},
+      effect() {},
+      inject(deps, cb) {
+        if (deps.includes('webServer')) {
+          cb({ get: () => ({ register(r) { routes.set(r.path, r); return () => {} } }) })
+        }
+      },
+    }, { dshHome: tempHome, settingsPath: join(tempHome, 'tweakeroo.json') })
+
+    const tempRoot = join(tempHome, 'tweakeroo', 'temp-workspaces')
+    const blankDir = join(tempRoot, 'chat-blank')
+    const usedDir = join(tempRoot, 'chat-used')
+    mkdirSync(blankDir, { recursive: true })
+    mkdirSync(usedDir, { recursive: true })
+
+    const postRequests = []
+    const postTempWorkspace = async (_url, init) => {
+      const req = new EventEmitter()
+      req.method = init.method
+      let status = 200
+      let body = ''
+      postRequests.push(init.body ? JSON.parse(init.body) : {})
+      const p = routes.get(TEMP_WORKSPACE_ROUTE).handler(req, {
+        writeHead(code) { status = code },
+        end(d) { body = d },
+      })
+      if (init.body) req.emit('data', Buffer.from(init.body))
+      req.emit('end')
+      await p
+      return { ok: status >= 200 && status < 300, status, json: async () => JSON.parse(body) }
+    }
+
+    let createdCount = 0
+    const openedIds = []
+    const sessionsById = {
+      'temp-used': { id: 'temp-used', cwd: usedDir, blank: false, updatedAt: 300 },
+      'temp-archived': { id: 'temp-archived', cwd: join(tempRoot, 'chat-arch'), blank: true, updatedAt: 400 },
+      'temp-subagent': { id: 'temp-subagent', cwd: join(tempRoot, 'chat-sub'), blank: true, origin: 'subagent', updatedAt: 500 },
+      'temp-side': { id: 'temp-side', cwd: join(tempRoot, 'chat-side'), blank: true, origin: 'side', updatedAt: 600 },
+      'temp-owned': { id: 'temp-owned', cwd: join(tempRoot, 'chat-owned'), blank: true, updatedAt: 700 },
+      'temp-blank': { id: 'temp-blank', cwd: blankDir, blank: true, updatedAt: 200 },
+    }
+    const ctxWithBlank = {
+      sessions: {
+        list: { getSnapshot: () => ({ byId: sessionsById }) },
+        async create() { createdCount += 1; return 'should-not-create' },
+      },
+      workspaces: {
+        list: {
+          getSnapshot: () => ({
+            items: [{ workspaceId: 'ws-real', title: 'Real', sessionIds: ['temp-owned'] }],
+            archivedSessionIds: ['temp-archived'],
+          }),
+        },
+      },
+      uiWorkspace: {
+        openSession(id) { openedIds.push(id) },
+      },
+    }
+
+    // Case 1: reusable blank session whose directory already exists on disk.
+    const reusedExisting = await startTempWorkspaceSession(
+      ctxWithBlank,
+      postTempWorkspace,
+      { location: { origin: 'http://127.0.0.1:3000' } },
+    )
+    assert.equal(reusedExisting.sessionId, 'temp-blank')
+    assert.equal(reusedExisting.cwd, blankDir)
+    assert.equal(reusedExisting.reused, true)
+    assert.equal(reusedExisting.createdDir, false)
+    assert.equal(createdCount, 0)
+    assert.deepEqual(openedIds, ['temp-blank'])
+    assert.deepEqual(postRequests, [{ action: 'ensure-dir', dir: blankDir }])
+
+    // Case 2: reusable blank session whose directory was deleted from disk -> recreated before opening.
+    rmSync(blankDir, { recursive: true, force: true })
+    assert.equal(existsSync(blankDir), false)
+    const reusedRecreated = await startTempWorkspaceSession(
+      ctxWithBlank,
+      postTempWorkspace,
+      { location: { origin: 'http://127.0.0.1:3000' } },
+    )
+    assert.equal(reusedRecreated.sessionId, 'temp-blank')
+    assert.equal(reusedRecreated.cwd, blankDir)
+    assert.equal(reusedRecreated.reused, true)
+    assert.equal(reusedRecreated.createdDir, true)
+    assert.equal(existsSync(blankDir), true)
+    assert.equal(createdCount, 0)
+
+    // Case 3: no eligible blank temp session -> allocates a fresh directory without scanning disk.
+    delete sessionsById['temp-blank']
+    const createdArgs = []
+    const ctxNoBlank = {
+      sessions: {
+        list: { getSnapshot: () => ({ byId: sessionsById }) },
+        async create(arg) { createdArgs.push(arg); return 'session-fresh-1' },
+      },
+      workspaces: ctxWithBlank.workspaces,
+      uiWorkspace: {
+        openSession(id) { openedIds.push(id) },
+      },
+    }
+    const freshRes = await startTempWorkspaceSession(
+      ctxNoBlank,
+      postTempWorkspace,
+      { location: { origin: 'http://127.0.0.1:3000' } },
+    )
+    assert.equal(freshRes.sessionId, 'session-fresh-1')
+    assert.equal(freshRes.reused, false)
+    assert.equal(createdArgs.length, 1)
+    assert.equal(createdArgs[0].cwd, freshRes.cwd)
+    assert.ok(existsSync(freshRes.cwd))
+
+    // Security: ensure-dir refuses paths outside managed temp roots.
+    const outsideDir = join(tempHome, 'outside-dir')
+    const outsideRes = await postTempWorkspace('', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'ensure-dir', dir: outsideDir }),
+    })
+    assert.equal(outsideRes.status, 400)
+    assert.equal((await outsideRes.json()).ok, false)
+    assert.equal(existsSync(outsideDir), false)
+  } finally {
+    rmSync(tempHome, { recursive: true, force: true })
+  }
+})
+
 test('built-in smooth-stream engine defaults to OFF (no slot swap) and wraps assistant-step when enabled', () => {
   assert.equal(parseSmoothStreamSettings(null).enabled, false)
   assert.ok(advanceRevealCount(0, 100, 16, 'balanced') > 0)

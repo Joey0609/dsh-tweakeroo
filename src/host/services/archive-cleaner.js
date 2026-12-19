@@ -193,9 +193,11 @@ export function createArchiveCleanerService(getSettings, opts = {}) {
   }
 
   function run({ dryRunOverride, force = false } = {}) {
-    const cfg = getSettings().autoArchiveCleaner ?? { enabled: false, dryRun: true, graceHours: 24, intervalMinutes: 10 }
+    const cfg = getSettings()?.autoArchiveCleaner ?? { enabled: false, dryRun: true, graceHours: 24, intervalMinutes: 10 }
+    const rawGrace = Number(cfg.graceHours ?? 24)
+    const graceHours = Math.max(0, Number.isFinite(rawGrace) ? rawGrace : 24)
     const effectiveDryRun = typeof dryRunOverride === 'boolean' ? dryRunOverride : (force ? false : cfg.dryRun !== false)
-    const graceMs = Math.max(0, Number(cfg.graceHours ?? 24)) * 3600 * 1000
+    const graceMs = graceHours * 3600 * 1000
     const now = nowFn()
 
     const archivedIds = readArchivedSessionIds()
@@ -276,7 +278,7 @@ export function createArchiveCleanerService(getSettings, opts = {}) {
     lastRun = report
     cachedPreview = report
     cachedPreviewAt = now
-    cachedPreviewGrace = Number(cfg.graceHours ?? 24)
+    cachedPreviewGrace = graceHours
     return report
   }
 
@@ -285,9 +287,10 @@ export function createArchiveCleanerService(getSettings, opts = {}) {
       clearInterval(timer)
       timer = null
     }
-    const cfg = getSettings().autoArchiveCleaner
-    if (!cfg || cfg.enabled !== true) return
-    const ms = Math.max(1, Number(cfg.intervalMinutes ?? 10)) * 60 * 1000
+    const cfg = getSettings()?.autoArchiveCleaner
+    if (!cfg || !cfg.enabled) return
+    const minutes = Number(cfg.intervalMinutes ?? 10)
+    const ms = Math.max(1, Number.isFinite(minutes) ? minutes : 10) * 60 * 1000
     timer = setInterval(() => {
       try { run() } catch { /* isolate periodic errors */ }
     }, ms)

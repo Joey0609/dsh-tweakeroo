@@ -159,12 +159,16 @@ export function detectPasteExtension(text) {
 export function createPasteDockService(dshHome = join(homedir(), '.dsh')) {
   const pasteDir = resolve(join(dshHome, 'tweakeroo', 'paste'))
 
-  function isManagedPastePath(filePath) {
-    if (typeof filePath !== 'string' || filePath.trim() === '') return false
+  function resolveManagedPath(filePath) {
+    if (typeof filePath !== 'string' || filePath.trim() === '') return null
     const resolved = resolve(filePath)
-    const parent = resolve(dirname(resolved))
+    const parent = dirname(resolved)
     const fileName = basename(resolved)
-    return parent === pasteDir && /^paste-[a-zA-Z0-9_-]+\.[a-z0-9]{1,8}$/.test(fileName)
+    return parent === pasteDir && /^paste-[a-zA-Z0-9_-]+\.[a-z0-9]{1,8}$/.test(fileName) ? resolved : null
+  }
+
+  function isManagedPastePath(filePath) {
+    return resolveManagedPath(filePath) !== null
   }
 
   function save({ text }) {
@@ -192,10 +196,10 @@ export function createPasteDockService(dshHome = join(homedir(), '.dsh')) {
   }
 
   function read(filePath) {
-    if (!isManagedPastePath(filePath)) {
+    const resolved = resolveManagedPath(filePath)
+    if (!resolved) {
       throw new Error('invalid paste file path')
     }
-    const resolved = resolve(filePath)
     if (!existsSync(resolved)) {
       throw new Error('paste file not found')
     }
@@ -213,13 +217,13 @@ export function createPasteDockService(dshHome = join(homedir(), '.dsh')) {
   }
 
   function update(filePath, text) {
-    if (!isManagedPastePath(filePath)) {
+    const resolved = resolveManagedPath(filePath)
+    if (!resolved) {
       throw new Error('invalid paste file path')
     }
     if (typeof text !== 'string') {
       throw new Error('invalid text')
     }
-    const resolved = resolve(filePath)
     writeFileSync(resolved, text, 'utf8')
     return {
       filePath: resolved,
@@ -233,10 +237,10 @@ export function createPasteDockService(dshHome = join(homedir(), '.dsh')) {
   }
 
   function remove(filePath) {
-    if (!isManagedPastePath(filePath)) {
+    const resolved = resolveManagedPath(filePath)
+    if (!resolved) {
       throw new Error('invalid paste file path')
     }
-    const resolved = resolve(filePath)
     if (existsSync(resolved)) {
       rmSync(resolved, { force: true })
     }
