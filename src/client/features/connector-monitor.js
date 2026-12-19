@@ -159,6 +159,7 @@ function mountConnectorMonitor(root, en) {
   async function poll(clear = false) {
     if (stopped) return
     clearTimeout(timer)
+    if (doc.hidden && !clear && !dialog) return
     request?.abort()
     const current = request = new AbortController()
     const view = dialog
@@ -176,14 +177,21 @@ function mountConnectorMonitor(root, en) {
       if (view && dialog === view) renderLog(view, [])
     }
     refresh()
-    timer = setTimeout(poll, failure ? 4000 : 1000)
+    if (!doc.hidden || dialog) {
+      timer = setTimeout(poll, failure ? 4000 : (dialog ? 1000 : 3000))
+    }
   }
+  const onVisibility = () => {
+    if (!stopped && !doc.hidden) poll()
+  }
+  doc.addEventListener?.('visibilitychange', onVisibility)
   const observer = new MutationObserver(refresh)
   observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-custom-server', 'data-connector', 'aria-checked'] })
   refresh()
   poll()
   return () => {
     stopped = true
+    doc.removeEventListener?.('visibilitychange', onVisibility)
     observer.disconnect()
     request?.abort()
     clearTimeout(timer)

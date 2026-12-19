@@ -91,6 +91,49 @@ async function scanRoot(rootPath, groups, signal, report) {
     } catch (error) { aborted(signal); skip(scanFailure(error)); continue }
     directories++
     const childDirs = []
+    const pendingFiles = []
+    const flushFiles = async () => {
+      if (!pendingFiles.length) return
+      const batch = pendingFiles.splice(0, pendingFiles.length)
+      const stats = await Promise.all(batch.map(async ({ full, rel }) => {
+        try {
+          const st = await lstat(full)
+          if (!st.isFile() || st.isSymbolicLink()) return { rel, error: 'changed' }
+          return { rel, bytes: st.size }
+        } catch (error) {
+          return { rel, error: scanFailure(error) }
+        }
+      }))
+      aborted(signal)
+      for (const item of stats) {
+        if (item.error) { skip(item.error); continue }
+        files++
+        const { rel, bytes } = item
+        totalBytes += bytes
+        const category = categoryFor(rel, groups)
+        totals[category] = (totals[category] || 0) + bytes
+        if (groups === DSH_GROUPS && category === 'sessions' && sessionLogFile(rel)) {
+          const parts = pathParts(rel)
+          const id = parts.length >= 2 ? parts.at(-2) : basename(rel)
+          const row = sessionById.get(id) || { id, logBytes: 0, projectionBytes: 0, files: 0 }
+          row.logBytes += bytes; row.files++
+          sessionById.set(id, row)
+        } else if (groups === DSH_GROUPS && category === 'projectionCache' && rel.toLowerCase().endsWith('.json')) {
+          const id = basename(rel).replace(/\.json$/i, '')
+          const row = sessionById.get(id) || { id, logBytes: 0, projectionBytes: 0, files: 0 }
+          row.projectionBytes += bytes; row.files++
+          sessionById.set(id, row)
+        }
+        const entryItem = { path: rel, bytes }
+        if (largest.length < MAX_LARGEST) largest.push(entryItem)
+        else {
+          let smallest = 0
+          for (let i = 1; i < largest.length; i++) if (largest[i].bytes < largest[smallest].bytes) smallest = i
+          if (bytes > largest[smallest].bytes) largest[smallest] = entryItem
+        }
+      }
+      progress(current.rel)
+    }
     try {
       for await (const entry of dir) {
         aborted(signal)
@@ -109,36 +152,10 @@ async function scanRoot(rootPath, groups, signal, report) {
           continue
         }
         if (!entry.isFile()) { skip('special'); continue }
-        let st
-        try {
-          st = await lstat(full)
-          if (!st.isFile() || st.isSymbolicLink()) { skip('changed'); continue }
-        } catch (error) { skip(scanFailure(error)); continue }
-        files++
-        const bytes = st.size
-        totalBytes += bytes
-        const category = categoryFor(rel, groups)
-        totals[category] = (totals[category] || 0) + bytes
-        if (groups === DSH_GROUPS && category === 'sessions' && sessionLogFile(rel)) {
-          const parts = pathParts(rel)
-          const id = parts.length >= 2 ? parts.at(-2) : basename(rel)
-          const row = sessionById.get(id) || { id, logBytes: 0, projectionBytes: 0, files: 0 }
-          row.logBytes += bytes; row.files++
-          sessionById.set(id, row)
-        } else if (groups === DSH_GROUPS && category === 'projectionCache' && rel.toLowerCase().endsWith('.json')) {
-          const id = basename(rel).replace(/\.json$/i, '')
-          const row = sessionById.get(id) || { id, logBytes: 0, projectionBytes: 0, files: 0 }
-          row.projectionBytes += bytes; row.files++
-          sessionById.set(id, row)
-        }
-        const item = { path: rel, bytes }
-        if (largest.length < MAX_LARGEST) largest.push(item)
-        else {
-          let smallest = 0
-          for (let i = 1; i < largest.length; i++) if (largest[i].bytes < largest[smallest].bytes) smallest = i
-          if (bytes > largest[smallest].bytes) largest[smallest] = item
-        }
+        pendingFiles.push({ full, rel })
+        if (pendingFiles.length >= 24) await flushFiles()
       }
+      await flushFiles()
     } catch (error) { aborted(signal); skip(scanFailure(error)) }
     aborted(signal)
     if (reasons.limit) break

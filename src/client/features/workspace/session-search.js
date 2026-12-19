@@ -29,10 +29,20 @@ const HISTORY_CSS = `
 @media(pointer:coarse){[data-twk-history] button{min-height:44px}}
 `
 
-export async function requestSessionSearch(body, signal) {
-  const data = await localPluginRequest('/plugins/tweakeroo/session-search', body, t('demo.locale') === 'en', signal)
+export async function requestSessionSearch(body, signal, onProgress) {
+  const payload = onProgress ? { ...body, streamFormat: 'ndjson' } : body
+  const data = await localPluginRequest('/plugins/tweakeroo/session-search', payload, t('demo.locale') === 'en', signal, onProgress)
   if (!data.ok) throw new Error(data.error || t('history.error'))
   return data
+}
+
+function sameSearchOptions(a, b) {
+  if (a === b) return true
+  if (!a || !b) return false
+  return a.enabled === b.enabled && a.includeUser === b.includeUser &&
+    a.includeAssistant === b.includeAssistant && a.includeTools === b.includeTools &&
+    a.includeArchived === b.includeArchived && a.highlight === b.highlight &&
+    a.currentWorkspace === b.currentWorkspace
 }
 
 export function historyFailureKey(error) {
@@ -190,10 +200,18 @@ export function installSessionSearch(ctx, store, {
       try {
         if (!trigger) scope = historyQuery(ctx, options, query, mode)
         if (!scope) { status.textContent = label('noWorkspace'); return }
-        const page = await request({ ...scope, ...extra }, token.signal)
+        let streamed = 0
+        const stream = !extra?.sessionId
+        const onProgress = stream ? progress => {
+          if (token !== active || !progress?.group) return
+          if (streamed === 0 && trigger) trigger.remove()
+          streamed++
+          list.append(renderGroup(progress.group))
+        } : undefined
+        const page = await request({ ...scope, ...extra }, token.signal, onProgress)
         if (token !== active) return
         status.textContent = page.partial ? label('partial') : ''
-        apply(page)
+        apply(streamed > 0 ? { ...page, groups: [] } : page)
       } catch (error) {
         if (token !== active) return
         // Native search has no workspace restriction or role filters.
@@ -297,7 +315,7 @@ export function installSessionSearch(ctx, store, {
   }
   function sync() {
     const next = store.getSnapshot()?.sessionSearch
-    if (JSON.stringify(next) === JSON.stringify(options)) return
+    if (sameSearchOptions(next, options)) return
     options = next
     const input = focus?.input || doc.activeElement
     disable()

@@ -564,19 +564,35 @@ test('native selection pill only calls the model after explicit send; a session 
   assert.equal(requests[0].contextMode, 'selection')
   assert.deepEqual(requests[1].history, [{ role: 'user', text: 'one' }, { role: 'assistant', text: 'answer' }])
   assert.deepEqual(prefs.selectionOptions, { maxTokens: 3500, effort: 'low' })
+  // Dragging the header moves the window.
+  const startLeft = parseFloat(panel.style.left)
+  const startTop = parseFloat(panel.style.top)
+  panel.querySelector('[data-header]').dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { button: 0, clientX: 100, clientY: 100 }))
+  doc.dispatchEvent(Object.assign(new Event('pointermove', { bubbles: true }), { clientX: 70, clientY: 120 }))
+  doc.dispatchEvent(new Event('pointerup', { bubbles: true }))
+  assert.equal(parseFloat(panel.style.left), startLeft - 30)
+  assert.equal(parseFloat(panel.style.top), startTop + 20)
+  // Opening a second selection keeps the asked window open and opens a new window.
   prefs.selectionOptions.mode = 'cache'
   action({ sessionId: 'abc', readText: () => 'quote2', clearSelection() {}, dismiss() {} }).props.onClick()
-  assert.equal(effort.disabled, true)
-  assert.equal(effort.value, 'inherit')
-  assert.equal(cap.value, '3500')
-  const modes = panel.querySelector('[data-modes]').children
-  modes[0].dispatchEvent(new Event('click'))
-  assert.equal(effort.disabled, false)
-  assert.equal(effort.value, 'low')
+  assert.equal(doc.body.children.length, 2)
+  const panel2 = doc.body.children[1]
+  const footer2 = panel2.querySelector('[data-actions]')
+  const [effort2, cap2] = footer2.querySelector('[data-options]').querySelectorAll('select')
+  assert.equal(effort2.disabled, true)
+  assert.equal(effort2.value, 'inherit')
+  assert.equal(cap2.value, '3500')
+  const modes2 = panel2.querySelector('[data-modes]').children
+  modes2[0].dispatchEvent(new Event('click'))
+  assert.equal(effort2.disabled, false)
+  assert.equal(effort2.value, 'low')
   assert.equal(requests.length, 2)
+  // Session switch auto-closes only the unasked window; the asked window requires manual close.
   changeSession()
+  assert.equal(panel2.hidden, true)
+  assert.equal(panel.hidden, false)
+  footer.querySelector('[data-close]').dispatchEvent(new Event('click'))
   assert.equal(panel.hidden, true)
-  assert.equal(panel.querySelector('[data-answer]').children.length, 0)
   dispose()
   assert.equal(slots['conversation.chat.selection-actions'], undefined)
 })

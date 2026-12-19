@@ -102,8 +102,9 @@ function ensureStyles(doc) {
 @keyframes dsh-twk-sf-in { from { opacity:0; transform:translateY(5px) scale(.98) } to { opacity:1; transform:translateY(0) scale(1) } }
 .dsh-twk-sf { position:fixed; z-index:2147483000; box-sizing:border-box; width:min(420px,calc(100vw - 24px)); max-height:calc(100vh - 24px); overflow:auto; padding:16px; border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.24)); border-radius:20px; color:var(--dsw-alias-label-primary,inherit); background:var(--dsw-alias-bg-layer-2,#fff); box-shadow:var(--dsw-shadow-lv3,0 12px 32px rgba(0,0,0,.16)); font:14px/1.5 var(--dsw-font-family,system-ui,sans-serif); animation:dsh-twk-sf-in 150ms cubic-bezier(.22,1,.36,1); }
 .dsh-twk-sf[hidden],.dsh-twk-sf [hidden] { display:none; }
-.dsh-twk-sf header { display:flex; align-items:center; justify-content:space-between; gap:8px; font-weight:600 }
-.dsh-twk-sf header button { font-size:12px; min-height:28px; padding:3px 9px }
+.dsh-twk-sf header { display:flex; align-items:center; justify-content:space-between; gap:8px; font-weight:600; cursor:grab; user-select:none; touch-action:none }
+.dsh-twk-sf header:active { cursor:grabbing }
+.dsh-twk-sf header button { font-size:12px; min-height:28px; padding:3px 9px; cursor:pointer }
 .dsh-twk-sf [data-usage] { font-size:11.5px; margin-top:6px; color:var(--dsw-alias-label-secondary,inherit); font-variant-numeric:tabular-nums }
 .dsh-twk-sf pre,.dsh-twk-sf code { font:12.5px/1.5 ui-monospace,monospace; background:#8882; padding:2px 4px; border-radius:5px }
 .dsh-twk-sf pre { padding:8px; overflow:auto }
@@ -146,12 +147,22 @@ function sessionIdFrom(ctx) {
   return typeof current?.id === 'string' ? current.id : ''
 }
 
-function position(element, anchor, win, gap = 10) {
+function position(element, anchor, win, gap = 10, others = []) {
   const margin = 12
   const width = Math.min(420, Math.max(0, win.innerWidth - margin * 2))
   const height = Math.min(560, Math.max(0, win.innerHeight - margin * 2))
-  const left = Math.max(margin, Math.min((anchor?.right ?? win.innerWidth - width - margin) + gap, win.innerWidth - width - margin))
-  const top = Math.max(margin, Math.min((anchor?.bottom ?? win.innerHeight - height - margin) + gap, win.innerHeight - height - margin))
+  let left = Math.max(margin, Math.min((anchor?.right ?? win.innerWidth - width - margin) + gap, win.innerWidth - width - margin))
+  let top = Math.max(margin, Math.min((anchor?.bottom ?? win.innerHeight - height - margin) + gap, win.innerHeight - height - margin))
+  for (let i = 0; i < 6; i++) {
+    const clash = others.some((other) => {
+      const ox = parseFloat(other.style.left)
+      const oy = parseFloat(other.style.top)
+      return Number.isFinite(ox) && Number.isFinite(oy) && Math.abs(ox - left) < 18 && Math.abs(oy - top) < 18
+    })
+    if (!clash) break
+    left = Math.max(margin, Math.min(left + 24, win.innerWidth - width - margin))
+    top = Math.max(margin, Math.min(top + 24, win.innerHeight - height - margin))
+  }
   element.style.left = `${left}px`
   element.style.top = `${top}px`
   element.style.maxHeight = `${height}px`
@@ -163,135 +174,121 @@ export function installSelectionFollowup(ctx, settingsStore, R = React) {
   const win = window
   if (typeof win[CLEANUP_KEY] === 'function') { try { win[CLEANUP_KEY]() } catch { /* stale hot reload */ } }
   const slots = serviceOf(ctx, 'slots')
-  const state = { enabled: false, disposed: false, sessionId: '', selection: '', contextMode: 'selection', history: [], controller: null, requestId: 0 }
-  const panel = doc.createElement('section')
-  panel.className = 'dsh-twk-sf'
-  panel.hidden = true
-  panel.setAttribute('role', 'dialog')
-  panel.innerHTML = '<header><span data-title></span><button data-copy type="button"></button></header><div data-quote></div><nav data-modes></nav><div data-answer aria-live="polite"></div><textarea maxlength="4000" data-question></textarea><div data-usage></div><div data-error role="status"></div><footer data-actions></footer>'
-  const $ = (selector) => panel.querySelector(selector)
-  const input = $('[data-question]')
-  const thread = $('[data-answer]')
-  const error = $('[data-error]')
-  const stats = $('[data-usage]')
-  const copy = $('[data-copy]')
-  const settings = () => followupOptions((settingsStore.getSnapshot?.() ?? settingsStore.get?.())?.selectionOptions, true)
-  // These overrides live only in this floating conversation, never in preferences.
-  const overrides = doc.createElement('div')
-  overrides.setAttribute('data-options', '')
-  const effort = doc.createElement('select')
-  const limit = doc.createElement('select')
-  overrides.append(effort, limit)
-  function setChoices(select, label, choices, value) {
-    select.title = label
-    select.setAttribute('aria-label', label)
-    select.replaceChildren()
-    for (const [id, text] of choices) {
-      const option = doc.createElement('option')
-      option.value = String(id)
-      option.textContent = text
-      select.appendChild(option)
-    }
-    select.value = String(value)
-  }
-  function resetOverrides() {
-    const levels = ['lowest', 'inherit', 'low', 'medium', 'high']
-    setChoices(effort, t('followups.effort'), levels.map(level => {
-      const name = level === 'lowest' || level === 'inherit' ? `${level}Short` : level
-      return [level, `${t('followups.effortShort')} · ${t(`followups.${name}`)}`]
-    }), state.options.effort)
-    const caps = new Set([256, 512, 1024, 2048, 4096, 8192, 16384, 32768, state.options.maxTokens])
-    setChoices(limit, t('followups.maxTokens'), [...caps].sort((a, b) => a - b).map(n => [n, `${n} tokens`]), state.options.maxTokens)
-  }
-  effort.addEventListener('change', () => { state.effort = effort.value })
-  copy.addEventListener('click', async () => {
-    try { await win.navigator.clipboard.writeText(state.original); copy.textContent = t('followups.copied') }
-    catch { copy.textContent = t('followups.copyFailed') }
-  })
-  let anchor = null
+  let enabled = false
+  let disposed = false
   let registration = null
-
+  let topOrder = 0
+  const windows = new Set()
+  const settings = () => followupOptions((settingsStore.getSnapshot?.() ?? settingsStore.get?.())?.selectionOptions, true)
   function strings() { return localeMessages() }
-  function renderLabels() {
-    const words = strings()
-    panel.setAttribute('aria-label', words.title)
-    $('[data-title]').textContent = words.title
-    input.placeholder = words.placeholder
-    input.setAttribute('aria-label', words.placeholder)
-    input.readOnly = state.phase === 'loading'
-    effort.disabled = input.readOnly || state.contextMode === 'cache'
-    effort.value = state.contextMode === 'cache' ? 'inherit' : state.effort
-    limit.disabled = input.readOnly
-    for (const button of $('[data-modes]').querySelectorAll('button')) {
-      const mode = button.getAttribute('data-mode')
-      button.hidden = mode === 'cache' && state.options?.mode !== 'cache'
-      button.textContent = mode === 'cache' ? t('followups.cache') : words[mode]
-      button.disabled = state.phase === 'loading'
-      button.setAttribute('data-active', String(state.contextMode === mode))
-      button.setAttribute('aria-pressed', String(state.contextMode === mode))
-    }
-    const actions = $('[data-actions]')
-    const stop = actions.querySelector('[data-stop]')
-    const send = actions.querySelector('[data-send]')
-    const close = actions.querySelector('[data-close]')
-    stop.textContent = words.cancel
-    stop.hidden = state.phase !== 'loading'
-    send.hidden = !stop.hidden
-    error.style.color = state.error ? '' : 'inherit'
-    send.textContent = words.send
-    close.textContent = words.close
-    error.textContent = state.phase === 'loading' ? words.loading : (state.error || '')
-  }
-  function cancel() {
-    state.requestId++
-    if (state.controller) state.controller.abort()
-    state.controller = null
-    if (state.phase === 'loading') state.phase = 'idle'
-    renderLabels()
-  }
-  function close() {
-    cancel()
-    panel.hidden = true
-    $('[data-quote]').textContent = ''
-    state.history = []
-    state.selection = ''
-    state.original = ''
-    stats.textContent = ''
-    state.sessionId = ''
-    state.error = ''
-    state.phase = 'idle'
-    input.value = ''
-    thread.replaceChildren()
-  }
-  function presentSelection(sessionId, selected, rect) {
+
+  function createWindow(sessionId, selected, rect) {
     const text = clampSelectionText(selected)
-    if (!sessionId || !text) return
-    cancel()
-    panel.hidden = true
-    input.value = ''
-    thread.replaceChildren()
-    error.textContent = ''
-    state.selection = text
-    state.original = selected
-    copy.textContent = t('followups.copy')
-    stats.textContent = ''
-    state.sessionId = sessionId
-    state.history = []
-    state.options = settings()
+    if (!sessionId || !text || !enabled || disposed) return null
+    const state = {
+      sessionId, selection: text, original: selected,
+      contextMode: 'selection', history: [], controller: null, requestId: 0,
+      phase: 'idle', error: '', asked: false, dragged: false,
+      options: settings(), effort: 'inherit', anchor: rect,
+    }
     state.effort = state.options.effort
-    resetOverrides()
     state.contextMode = state.options.mode === 'cache' ? 'cache' : state.options.context
-    state.error = ''
-    state.phase = 'idle'
-    anchor = rect
-    $('[data-quote]').textContent = text
-    if (!state.enabled || !state.sessionId || !state.selection) return
+
+    const panel = doc.createElement('section')
+    panel.className = 'dsh-twk-sf'
     panel.hidden = false
-    position(panel, anchor, win, 10)
-    renderLabels()
-    input.focus({ preventScroll: true })
-  }
-  function installModeButtons() {
+    panel.setAttribute('role', 'dialog')
+    panel.style.zIndex = String(2147483000 + (++topOrder))
+    panel.innerHTML = '<header data-header><span data-title></span><button data-copy type="button"></button></header><div data-quote></div><nav data-modes></nav><div data-answer aria-live="polite"></div><textarea maxlength="4000" data-question></textarea><div data-usage></div><div data-error role="status"></div><footer data-actions></footer>'
+    const $ = (selector) => panel.querySelector(selector)
+    const header = $('[data-header]')
+    const input = $('[data-question]')
+    const thread = $('[data-answer]')
+    const error = $('[data-error]')
+    const stats = $('[data-usage]')
+    const copy = $('[data-copy]')
+    const overrides = doc.createElement('div')
+    overrides.setAttribute('data-options', '')
+    const effort = doc.createElement('select')
+    const limit = doc.createElement('select')
+    overrides.append(effort, limit)
+
+    function bringToFront() {
+      panel.style.zIndex = String(2147483000 + (++topOrder))
+    }
+
+    function setChoices(select, label, choices, value) {
+      select.title = label
+      select.setAttribute('aria-label', label)
+      select.replaceChildren()
+      for (const [id, choiceText] of choices) {
+        const option = doc.createElement('option')
+        option.value = String(id)
+        option.textContent = choiceText
+        select.appendChild(option)
+      }
+      select.value = String(value)
+    }
+
+    function resetOverrides() {
+      const levels = ['lowest', 'inherit', 'low', 'medium', 'high']
+      setChoices(effort, t('followups.effort'), levels.map(level => {
+        const name = level === 'lowest' || level === 'inherit' ? `${level}Short` : level
+        return [level, `${t('followups.effortShort')} · ${t(`followups.${name}`)}`]
+      }), state.options.effort)
+      const caps = new Set([256, 512, 1024, 2048, 4096, 8192, 16384, 32768, state.options.maxTokens])
+      setChoices(limit, t('followups.maxTokens'), [...caps].sort((a, b) => a - b).map(n => [n, `${n} tokens`]), state.options.maxTokens)
+    }
+
+    function renderLabels() {
+      const words = strings()
+      panel.setAttribute('aria-label', words.title)
+      $('[data-title]').textContent = words.title
+      input.placeholder = words.placeholder
+      input.setAttribute('aria-label', words.placeholder)
+      input.readOnly = state.phase === 'loading'
+      effort.disabled = input.readOnly || state.contextMode === 'cache'
+      effort.value = state.contextMode === 'cache' ? 'inherit' : state.effort
+      limit.disabled = input.readOnly
+      for (const button of $('[data-modes]').querySelectorAll('button')) {
+        const mode = button.getAttribute('data-mode')
+        button.hidden = mode === 'cache' && state.options?.mode !== 'cache'
+        button.textContent = mode === 'cache' ? t('followups.cache') : words[mode]
+        button.disabled = state.phase === 'loading'
+        button.setAttribute('data-active', String(state.contextMode === mode))
+        button.setAttribute('aria-pressed', String(state.contextMode === mode))
+      }
+      const actions = $('[data-actions]')
+      const stop = actions.querySelector('[data-stop]')
+      const send = actions.querySelector('[data-send]')
+      const closeBtn = actions.querySelector('[data-close]')
+      stop.textContent = words.cancel
+      stop.hidden = state.phase !== 'loading'
+      send.hidden = !stop.hidden
+      error.style.color = state.error ? '' : 'inherit'
+      send.textContent = words.send
+      closeBtn.textContent = words.close
+      error.textContent = state.phase === 'loading' ? words.loading : (state.error || '')
+    }
+
+    function cancel() {
+      state.requestId++
+      if (state.controller) state.controller.abort()
+      state.controller = null
+      if (state.phase === 'loading') state.phase = 'idle'
+      renderLabels()
+    }
+
+    let dragCleanup = null
+    function close() {
+      dragCleanup?.()
+      dragCleanup = null
+      cancel()
+      panel.hidden = true
+      panel.remove()
+      windows.delete(winEntry)
+    }
+
     const nav = $('[data-modes]')
     for (const mode of SELECTION_FOLLOWUP_MODES) {
       const button = doc.createElement('button')
@@ -309,90 +306,179 @@ export function installSelectionFollowup(ctx, settingsStore, R = React) {
     const send = doc.createElement('button'); send.type = 'button'; send.setAttribute('data-send', ''); send.addEventListener('click', () => { void submit() })
     const closeButton = doc.createElement('button'); closeButton.type = 'button'; closeButton.setAttribute('data-close', ''); closeButton.addEventListener('click', close)
     actions.append(overrides, stop, send, closeButton)
-  }
-  async function submit() {
-    if (state.phase === 'loading') return
-    const words = strings()
-    const request = createSelectionFollowupRequest({
-      sessionId: state.sessionId,
-      selection: state.selection,
-      question: input.value,
-      contextMode: state.contextMode,
-      history: state.history,
+
+    effort.addEventListener('change', () => { state.effort = effort.value })
+    copy.addEventListener('click', async () => {
+      try { await win.navigator.clipboard.writeText(state.original); copy.textContent = t('followups.copied') }
+      catch { copy.textContent = t('followups.copyFailed') }
     })
-    if (!request.question) { state.error = words.empty; renderLabels(); return }
-    if (!request.sessionId || !state.enabled) return
-    request.options = followupOptions({ ...state.options, effort: effort.value, maxTokens: Number(limit.value) }, true)
-    if (request.options.mode === 'cache' && request.contextMode !== 'cache') request.options.mode = 'compact'
-    if (request.options.mode === 'custom' && (!request.options.provider || !request.options.model)) {
-      state.error = t('followups.choose'); renderLabels(); return
-    }
-    request.streamFormat = 'ndjson'
-    cancel()
-    const requestId = ++state.requestId
-    const controller = new AbortController()
-    state.controller = controller
-    state.phase = 'loading'
-    stats.textContent = ''
-    state.error = ''
-    thread.replaceChildren()
-    for (const entry of [...state.history, { role: 'user', text: request.question }]) {
-      const row = doc.createElement('div')
-      row.setAttribute('data-speaker', entry.role)
-      if (entry.role === 'assistant') renderSelectionMarkdown(doc, row, entry.text)
-      else row.textContent = entry.text
-      thread.appendChild(row)
-    }
-    const answer = doc.createElement('div')
-    thread.appendChild(answer)
-    thread.scrollTop = thread.scrollHeight
-    renderLabels()
-    try {
-      const fetcher = win.fetch?.bind(win) || globalThis.fetch
-      if (typeof fetcher !== 'function') throw new Error(words.failed)
-      const response = await fetcher(`${apiOrigin(win)}${SELECTION_FOLLOWUP_API}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal: controller.signal,
-      })
-      if (requestId !== state.requestId || state.sessionId !== request.sessionId) return
-      if (!response.ok) {
-        const payload = await response.json().catch(() => null)
-        throw new Error(payload?.error || words.failed)
+    panel.addEventListener('pointerdown', bringToFront, true)
+
+    header.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || event.target?.closest?.('button')) return
+      event.preventDefault()
+      bringToFront()
+      const rectNow = panel.getBoundingClientRect?.()
+      const parsedLeft = parseFloat(panel.style.left)
+      const parsedTop = parseFloat(panel.style.top)
+      const origLeft = Number.isFinite(parsedLeft) ? parsedLeft : (rectNow?.left ?? 0)
+      const origTop = Number.isFinite(parsedTop) ? parsedTop : (rectNow?.top ?? 0)
+      const startX = event.clientX
+      const startY = event.clientY
+      const width = rectNow?.width || Math.min(420, win.innerWidth - 24)
+      const height = rectNow?.height || 200
+      const onMove = (moveEvent) => {
+        const margin = 12
+        const maxLeft = Math.max(margin, win.innerWidth - width - margin)
+        const maxTop = Math.max(margin, win.innerHeight - height - margin)
+        const nextLeft = Math.max(margin, Math.min(origLeft + (moveEvent.clientX - startX), maxLeft))
+        const nextTop = Math.max(margin, Math.min(origTop + (moveEvent.clientY - startY), maxTop))
+        panel.style.left = `${nextLeft}px`
+        panel.style.top = `${nextTop}px`
+        state.dragged = true
       }
-      const usage = await consumeSelectionStream(response, text => {
-        if (requestId !== state.requestId || !text) return
-        const follow = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 24
-        answer.append(text)
-        if (follow) thread.scrollTop = thread.scrollHeight
+      const onUp = () => {
+        dragCleanup?.()
+        dragCleanup = null
+      }
+      dragCleanup = () => {
+        doc.removeEventListener('pointermove', onMove, true)
+        doc.removeEventListener('pointerup', onUp, true)
+        doc.removeEventListener('pointercancel', onUp, true)
+      }
+      doc.addEventListener('pointermove', onMove, true)
+      doc.addEventListener('pointerup', onUp, true)
+      doc.addEventListener('pointercancel', onUp, true)
+    })
+
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault()
+        void submit()
+      }
+    })
+
+    async function submit() {
+      if (state.phase === 'loading') return
+      const words = strings()
+      const request = createSelectionFollowupRequest({
+        sessionId: state.sessionId,
+        selection: state.selection,
+        question: input.value,
+        contextMode: state.contextMode,
+        history: state.history,
       })
-      if (requestId !== state.requestId || state.sessionId !== request.sessionId) return
-      state.history = [...state.history, { role: 'user', text: request.question }, { role: 'assistant', text: answer.textContent }].slice(-20)
-      stats.textContent = followupUsageLabel(usage)
-      renderSelectionMarkdown(doc, answer, answer.textContent)
-      state.phase = 'idle'
-      state.controller = null
-      input.value = ''
+      if (!request.question) { state.error = words.empty; renderLabels(); return }
+      if (!request.sessionId || !enabled) return
+      request.options = followupOptions({ ...state.options, effort: effort.value, maxTokens: Number(limit.value) }, true)
+      if (request.options.mode === 'cache' && request.contextMode !== 'cache') request.options.mode = 'compact'
+      if (request.options.mode === 'custom' && (!request.options.provider || !request.options.model)) {
+        state.error = t('followups.choose'); renderLabels(); return
+      }
+      request.streamFormat = 'ndjson'
+      cancel()
+      state.asked = true
+      const requestId = ++state.requestId
+      const controller = new AbortController()
+      state.controller = controller
+      state.phase = 'loading'
+      stats.textContent = ''
+      state.error = ''
+      thread.replaceChildren()
+      for (const entry of [...state.history, { role: 'user', text: request.question }]) {
+        const row = doc.createElement('div')
+        row.setAttribute('data-speaker', entry.role)
+        if (entry.role === 'assistant') renderSelectionMarkdown(doc, row, entry.text)
+        else row.textContent = entry.text
+        thread.appendChild(row)
+      }
+      const answer = doc.createElement('div')
+      thread.appendChild(answer)
+      thread.scrollTop = thread.scrollHeight
       renderLabels()
-    } catch (cause) {
-      if (requestId !== state.requestId) return
-      state.controller = null
-      state.phase = cause?.name === 'AbortError' ? 'idle' : 'error'
-      state.error = cause?.name === 'AbortError' ? '' : (cause?.message || words.failed)
-      renderLabels()
+      try {
+        const fetcher = win.fetch?.bind(win) || globalThis.fetch
+        if (typeof fetcher !== 'function') throw new Error(words.failed)
+        const response = await fetcher(`${apiOrigin(win)}${SELECTION_FOLLOWUP_API}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal: controller.signal,
+        })
+        if (requestId !== state.requestId || state.sessionId !== request.sessionId) return
+        if (!response.ok) {
+          const payload = await response.json().catch(() => null)
+          throw new Error(payload?.error || words.failed)
+        }
+        const usage = await consumeSelectionStream(response, text => {
+          if (requestId !== state.requestId || !text) return
+          const follow = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 24
+          answer.append(text)
+          if (follow) thread.scrollTop = thread.scrollHeight
+        })
+        if (requestId !== state.requestId || state.sessionId !== request.sessionId) return
+        state.history = [...state.history, { role: 'user', text: request.question }, { role: 'assistant', text: answer.textContent }].slice(-20)
+        stats.textContent = followupUsageLabel(usage)
+        renderSelectionMarkdown(doc, answer, answer.textContent)
+        state.phase = 'idle'
+        state.controller = null
+        input.value = ''
+        renderLabels()
+      } catch (cause) {
+        if (requestId !== state.requestId) return
+        state.controller = null
+        state.phase = cause?.name === 'AbortError' ? 'idle' : 'error'
+        state.error = cause?.name === 'AbortError' ? '' : (cause?.message || words.failed)
+        renderLabels()
+      }
+    }
+
+    function reposition() {
+      if (state.dragged) {
+        const margin = 12
+        const width = Math.min(420, Math.max(0, win.innerWidth - margin * 2))
+        const height = Math.min(560, Math.max(0, win.innerHeight - margin * 2))
+        const left = parseFloat(panel.style.left) || margin
+        const top = parseFloat(panel.style.top) || margin
+        panel.style.left = `${Math.max(margin, Math.min(left, win.innerWidth - width - margin))}px`
+        panel.style.top = `${Math.max(margin, Math.min(top, win.innerHeight - height - margin))}px`
+        panel.style.maxHeight = `${height}px`
+      } else {
+        position(panel, state.anchor, win)
+      }
+    }
+
+    $('[data-quote]').textContent = text
+    copy.textContent = t('followups.copy')
+    resetOverrides()
+    const winEntry = { panel, state, input, close, reposition }
+    const otherPanels = [...windows].map(w => w.panel)
+    doc.body.append(panel)
+    position(panel, state.anchor, win, 10, otherPanels)
+    windows.add(winEntry)
+    renderLabels()
+    input.focus({ preventScroll: true })
+    return winEntry
+  }
+
+  function presentSelection(sessionId, selected, rect) {
+    for (const w of [...windows]) {
+      if (!w.state.asked && w.state.phase !== 'loading' && !w.input.value.trim()) w.close()
+    }
+    createWindow(sessionId, selected, rect)
+  }
+
+  function onPointerDown(event) {
+    for (const w of [...windows]) {
+      if (!w.state.asked && !w.panel.contains(event.target) && w.state.phase !== 'loading' && !w.input.value.trim()) {
+        w.close()
+      }
     }
   }
-  function onPointerDown(event) {
-    if (!panel.hidden && !panel.contains(event.target) && state.phase !== 'loading' && !input.value.trim()) close()
-  }
-  function reposition() {
-    if (!panel.hidden) position(panel, anchor, win)
+  function repositionAll() {
+    for (const w of windows) w.reposition()
   }
   function onKeyDown(event) {
-    if (!panel.hidden && event.key === 'Escape') close()
-  }
-  function onInputKeyDown(event) {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
-      event.preventDefault()
-      void submit()
+    if (event.key !== 'Escape') return
+    for (const w of [...windows]) {
+      if (!w.state.asked) w.close()
     }
   }
   function SelectionAction(props) {
@@ -411,55 +497,60 @@ export function installSelectionFollowup(ctx, settingsStore, R = React) {
   }
   function enableEntry() {
     ensureStyles(doc)
-    doc.body.append(panel)
     const name = 'conversation.chat.selection-actions'
     try {
       registration = slots.inject(name, () => slots.register({ name, id: 'tweakeroo-selection-followup', order: 30 }, SelectionAction))
     } catch {
-      panel.remove()
       doc.getElementById(STYLE_ID)?.remove()
       return
     }
     doc.addEventListener('pointerdown', onPointerDown, true)
     doc.addEventListener('keydown', onKeyDown, true)
-    win.addEventListener('resize', reposition)
-    input.addEventListener('keydown', onInputKeyDown)
-    renderLabels()
+    win.addEventListener('resize', repositionAll)
   }
   function disableEntry() {
     if (typeof registration === 'function') registration()
     registration = null
-    panel.remove()
     doc.removeEventListener('pointerdown', onPointerDown, true)
     doc.removeEventListener('keydown', onKeyDown, true)
-    win.removeEventListener('resize', reposition)
-    input.removeEventListener('keydown', onInputKeyDown)
-    close()
+    win.removeEventListener('resize', repositionAll)
+    for (const w of [...windows]) w.close()
     doc.getElementById(STYLE_ID)?.remove()
+  }
+  function sameOptions(a, b) {
+    if (a === b) return true
+    if (!a || !b) return false
+    return a.mode === b.mode && a.context === b.context && a.effort === b.effort &&
+      a.maxTokens === b.maxTokens && a.timeout === b.timeout &&
+      a.provider === b.provider && a.model === b.model
   }
   function sync() {
     const snapshot = settingsStore.get?.() ?? settingsStore.getSnapshot?.()
-    const enabled = snapshot?.selectionFollowup === true
-    if (state.sessionId && JSON.stringify(state.options) !== JSON.stringify(settings())) close()
-    if (enabled === state.enabled || state.disposed) return
-    state.enabled = enabled
+    const nextEnabled = snapshot?.selectionFollowup === true
+    const nextOpts = settings()
+    for (const w of [...windows]) {
+      if (!w.state.asked && !sameOptions(w.state.options, nextOpts)) w.close()
+    }
+    if (nextEnabled === enabled || disposed) return
+    enabled = nextEnabled
     if (enabled) enableEntry()
     else disableEntry()
   }
-  installModeButtons()
   const unsubscribe = settingsStore.subscribe?.(sync) || (() => {})
   const sessions = serviceOf(ctx, 'sessions')
   const unsubscribeSessions = sessions?.list?.subscribe?.(() => {
-    if (state.sessionId && sessionIdFrom(ctx) !== state.sessionId) close()
+    const activeId = sessionIdFrom(ctx)
+    for (const w of [...windows]) {
+      if (!w.state.asked && w.state.sessionId && activeId !== w.state.sessionId) w.close()
+    }
   }) || (() => {})
   const dispose = () => {
-    if (state.disposed) return
-    state.disposed = true
+    if (disposed) return
+    disposed = true
     unsubscribe()
     unsubscribeSessions()
-    if (state.enabled) disableEntry()
-    else close()
-    panel.remove()
+    if (enabled) disableEntry()
+    else for (const w of [...windows]) w.close()
     doc.getElementById(STYLE_ID)?.remove()
     if (win[CLEANUP_KEY] === dispose) win[CLEANUP_KEY] = null
   }

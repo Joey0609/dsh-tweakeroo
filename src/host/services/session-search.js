@@ -3,11 +3,13 @@ import { setImmediate as yieldLoop } from 'node:timers/promises'
 
 const PAGE = 30
 const HITS = 12
+const CONCURRENCY = 4
 const CACHE_UNITS = 24 * 1024 * 1024 // UTF-16 units, including an allowance per object
 const DOC_UNITS = CACHE_UNITS / 4
 const USER = 1, ASSISTANT = 2, TOOL = 4
 const masks = new Map([['title', 0], ['user', USER], ['image', USER], ['assistant', ASSISTANT], ['tool', TOOL]])
 const normalize = text => text.replace(/\s+/gu, ' ').trim()
+const toLower = text => { const lc = text.toLowerCase(); return lc === text ? text : lc }
 
 function messageRow(event, turn, mask) {
   const { type, data, seq } = event
@@ -33,28 +35,36 @@ function messageRow(event, turn, mask) {
   }
   const text = normalize(parts.join(''))
   if (!text && !images.length) return null
-  return { role, seq, turn: data.turn ?? turn, text, names: images.length ? normalize(images.join(' ')) : null }
+  const names = images.length ? normalize(images.join(' ')) : null
+  const lower = toLower(text)
+  const namesLower = names ? toLower(names) : null
+  return { role, seq, turn: data.turn ?? turn, text, lower, names, namesLower }
 }
 
 function matcher(needle, mode, mask, offset) {
   const hits = []
   let total = 0
-  function visit({ role, seq, turn, text, names }) {
+  function visit({ role, seq, turn, text, lower, names, namesLower }) {
     if (role === 'title' && mode !== 'all' && mode !== 'title') return
     if (role === 'user' && (!(mask & USER) || (mode === 'image' && names === null))) return
     if (role === 'assistant' && !(mask & ASSISTANT)) return
     if (role === 'tool' && !(mask & TOOL)) return
-    if (mode === 'image' && names) text = `${text} ${names}`.trim()
-    const at = text.toLowerCase().indexOf(needle)
+    let targetText = text
+    let targetLower = lower ?? toLower(text)
+    if (mode === 'image' && names) {
+      targetText = text ? `${text} ${names}` : names
+      targetLower = targetLower ? `${targetLower} ${namesLower ?? toLower(names)}` : (namesLower ?? toLower(names))
+    }
+    const at = targetLower.indexOf(needle)
     if (at < 0 || total++ < offset || hits.length >= HITS) return
     const left = Math.max(0, at - 42), right = at + needle.length + 72
-    const snippet = (left ? '…' : '') + text.slice(left, right) + (right < text.length ? '…' : '')
+    const snippet = (left ? '…' : '') + targetText.slice(left, right) + (right < targetText.length ? '…' : '')
     hits.push({ role, seq, turn, snippet, ...(names != null ? { hasImage: true } : {}) })
   }
   function result(doc, id) {
     const title = doc.title || doc.first || id
     // The first user message is a display fallback, never a second title hit.
-    if (doc.title) visit({ role: 'title', seq: doc.titleSeq, turn: null, text: title })
+    if (doc.title) visit({ role: 'title', seq: doc.titleSeq, turn: null, text: title, lower: doc.titleLower })
     const nextHitOffset = offset + hits.length
     return { title, total, hits, nextHitOffset, hasMore: nextHitOffset < total }
   }
@@ -65,7 +75,7 @@ function matcher(needle, mode, mask, offset) {
 // document limit is reached, subsequent rows go straight to the matcher.
 async function fold(cut, prior, mask, visit, signal) {
   const doc = prior ? { ...prior, rows: prior.rows.slice() } : {
-    rows: [], mask, through: -1, units: 512, turn: null, first: '', title: '', titleSeq: null,
+    rows: [], mask, through: -1, units: 512, turn: null, first: '', title: '', titleLower: '', titleSeq: null,
   }
   const end = cut.cursor + 1
   for (let from = doc.through + 1; from < end; from += 512) {
@@ -76,6 +86,7 @@ async function fold(cut, prior, mask, visit, signal) {
       if (event.type === 'turn/start') doc.turn = event.data.turn
       if (event.type === 'session/title' && typeof event.data?.title === 'string') {
         doc.title = normalize(event.data.title).slice(0, 512)
+        doc.titleLower = toLower(doc.title)
         doc.titleSeq = event.seq
       }
       // A fork's seed already appears under its parent. Rewinds replace the
@@ -91,7 +102,8 @@ async function fold(cut, prior, mask, visit, signal) {
         if (!(doc.mask & USER)) continue
       }
       visit(row)
-      doc.units += 96 + row.text.length + (row.names?.length || 0)
+      const lowerUnits = (row.lower !== row.text ? row.lower.length : 0) + (row.namesLower && row.namesLower !== row.names ? row.namesLower.length : 0)
+      doc.units += 96 + row.text.length + (row.names?.length || 0) + lowerUnits
       if (doc.units <= DOC_UNITS) doc.rows.push(row)
     }
     if (from + 512 < end) await yieldLoop()
@@ -147,7 +159,7 @@ export function createSessionSearchService({ getSessionQuery, getWorkspaces, get
       return match.result(doc, id)
     } finally { cut?.[Symbol.dispose]() }
   }
-  async function search(body, signal) {
+  async function search(body, signal, onGroup) {
     signal.throwIfAborted()
     const { mode = 'all', offset = 0, hitOffset = 0, workspaceId, sessionId } = body
     if (typeof body.query !== 'string' || body.query.length > 256 ||
@@ -180,29 +192,45 @@ export function createSessionSearchService({ getSessionQuery, getWorkspaces, get
         for (const entry of snapshots || []) revisions.set(entry.header.id, entry.revision)
       } catch { signal.throwIfAborted() } // observeSession validates the cut on a miss
     }
-    const groups = []
-    let skipped = 0, found = 0, hasMore = false, visited = 0
+    const candidates = []
     for (const record of records) {
-      if (++visited % 16 === 0) await yieldLoop()
-      signal.throwIfAborted()
       const { id, origin } = record.header
       if (origin === 'side' || origin === 'subagent' || (sessionId && sessionId !== id)) continue
       if (workspaceId && owners.get(id) !== workspaceId) continue
       if (archived.has(id) && body.includeArchived !== true) continue
-      const match = matcher(needle, mode, mask, hitOffset)
-      let group
-      try { group = await matchSession(query, record, revisions.get(id), mask, match, signal) }
-      catch { signal.throwIfAborted(); skipped++; continue }
-      if (!group.total || found++ < offset) continue
-      if (groups.length >= PAGE) { hasMore = true; break }
-      groups.push({ sessionId: id, workspaceId: owners.get(id) || null, archived: archived.has(id), ...group })
+      candidates.push(record)
+    }
+    const groups = []
+    let skipped = 0, found = 0, hasMore = false
+    for (let i = 0; i < candidates.length && !hasMore; i += CONCURRENCY) {
+      if (i > 0) await yieldLoop()
+      signal.throwIfAborted()
+      const batch = candidates.slice(i, i + CONCURRENCY)
+      const results = await Promise.all(batch.map(async record => {
+        const match = matcher(needle, mode, mask, hitOffset)
+        try {
+          return { record, group: await matchSession(query, record, revisions.get(record.header.id), mask, match, signal) }
+        } catch {
+          signal.throwIfAborted()
+          return { record, error: true }
+        }
+      }))
+      for (const entry of results) {
+        if (entry.error) { skipped++; continue }
+        if (!entry.group.total || found++ < offset) continue
+        if (groups.length >= PAGE) { hasMore = true; break }
+        const id = entry.record.header.id
+        const item = { sessionId: id, workspaceId: owners.get(id) || null, archived: archived.has(id), ...entry.group }
+        groups.push(item)
+        onGroup?.(item)
+      }
     }
     signal.throwIfAborted()
     return { ok: true, groups, hasMore, nextOffset: offset + groups.length, partial: skipped > 0, skipped }
   }
   return {
     dispose() { disposed = true; reset() },
-    async handle(body, requestSignal) {
+    async handle(body, requestSignal, onGroup) {
       requestSignal?.throwIfAborted()
       if (disposed) return { ok: false, error: 'search_disposed' }
       if (body?.action === 'rebuild') { reset(); return { ok: true } }
@@ -212,7 +240,7 @@ export function createSessionSearchService({ getSessionQuery, getWorkspaces, get
       // Serialize cold reads so concurrent lookups share completed documents
       // without borrowing another request's AbortSignal or observation lease.
       pending++
-      const task = tail.then(() => search(body, signal))
+      const task = tail.then(() => search(body, signal, onGroup))
       tail = task.catch(() => {})
       try { return await task } finally { pending-- }
     },

@@ -75,21 +75,34 @@ const DETAIL_LABELS = {
   'archive-cleaner': ['archive.dryRun.title', 'archive.grace.title', 'archive.interval.title'],
 }
 
-export function filterSettingsSearch(query, translate = t, hasConnectors = true) {
-  const raw = typeof query === 'string' ? query.trim().toLowerCase() : ''
-  if (!raw) return []
-  const tokens = raw.split(/\s+/).filter(Boolean)
-  const results = []
-  for (const item of SETTINGS_SEARCH_INDEX) {
-    if (item.id === 'connector-monitor' && !hasConnectors) continue
+const searchIndexCache = new WeakMap()
+
+function getSearchEntries(translate) {
+  const locale = translate('demo.locale')
+  const cached = searchIndexCache.get(translate)
+  if (cached && cached.locale === locale) return cached.entries
+  const entries = SETTINGS_SEARCH_INDEX.map((item) => {
     const title = translate(item.titleKey, { range: '3081–3090', n: '' }).replace(/（\s*）|\(\s*\)/g, '').trim()
     const desc = translate(item.descKey, { range: '3081–3090', n: '' })
     const summary = Object.hasOwn(FEATURE_SCENES, item.id) ? translate(`demo.${item.id}`) : ''
     const labels = (DETAIL_LABELS[item.id] || []).map(key => translate(key))
     const haystack = `${title} ${desc} ${summary} ${item.keywords} ${labels.join(' ')}`.toLowerCase()
+    return { item, title, desc: summary || desc, labels, haystack }
+  })
+  searchIndexCache.set(translate, { locale, entries })
+  return entries
+}
+
+export function filterSettingsSearch(query, translate = t, hasConnectors = true) {
+  const raw = typeof query === 'string' ? query.trim().toLowerCase() : ''
+  if (!raw) return []
+  const tokens = raw.split(/\s+/).filter(Boolean)
+  const results = []
+  for (const { item, title, desc, labels, haystack } of getSearchEntries(translate)) {
+    if (item.id === 'connector-monitor' && !hasConnectors) continue
     if (tokens.every((tok) => haystack.includes(tok))) {
       const targetTitle = labels.find(label => label.toLowerCase() === raw)
-      results.push({ ...item, title, desc: summary || desc, targetTitle: targetTitle || title })
+      results.push({ ...item, title, desc, targetTitle: targetTitle || title })
     }
   }
   return results

@@ -223,6 +223,10 @@ function createSmoothedAssistantWrapper(Inner, smoothStore) {
     const rafRunningRef = React.useRef(false)
     const activeFadeBucketRef = React.useRef(-1)
     const prevStreamingRef = React.useRef(streaming)
+    const fadeStartRef = React.useRef(0)
+    const fadeTextNodeRef = React.useRef(null)
+    const fadeWakeRef = React.useRef(null)
+    const lastFadeShownRef = React.useRef(-1)
 
     targetLenRef.current = targetText.length
     const currentTailId = `${node?.id ?? ''}:${tailIndex}`
@@ -285,24 +289,27 @@ function createSmoothedAssistantWrapper(Inner, smoothStore) {
     }, [needsCatchUp, prefs.preset, prefs.controlScroll])
 
     // 2. Logarithmic fade via CSS Custom Highlight API on tail text node.
-    //    Uses O(depth) reverse traversal instead of full-tree TreeWalker and only
-    //    mutates CSS.highlights when the fade bucket actually changes.
+    //    Single persistent rAF loop while streaming; wakes on reveal progress and
+    //    goes idle after FADE_DURATION_MS without tearing down useEffect per tick.
+    const fadeEnabled = activeSmoothing && prefs.logarithmicFade
+    if (fadeEnabled && lastFadeShownRef.current !== shownRef.current) {
+      lastFadeShownRef.current = shownRef.current
+      fadeStartRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      fadeTextNodeRef.current = null
+      fadeWakeRef.current?.()
+    } else if (!fadeEnabled) {
+      lastFadeShownRef.current = -1
+    }
     React.useEffect(() => {
-      if (!activeSmoothing || !prefs.logarithmicFade) return
+      if (!fadeEnabled) return
       if (typeof CSS === 'undefined' || !CSS.highlights || typeof Highlight !== 'function') return
       const root = rootRef.current
       if (!root) return
       ensureFadeStylesheet()
 
-      const lastTextNode = findLastTextNode(root)
-      if (!lastTextNode) return
-
-      const len = lastTextNode.nodeValue.length
-      const fadeChars = Math.min(len, STREAM_FADE_CHARS)
-      if (fadeChars <= 0) return
-
-      const start = performance.now()
       let rafId = 0
+      let running = false
+      const range = typeof document !== 'undefined' && document.createRange ? document.createRange() : null
       const clearPrevBucket = () => {
         if (activeFadeBucketRef.current >= 0) {
           try { CSS.highlights.delete(`tweakeroo-fade-${activeFadeBucketRef.current}`) } catch { /* ignore */ }
@@ -311,32 +318,50 @@ function createSmoothedAssistantWrapper(Inner, smoothStore) {
       }
 
       const animateFade = (ts) => {
-        const elapsed = ts - start
-        if (elapsed < FADE_DURATION_MS && lastTextNode.isConnected) {
+        running = false
+        let lastTextNode = fadeTextNodeRef.current
+        if (!lastTextNode || !lastTextNode.isConnected) {
+          lastTextNode = findLastTextNode(root)
+          fadeTextNodeRef.current = lastTextNode
+        }
+        const len = lastTextNode?.nodeValue?.length || 0
+        const fadeChars = Math.min(len, STREAM_FADE_CHARS)
+        const elapsed = ts - fadeStartRef.current
+        if (lastTextNode && fadeChars > 0 && elapsed < FADE_DURATION_MS && lastTextNode.isConnected) {
           const bucket = streamFadeBucket(elapsed)
           if (bucket !== activeFadeBucketRef.current) {
             clearPrevBucket()
             try {
-              const range = document.createRange()
-              range.setStart(lastTextNode, Math.max(0, len - fadeChars))
-              range.setEnd(lastTextNode, len)
-              CSS.highlights.set(`tweakeroo-fade-${bucket}`, new Highlight(range))
+              const r = range || document.createRange()
+              r.setStart(lastTextNode, Math.max(0, len - fadeChars))
+              r.setEnd(lastTextNode, len)
+              CSS.highlights.set(`tweakeroo-fade-${bucket}`, new Highlight(r))
               activeFadeBucketRef.current = bucket
             } catch {
               // Ignore detached range errors.
             }
           }
+          running = true
           rafId = requestAnimationFrame(animateFade)
         } else {
           clearPrevBucket()
         }
       }
-      rafId = requestAnimationFrame(animateFade)
+
+      const wake = () => {
+        if (!running) {
+          running = true
+          rafId = requestAnimationFrame(animateFade)
+        }
+      }
+      fadeWakeRef.current = wake
+      wake()
       return () => {
+        fadeWakeRef.current = null
         if (rafId) cancelAnimationFrame(rafId)
         clearPrevBucket()
       }
-    }, [activeSmoothing, prefs.logarithmicFade, shownRef.current])
+    }, [fadeEnabled])
 
     // 3. Thinking disclosure fold policy on stream start/end.
     React.useEffect(() => {

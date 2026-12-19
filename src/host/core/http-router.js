@@ -147,7 +147,14 @@ export function registerHttpRoutes(webServer, {
     })
     if (!signal.aborted) res.end(JSON.stringify(result) + '\n')
   }, { local: true })
-  post(SESSION_SEARCH_ROUTE, (body, signal) => sessionSearchSvc.handle(body, signal), { local: true, maxBytes: 8192 })
+  post(SESSION_SEARCH_ROUTE, async (body, signal, res) => {
+    if (body.action !== 'search' || body.streamFormat !== 'ndjson') return sessionSearchSvc.handle(body, signal)
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
+    const result = await sessionSearchSvc.handle(body, signal, group => {
+      if (!signal.aborted && !res.destroyed) res.write(JSON.stringify({ progress: { group } }) + '\n')
+    })
+    if (!signal.aborted && !res.destroyed) res.end(JSON.stringify(result) + '\n')
+  }, { local: true, maxBytes: 8192 })
   post(SUGGESTIONS_ROUTE, (body, signal) => followupSvc.suggest(body, signal))
   post(SELECTION_ROUTE, async (body, signal, res) => {
     const framed = body.streamFormat === 'ndjson'

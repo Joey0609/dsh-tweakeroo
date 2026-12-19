@@ -41,17 +41,24 @@ export function sessionFindMatches(parts, query) {
 function collectSessionRanges(root, query) {
   const doc = root.ownerDocument, ranges = []
   if (!query) return ranges
+  const EXCLUDE = 'script,style,textarea,button,[hidden],[aria-hidden="true"],[inert]'
   for (const row of root.querySelectorAll('[data-chat-node-key]')) {
     if (row.closest('[data-conversation-content]') !== root || row.closest('[data-turn-process-hidden],[hidden]')) continue
-    const walker = doc.createTreeWalker(row, 4)
+    const walker = doc.createTreeWalker(row, 5, {
+      acceptNode(node) {
+        if (node.nodeType === 1) {
+          if (node === row) return 3
+          if (node.hasAttribute('data-chat-node-key') || node.matches?.(EXCLUDE)) return 2
+          return 3
+        }
+        if (!node.data) return 3
+        const parent = node.parentElement
+        if (parent?.checkVisibility && !parent.checkVisibility({ visibilityProperty: true })) return 3
+        return 1
+      },
+    })
     const parts = []
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const parent = node.parentElement
-      if (!node.data || parent.closest('[data-chat-node-key]') !== row ||
-          parent.closest('script,style,textarea,button,[hidden],[aria-hidden="true"],[inert]')) continue
-      if (parent.checkVisibility && !parent.checkVisibility({ visibilityProperty: true })) continue
-      parts.push(node)
-    }
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) parts.push(node)
     for (const hit of sessionFindMatches(parts, query)) {
       const range = doc.createRange()
       range.setStart(hit.start, hit.from)

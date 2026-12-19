@@ -133,3 +133,18 @@ test('invalid inputs do not touch the corpus; cancellation releases the observat
   service.dispose()
   assert.equal((await search('question')).ok, false)
 })
+
+test('incremental onGroup streams matched sessions in order as batches complete', async () => {
+  const { service } = mock({
+    s1: { events: [user('alpha hit 1')] },
+    s2: { events: [user('no match')] },
+    s3: { events: [user('alpha hit 2')] },
+    s4: { events: [user('alpha hit 3')] },
+    s5: { events: [user('alpha hit 4')] },
+  })
+  const streamed = []
+  const result = await service.handle({ action: 'search', query: 'alpha' }, undefined, group => streamed.push(group.sessionId))
+  assert.equal(result.ok, true)
+  assert.deepEqual(streamed, ['s1', 's3', 's4', 's5'])
+  assert.deepEqual(result.groups.map(g => g.sessionId), streamed)
+})
