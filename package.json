@@ -1,6 +1,6 @@
 {
   "name": "dsh-tweakeroo",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "DeepSeek Harness tweaks for workspaces, message search, attachments, prompts, follow-up suggestions, selection Q&A, instruction editing, storage analysis, streaming, LAN access, notifications and context rules.",
   "license": "MIT",
   "author": "Joey0609",
