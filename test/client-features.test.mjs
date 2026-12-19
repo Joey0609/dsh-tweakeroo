@@ -11,6 +11,8 @@ import {
   apply as applyHost,
 } from '../lib/index.js'
 import { createPasteDockService, detectPasteExtension } from '../src/host/services/paste-dock.js'
+import { useLocaleRevision } from '../src/client/core/i18n.js'
+import { createHostSyncedStorage } from '../src/client/core/host-pref-sync.js'
 import { createMemoryStorage, loadClientModule, makeSession, makeWorkspace } from './helpers.mjs'
 
 const {
@@ -247,6 +249,7 @@ test('temp workspace allocates isolated folder and starts ungrouped session with
       assert.ok(url.endsWith(TEMP_WORKSPACE_ROUTE))
       const req = new EventEmitter()
       req.method = init.method
+      req.headers = { 'content-type': 'application/json' }
       let body = ''
       const p = routes.get(TEMP_WORKSPACE_ROUTE).handler(req, { writeHead() {}, end(d) { body = d } })
       if (init.body) req.emit('data', Buffer.from(init.body))
@@ -278,6 +281,8 @@ test('temp workspace allocates isolated folder and starts ungrouped session with
     const customRoot = join(tempHome, 'my-custom-temp')
     const setReq = new EventEmitter()
     setReq.method = 'POST'
+    setReq.socket = { remoteAddress: '127.0.0.1' }
+    setReq.headers = { host: '127.0.0.1:3000', origin: 'http://127.0.0.1:3000', 'content-type': 'application/json' }
     let setBody = ''
     const setP = routes.get(TEMP_WORKSPACE_ROUTE).handler(setReq, { writeHead() {}, end(d) { setBody = d } })
     setReq.emit('data', Buffer.from(JSON.stringify({ action: 'set-dir', dir: customRoot })))
@@ -287,6 +292,7 @@ test('temp workspace allocates isolated folder and starts ungrouped session with
 
     const allocReq = new EventEmitter()
     allocReq.method = 'POST'
+    allocReq.headers = { 'content-type': 'application/json' }
     let allocBody = ''
     const allocP = routes.get(TEMP_WORKSPACE_ROUTE).handler(allocReq, { writeHead() {}, end(d) { allocBody = d } })
     allocReq.emit('data', Buffer.from('{}'))
@@ -296,6 +302,8 @@ test('temp workspace allocates isolated folder and starts ungrouped session with
 
     const resetReq = new EventEmitter()
     resetReq.method = 'POST'
+    resetReq.socket = { remoteAddress: '127.0.0.1' }
+    resetReq.headers = { host: '127.0.0.1:3000', origin: 'http://127.0.0.1:3000', 'content-type': 'application/json' }
     let resetBody = ''
     const resetP = routes.get(TEMP_WORKSPACE_ROUTE).handler(resetReq, { writeHead() {}, end(d) { resetBody = d } })
     resetReq.emit('data', Buffer.from(JSON.stringify({ action: 'reset-dir' })))
@@ -334,6 +342,7 @@ test('temp workspace reuses existing blank temp session and ensures its folder e
     const postTempWorkspace = async (_url, init) => {
       const req = new EventEmitter()
       req.method = init.method
+      req.headers = { 'content-type': 'application/json' }
       let status = 200
       let body = ''
       postRequests.push(init.body ? JSON.parse(init.body) : {})
@@ -1059,4 +1068,109 @@ test('attachment cards default OFF, clone non-image Files on drop even when Elec
 
   dispose()
   settingsStore.dispose()
+})
+
+test('P0 regressions: multiline ES import detection, single-pass paste expansion, unconditional locale hook, and host-pref-sync no-seed on failure', async () => {
+  // 1. Multiline ES import stays classified as js while staying fast on large inputs
+  const multilineImport = "import {\n  alpha,\n  beta,\n} from 'pkg'\nconsole.log(alpha, beta)"
+  assert.equal(detectPasteExtension(multilineImport), 'js')
+  const startMs = Date.now()
+  detectPasteExtension('import a\n'.repeat(40000))
+  assert.ok(Date.now() - startMs < 250, 'detectPasteExtension must stay bounded on large pathological input')
+
+  // 2. Single-pass placeholder expansion must not double-replace literal badges inside pasted content
+  const mod = loadClientModule()
+  const expanded = mod.expandPastePlaceholders('A=【字段1】 B=【字段2】', [
+    { badge: '【字段1】', fieldIndex: 1, text: 'contains 【字段2】 literally' },
+    { badge: '【字段2】', fieldIndex: 2, text: 'SECOND' },
+  ], 'inline')
+  assert.equal(expanded, 'A=contains 【字段2】 literally B=SECOND')
+
+  // 3. useLocaleRevision always invokes useSyncExternalStore even when no locale service is active
+  let hookCalls = 0
+  const fakeReact = {
+    useSyncExternalStore(sub, getSnap) {
+      hookCalls += 1
+      const unsub = sub(() => {})
+      if (typeof unsub === 'function') unsub()
+      return getSnap()
+    },
+  }
+  assert.equal(useLocaleRevision(fakeReact), 0)
+  assert.equal(hookCalls, 1)
+
+  // 4. host-pref-sync does NOT seed stale local prefs when initial GET fails, and retries once Host recovers
+  const { storage } = createMemoryStorage()
+  storage.setItem('dsh-tweakeroo:settings', JSON.stringify({ copyMessage: true }))
+  const posts = []
+  let hostOnline = false
+  let postOnline = true
+  const fakeFetch = async (url, init = {}) => {
+    if (init.method === 'POST') {
+      if (!postOnline) return { ok: false, status: 503, json: async () => ({ ok: false }) }
+      posts.push(JSON.parse(init.body))
+      return { ok: true, json: async () => ({ ok: true }) }
+    }
+    if (!hostOnline) {
+      return { ok: false, status: 503, json: async () => ({ ok: false }) }
+    }
+    return {
+      ok: true,
+      json: async () => ({
+        ok: true,
+        settings: { clientPrefs: { 'dsh-tweakeroo:settings': JSON.stringify({ copyMessage: false }) } },
+      }),
+    }
+  }
+  const sync = createHostSyncedStorage(storage, { location: { origin: 'http://127.0.0.1:3000' }, fetch: fakeFetch }, fakeFetch)
+  try {
+    await sync.hydrateFromHost()
+    assert.equal(posts.length, 0, 'failed GET must never POST stale local prefs to Host')
+
+    // Host comes back online; hydrate applies Host state without overwriting it with stale local copyMessage: true
+    hostOnline = true
+    await sync.hydrateFromHost()
+    assert.equal(JSON.parse(storage.getItem('dsh-tweakeroo:settings')).copyMessage, false)
+    assert.equal(posts.length, 0, 'recovered GET with existing Host prefs must not seed stale local values')
+
+    // Failed flush keeps patch queued and succeeds when flushed again once Host POST recovers
+    postOnline = false
+    sync.storage.setItem('dsh-tweakeroo:settings', JSON.stringify({ copyMessage: true }))
+    await sync.flushPending()
+    assert.equal(posts.length, 0)
+    postOnline = true
+    await sync.flushPending()
+    assert.equal(posts.length, 1)
+    assert.equal(JSON.parse(posts[0].clientPrefsPatch['dsh-tweakeroo:settings']).copyMessage, true)
+  } finally {
+    sync.dispose()
+  }
+
+  // 5. User edit queued while initial GET is in flight schedules a capped retry if that GET fails
+  const { storage: storage2 } = createMemoryStorage()
+  let resolveGet
+  const scheduledDelays = []
+  const origSetTimeout = globalThis.setTimeout
+  const origClearTimeout = globalThis.clearTimeout
+  globalThis.setTimeout = (fn, ms) => {
+    scheduledDelays.push(ms)
+    return { unref() {}, __fn: fn }
+  }
+  globalThis.clearTimeout = () => {}
+  const pendingFetch = async (_url, init = {}) => {
+    if (init.method === 'POST') return { ok: true, json: async () => ({ ok: true }) }
+    return new Promise((resolve) => { resolveGet = resolve })
+  }
+  const sync2 = createHostSyncedStorage(storage2, { location: { origin: 'http://127.0.0.1:3000' }, fetch: pendingFetch }, pendingFetch)
+  try {
+    const hydrateP = sync2.hydrateFromHost()
+    sync2.storage.setItem('dsh-tweakeroo:settings', JSON.stringify({ copyMessage: true }))
+    resolveGet({ ok: false, status: 503, json: async () => ({ ok: false }) })
+    await hydrateP
+    assert.deepEqual(scheduledDelays, [5000])
+  } finally {
+    sync2.dispose()
+    globalThis.setTimeout = origSetTimeout
+    globalThis.clearTimeout = origClearTimeout
+  }
 })

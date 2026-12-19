@@ -5,17 +5,25 @@
 // - Supports `dryRun` (default true) for safe preview before deleting.
 // - Never touches active or non-archived sessions.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-function dirSizeBytes(targetPath) {
+function dirSizeBytes(targetPath, depth = 0, seen = new Set()) {
+  if (depth > 8) return 0
   try {
-    const st = statSync(targetPath)
-    if (!st.isDirectory()) return st.size
+    const st = lstatSync(targetPath, { bigint: true })
+    if (st.isSymbolicLink()) return 0
+    if (!st.isDirectory()) return Number(st.size)
+    if (st.ino !== 0n) {
+      const id = `${st.dev}:${st.ino}`
+      if (seen.has(id)) return 0
+      seen.add(id)
+    }
     let total = 0
     for (const entry of readdirSync(targetPath, { withFileTypes: true })) {
-      total += dirSizeBytes(join(targetPath, entry.name))
+      if (entry.isSymbolicLink()) continue
+      total += dirSizeBytes(join(targetPath, entry.name), depth + 1, seen)
     }
     return total
   } catch {
@@ -244,15 +252,13 @@ export function createArchiveCleanerService(getSettings, opts = {}) {
         if (removedAny) deletedIds.add(entry.sessionId)
       }
 
-      // Prune empty session group directories under ~/.dsh/sessions.
+      // Prune empty session group directories under ~/.dsh/sessions (never recurse).
       for (const parentDir of candidateParentDirs) {
         if (parentDir === sessionsRoot) continue
         try {
-          if (existsSync(parentDir) && readdirSync(parentDir).length === 0) {
-            rmSync(parentDir, { recursive: true, force: true })
-          }
+          rmdirSync(parentDir)
         } catch {
-          // Ignore non-empty or busy directories.
+          // Ignore non-empty, missing, or busy directories.
         }
       }
 

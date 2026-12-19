@@ -157,16 +157,21 @@ export function wrapKeyboardForSubmit(kb, onBeforeSubmit) {
 
 export function expandPastePlaceholders(draft, entries, submitMode = 'inline') {
   if (typeof draft !== 'string' || !Array.isArray(entries) || entries.length === 0) return draft
-  let result = draft
+  const replacements = new Map()
   for (const entry of entries) {
     if (!entry || typeof entry.badge !== 'string' || entry.badge === '') continue
-    if (!result.includes(entry.badge)) continue
+    if (!draft.includes(entry.badge)) continue
     const replacement = submitMode === 'file-path'
       ? `【字段${entry.fieldIndex ?? 1}：${entry.filePath || entry.relPath || entry.filename}】`
       : String(entry.text ?? '')
-    result = result.split(entry.badge).join(replacement)
+    replacements.set(entry.badge, replacement)
   }
-  return result
+  if (replacements.size === 0) return draft
+  const pattern = [...replacements.keys()]
+    .sort((a, b) => b.length - a.length)
+    .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|')
+  return draft.replace(new RegExp(pattern, 'g'), (match) => replacements.get(match))
 }
 
 /**
@@ -341,8 +346,9 @@ export function installPasteDockEngine(ctx, pasteStore) {
     return false
   }
 
-  function replaceBadgeInActiveComposer(badge, replacement) {
+  function replaceBadgeInActiveComposer(sessionKey, badge, replacement) {
     const bridge = activeBridge
+    if (bridge && (bridge.sessionKey || '__default__') !== sessionKey) return false
     if (bridge && bridge.inputActions && typeof bridge.inputActions.setDraft === 'function' && typeof bridge.getDraft === 'function') {
       const cur = bridge.getDraft()
       const idx = cur.indexOf(badge)
@@ -352,13 +358,15 @@ export function installPasteDockEngine(ctx, pasteStore) {
         return true
       }
     }
-    replaceTextFallback(activeComposerEl, badge, replacement)
+    if (!bridge) {
+      replaceTextFallback(activeComposerEl, badge, replacement)
+    }
     return false
   }
 
   function removeEntry(sessionKey, entry) {
-    if (!replaceBadgeInActiveComposer(`${entry.badge} `, '')) {
-      replaceBadgeInActiveComposer(entry.badge, '')
+    if (!replaceBadgeInActiveComposer(sessionKey, `${entry.badge} `, '')) {
+      replaceBadgeInActiveComposer(sessionKey, entry.badge, '')
     }
     setEntries(sessionKey, getEntries(sessionKey).filter((item) => item.id !== entry.id))
     void apiPost(PASTE_DOCK_API, { action: 'delete', filePath: entry.filePath })
@@ -421,7 +429,7 @@ export function installPasteDockEngine(ctx, pasteStore) {
     expandBtn.textContent = t('paste.expand')
     expandBtn.style.cssText = 'padding:5px 12px;border-radius:7px;border:1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.28));background:transparent;color:inherit;cursor:pointer;font-size:12px;'
     expandBtn.addEventListener('click', () => {
-      replaceBadgeInActiveComposer(entry.badge, textarea.value)
+      replaceBadgeInActiveComposer(sessionKey, entry.badge, textarea.value)
       setEntries(sessionKey, getEntries(sessionKey).filter((item) => item.id !== entry.id))
       void apiPost(PASTE_DOCK_API, { action: 'delete', filePath: entry.filePath })
       closeModal()
@@ -434,21 +442,25 @@ export function installPasteDockEngine(ctx, pasteStore) {
     saveBtn.addEventListener('click', async () => {
       const nextText = textarea.value
       const res = await apiPost(PASTE_DOCK_API, { action: 'update', filePath: entry.filePath, text: nextText })
+      if (disposed) return
       if (res && res.ok && res.item) {
-        const updated = getEntries(sessionKey).map((item) =>
-          item.id === entry.id
-            ? {
-              ...item,
-              text: nextText,
-              title: res.item.title || item.title,
-              chars: res.item.chars,
-              lines: res.item.lines,
-              preview: res.item.preview,
-            }
-            : item,
-        )
-        setEntries(sessionKey, updated)
-        closeModal()
+        const currentList = getEntries(sessionKey)
+        if (currentList.some((item) => item.id === entry.id)) {
+          const updated = currentList.map((item) =>
+            item.id === entry.id
+              ? {
+                ...item,
+                text: nextText,
+                title: res.item.title || item.title,
+                chars: res.item.chars,
+                lines: res.item.lines,
+                preview: res.item.preview,
+              }
+              : item,
+          )
+          setEntries(sessionKey, updated)
+        }
+        if (modalEl === overlay) closeModal()
       }
     })
 
@@ -734,21 +746,32 @@ export function installPasteDockEngine(ctx, pasteStore) {
 
     activeComposerEl = composer
     const capturedSpan = activeBridge?.inputActions?.captureInsertion?.() ?? null
-    const sessionKey = activeBridge?.sessionKey || '__default__'
+    const startSessionKey = activeBridge?.sessionKey || null
+    const sessionKey = startSessionKey || '__default__'
     const cwd = currentSessionCwd(ctx)
     const res = await apiPost(PASTE_DOCK_API, { action: 'save', text, cwd })
+    const liveSessionKey = activeBridge?.sessionKey || null
+    const switchedSession = Boolean(startSessionKey && liveSessionKey !== startSessionKey)
+    if (disposed || switchedSession) {
+      // Disposed or session changed while saving; delete the orphaned temp file and leave the new composer alone.
+      if (res?.ok && res.item?.filePath) {
+        void apiPost(PASTE_DOCK_API, { action: 'delete', filePath: res.item.filePath })
+      }
+      return
+    }
+    const targetSessionKey = liveSessionKey || sessionKey
     if (!res || !res.ok || !res.item) {
       // Fallback: insert raw text if host save fails so the user never loses clipboard data.
       insertIntoComposer(text, capturedSpan, composer)
       return
     }
-    const existing = getEntries(sessionKey)
+    const existing = getEntries(targetSessionKey)
     const usedIndices = new Set(existing.map((e) => e.fieldIndex).filter((n) => typeof n === 'number'))
     let fieldIndex = 1
     while (usedIndices.has(fieldIndex)) fieldIndex++
     const badge = formatFieldPlaceholder(fieldIndex)
     insertIntoComposer(badge, capturedSpan, composer)
-    setEntries(sessionKey, [...existing, { ...res.item, fieldIndex, badge, text }])
+    setEntries(targetSessionKey, [...existing, { ...res.item, fieldIndex, badge, text }])
   }
 
   function syncEnabled() {

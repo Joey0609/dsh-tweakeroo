@@ -83,11 +83,13 @@ export function t(key, vars) {
  * Subscribe a React component to locale revision changes so translated labels re-render live.
  */
 export function useLocaleRevision(R) {
-  if (!R || typeof R.useSyncExternalStore !== 'function' || !activeLocaleService || typeof activeLocaleService.subscribe !== 'function') {
+  if (!R || typeof R.useSyncExternalStore !== 'function') {
     return 0
   }
+  const service = activeLocaleService
+  const hasService = Boolean(service && typeof service.subscribe === 'function')
   return R.useSyncExternalStore(
-    (cb) => activeLocaleService.subscribe(cb),
-    () => activeLocaleService.getSnapshot?.()?.revision ?? 0,
+    (cb) => (hasService ? service.subscribe(cb) : () => {}),
+    () => (hasService ? (service.getSnapshot?.()?.revision ?? 0) : 0),
   )
 }

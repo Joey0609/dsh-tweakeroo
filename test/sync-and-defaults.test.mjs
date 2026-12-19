@@ -220,6 +220,8 @@ test('createHostSyncedStorage syncs all client tweak settings between Desktop an
     const req = new EventEmitter()
     req.method = init.method || 'GET'
     req.url = u.pathname + u.search
+    req.headers = { ...(init.headers || {}) }
+    if (req.method === 'POST' && !req.headers['content-type']) req.headers['content-type'] = 'application/json'
     let statusCode = 200
     let bodyOut = ''
     const res = {
@@ -340,6 +342,8 @@ test('upgraded DSH origin with empty localStorage never clobbers Host clientPref
       const req = new EventEmitter()
       req.method = init.method || 'GET'
       req.url = u.pathname + u.search
+      req.headers = { ...(init.headers || {}) }
+      if (req.method === 'POST' && !req.headers['content-type']) req.headers['content-type'] = 'application/json'
       let statusCode = 200
       let bodyOut = ''
       const res = {

@@ -5,7 +5,7 @@
 // - Optional page password using salted scrypt hash + HMAC-signed HttpOnly session cookie.
 // - Proxies HTTP, SSE, and WebSocket upgrades to the local DSH server.
 
-import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomBytes, randomInt, scrypt, scryptSync, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
@@ -47,13 +47,38 @@ function hashPassword(password, saltHex) {
   return { salt, hash: derived }
 }
 
-function verifyPassword(password, saltHex, hashHex) {
-  if (!saltHex || !hashHex || typeof password !== 'string') return false
+function verifyPasswordAsync(password, saltHex, hashHex) {
+  if (!saltHex || !hashHex || typeof password !== 'string') return Promise.resolve(false)
+  return new Promise((resolvePromise) => {
+    scrypt(password, saltHex, 32, (err, actual) => {
+      if (err) {
+        resolvePromise(false)
+        return
+      }
+      try {
+        const expected = Buffer.from(hashHex, 'hex')
+        resolvePromise(actual.length === expected.length && timingSafeEqual(actual, expected))
+      } catch {
+        resolvePromise(false)
+      }
+    })
+  })
+}
+
+function normalizeHost(host, protocol) {
+  const lower = String(host || '').toLowerCase()
+  if (protocol === 'http:' && lower.endsWith(':80')) return lower.slice(0, -3)
+  if (protocol === 'https:' && lower.endsWith(':443')) return lower.slice(0, -4)
+  return lower
+}
+
+function isOriginMatchingHost(headers) {
+  const origin = headers?.origin
+  if (!origin || typeof origin !== 'string') return true
   try {
-    const actual = scryptSync(password, saltHex, 32)
-    const expected = Buffer.from(hashHex, 'hex')
-    if (actual.length !== expected.length) return false
-    return timingSafeEqual(actual, expected)
+    if (typeof headers.host !== 'string') return false
+    const parsed = new URL(origin)
+    return parsed.host === normalizeHost(headers.host, parsed.protocol)
   } catch {
     return false
   }
@@ -190,15 +215,25 @@ function renderLoginHtml({ errorText = '', nextPath = '/' } = {}) {
 </html>`
 }
 
-function readFormBody(req, maxBytes = 8192) {
+function readFormBody(req, maxBytes = 8192, timeoutMs = 5000) {
   return new Promise((resolve, reject) => {
     const chunks = []
     let total = 0
+    let done = false
+    const finish = (err, val) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      if (err) reject(err)
+      else resolve(val)
+    }
+    const timer = setTimeout(() => finish(new Error('body timeout')), timeoutMs)
     req.on('data', (chunk) => {
+      if (done) return
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
       total += buf.length
       if (total > maxBytes) {
-        reject(new Error('body too large'))
+        finish(new Error('body too large'))
         return
       }
       chunks.push(buf)
@@ -206,12 +241,13 @@ function readFormBody(req, maxBytes = 8192) {
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8')
       const params = new URLSearchParams(raw)
-      resolve({
+      finish(null, {
         password: params.get('password') || '',
         next: params.get('next') || '/',
       })
     })
-    req.on('error', reject)
+    req.on('error', (err) => finish(err))
+    req.on('close', () => finish(new Error('connection closed')))
   })
 }
 
@@ -357,18 +393,64 @@ export function createLanAccessService({
     return /(?:^|;\s*)dsh-auth-[^=]+=[^;\s]+/.test(cookieHeader)
   }
 
+  const authAttempts = new Map()
+  let activeAuthChecks = 0
+
+  function allowAuthAttempt(ip) {
+    const key = ip || 'unknown'
+    const now = Date.now()
+    const cutoff = now - 60000
+    const recent = (authAttempts.get(key) || []).filter((t) => t > cutoff)
+    if (recent.length >= 12 || activeAuthChecks >= 4) {
+      authAttempts.set(key, recent)
+      return false
+    }
+    recent.push(now)
+    authAttempts.set(key, recent)
+    if (authAttempts.size > 256) {
+      for (const [k, times] of authAttempts) {
+        if (!times.some((t) => t > cutoff)) authAttempts.delete(k)
+      }
+    }
+    return true
+  }
+
   function handleHttpRequest(req, res) {
     const reqUrl = req.url || '/'
     const parsedPath = reqUrl.split('?')[0]
 
     // Auth form submission
     if (parsedPath === AUTH_POST_PATH && String(req.method || '').toUpperCase() === 'POST') {
+      if (!isOriginMatchingHost(req.headers)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end('Forbidden')
+        return
+      }
+      if (!allowAuthAttempt(req.socket?.remoteAddress)) {
+        res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '60' })
+        res.end('Too Many Requests')
+        return
+      }
       readFormBody(req)
-        .then(({ password, next }) => {
-          const safeNext = typeof next === 'string' && next.startsWith('/') && !next.startsWith('//')
+        .then(async ({ password, next }) => {
+          const safeNext = typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')
             ? next
             : '/'
-          if (!hasPassword() || verifyPassword(password, cfg.passwordSalt, cfg.passwordHash)) {
+          let ok = !hasPassword()
+          if (!ok) {
+            if (activeAuthChecks >= 4) {
+              res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '5' })
+              res.end('Too Many Requests')
+              return
+            }
+            activeAuthChecks += 1
+            try {
+              ok = await verifyPasswordAsync(password, cfg.passwordSalt, cfg.passwordHash)
+            } finally {
+              activeAuthChecks = Math.max(0, activeAuthChecks - 1)
+            }
+          }
+          if (ok) {
             const token = signAuthToken(cfg.sessionSecret)
             res.writeHead(303, {
               'Set-Cookie': `${AUTH_COOKIE_NAME}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`,
@@ -383,7 +465,9 @@ export function createLanAccessService({
           res.end(html)
         })
         .catch(() => {
-          res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+          if (!res.headersSent) {
+            res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+          }
           res.end('Bad Request')
         })
       return
@@ -413,6 +497,12 @@ export function createLanAccessService({
     if (!targetPort) {
       res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' })
       res.end('DSH local web server port not ready')
+      return
+    }
+
+    if (!isOriginMatchingHost(req.headers)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
+      res.end('Origin mismatch')
       return
     }
 
@@ -468,6 +558,11 @@ export function createLanAccessService({
   }
 
   function handleUpgrade(req, socket, head) {
+    if (!isOriginMatchingHost(req.headers)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+      socket.destroy()
+      return
+    }
     if (hasPassword() && !isCookieValid(req.headers.cookie, cfg.sessionSecret)) {
       socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
       socket.destroy()

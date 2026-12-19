@@ -143,6 +143,31 @@ export function createHostSyncedStorage(rawStorage, rawWin, fetchFn) {
     }
   }
 
+  let lastHydrateFailAt = 0
+  let retryTimer = null
+  let retryCount = 0
+
+  function clearRetryTimer() {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer)
+      retryTimer = null
+    }
+  }
+
+  function scheduleRetry(delayMs) {
+    if (disposed || retryTimer !== null) return
+    retryTimer = setTimeout(() => {
+      retryTimer = null
+      if (disposed) return
+      if (!hydrated) {
+        void hydrateFromHost()
+      } else if (pendingPatch.size > 0) {
+        void flushPending()
+      }
+    }, Math.max(100, delayMs))
+    if (typeof retryTimer?.unref === 'function') retryTimer.unref()
+  }
+
   async function flushPending() {
     if (disposed || pendingPatch.size === 0) return
     const patch = {}
@@ -151,11 +176,36 @@ export function createHostSyncedStorage(rawStorage, rawWin, fetchFn) {
       userDirtyKeys.delete(k)
     }
     pendingPatch.clear()
-    await apiPost(HOST_PREFS_ROUTE, { clientPrefsPatch: patch }, fetchFn, rawWin)
+    const res = await apiPost(HOST_PREFS_ROUTE, { clientPrefsPatch: patch }, fetchFn, rawWin)
+    if (!res || !res.ok) {
+      for (const [k, v] of Object.entries(patch)) {
+        if (!pendingPatch.has(k)) {
+          pendingPatch.set(k, v)
+          if (!hydrated) userDirtyKeys.add(k)
+        }
+      }
+      if (retryCount < 3) {
+        retryCount += 1
+        scheduleRetry(5000 * retryCount)
+      }
+      return
+    }
+    retryCount = 0
+    clearRetryTimer()
   }
 
   function scheduleFlush() {
-    if (disposed || !hydrated) return
+    if (disposed) return
+    if (!hydrated) {
+      // Retry hydration with a cooldown timer so pending edits sync once Host recovers without spamming GET.
+      const elapsed = Date.now() - lastHydrateFailAt
+      if (elapsed >= 5000) {
+        void hydrateFromHost()
+      } else {
+        scheduleRetry(5000 - elapsed)
+      }
+      return
+    }
     if (flushTimer !== null) return
     flushTimer = setTimeout(() => {
       flushTimer = null
@@ -199,6 +249,14 @@ export function createHostSyncedStorage(rawStorage, rawWin, fetchFn) {
     },
   }
 
+  function noteHydrateFailure() {
+    lastHydrateFailAt = Date.now()
+    if (!hydrated && pendingPatch.size > 0 && retryCount < 3) {
+      retryCount += 1
+      scheduleRetry(5000 * retryCount)
+    }
+  }
+
   function hydrateFromHost() {
     if (disposed) return Promise.resolve()
     if (inflightHydrate) return inflightHydrate
@@ -209,7 +267,15 @@ export function createHostSyncedStorage(rawStorage, rawWin, fetchFn) {
         const hostSettings = payload && payload.ok && payload.settings && typeof payload.settings === 'object'
           ? payload.settings
           : null
-        const hostPrefs = hostSettings && hostSettings.clientPrefs && typeof hostSettings.clientPrefs === 'object'
+        if (!hostSettings) {
+          // Do not seed local preferences or mark hydrated when Host state could not be fetched.
+          noteHydrateFailure()
+          return
+        }
+        lastHydrateFailAt = 0
+        retryCount = 0
+        clearRetryTimer()
+        const hostPrefs = hostSettings.clientPrefs && typeof hostSettings.clientPrefs === 'object'
           ? hostSettings.clientPrefs
           : {}
 
@@ -254,7 +320,8 @@ export function createHostSyncedStorage(rawStorage, rawWin, fetchFn) {
           await flushPending()
         }
       } catch {
-        hydrated = true
+        // Leave hydrated false so transient errors never trigger stale local seeding.
+        noteHydrateFailure()
       } finally {
         inflightHydrate = null
       }
@@ -268,6 +335,7 @@ export function createHostSyncedStorage(rawStorage, rawWin, fetchFn) {
       clearTimeout(flushTimer)
       flushTimer = null
     }
+    clearRetryTimer()
     storageListeners.clear()
     pendingPatch.clear()
     userDirtyKeys.clear()

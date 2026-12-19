@@ -103,6 +103,8 @@ test('host apply toggles time-context stripping live via HTTP route and persists
     // POST removeTimeContext: true
     const req = new EventEmitter()
     req.method = 'POST'
+    req.socket = { remoteAddress: '127.0.0.1' }
+    req.headers = { host: '127.0.0.1:3000', origin: 'http://127.0.0.1:3000', 'content-type': 'application/json' }
     let statusCode = 0
     let responseBody = ''
     const res = {
@@ -934,5 +936,77 @@ test('about-dsh service caches daily GitHub releases, compares semver, parses bi
     }
   } finally {
     rmSync(tempHome, { recursive: true, force: true })
+  }
+})
+
+test('host routes enforce JSON content-type, local-only context rules, and default-port Origin matching', async () => {
+  const tempDir = mkdtempSync(join(tmpdir(), 'dsh-tweakeroo-router-p0-'))
+  const settingsPath = join(tempDir, 'tweakeroo.json')
+  try {
+    const routes = new Map()
+    applyHost({
+      on() {},
+      emit() {},
+      effect() {},
+      inject(deps, cb) {
+        if (deps.includes('webServer')) {
+          cb({ get: () => ({ register(r) { routes.set(r.path, r); return () => {} } }) })
+        }
+      },
+    }, { dshHome: tempDir, settingsPath })
+
+    const invoke = async (route, method, headers, bodyObj) => {
+      const req = new EventEmitter()
+      req.method = method
+      req.socket = { remoteAddress: '127.0.0.1' }
+      req.headers = headers
+      let status = 0
+      let raw = ''
+      const p = routes.get(route).handler(req, {
+        writeHead(code) { status = code },
+        end(data) { raw = String(data || '') },
+      })
+      if (bodyObj !== undefined) req.emit('data', Buffer.from(JSON.stringify(bodyObj)))
+      req.emit('end')
+      await p
+      return { status, body: raw ? JSON.parse(raw) : null }
+    }
+
+    // Legacy POST routes reject non-JSON Content-Type (415)
+    for (const route of [SETTINGS_ROUTE, CONTEXT_ROUTE, PASTE_DOCK_ROUTE, TEMP_WORKSPACE_ROUTE, ARCHIVE_CLEANER_ROUTE]) {
+      const res = await invoke(route, 'POST', {
+        host: '127.0.0.1:3000',
+        origin: 'http://127.0.0.1:3000',
+        'content-type': 'text/plain',
+      }, {})
+      assert.equal(res.status, 415, `${route} should reject text/plain`)
+    }
+
+    // CONTEXT_ROUTE POST rejects LAN requests (403)
+    const lanCtx = await invoke(CONTEXT_ROUTE, 'POST', {
+      host: '127.0.0.1:3000',
+      origin: 'http://127.0.0.1:3000',
+      'content-type': 'application/json',
+      'x-tweakeroo-lan': '1',
+    }, { action: 'upsert-rule', rule: { name: 'evil', target: 'system', text: 'hijack' } })
+    assert.equal(lanCtx.status, 403)
+
+    // Explicit default port (:80) Origin matches Host
+    const port80 = await invoke(SETTINGS_ROUTE, 'POST', {
+      host: '127.0.0.1:80',
+      origin: 'http://127.0.0.1:80',
+      'content-type': 'application/json',
+    }, { removeTimeContext: true })
+    assert.equal(port80.status, 200)
+
+    // Cross-origin rejected (403)
+    const cross = await invoke(SETTINGS_ROUTE, 'POST', {
+      host: '127.0.0.1:3000',
+      origin: 'http://evil.example',
+      'content-type': 'application/json',
+    }, { removeTimeContext: false })
+    assert.equal(cross.status, 403)
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true })
   }
 })

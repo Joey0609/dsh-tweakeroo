@@ -58,6 +58,15 @@ export function createArchiveCleanerCard(R, ui) {
     }, [])
 
     const runNow = R.useCallback((force) => {
+      if (force) {
+        const list = Array.isArray(data?.preview?.eligible) ? data.preview.eligible : []
+        const count = data?.preview?.eligibleCount ?? list.length
+        const size = formatBytes(data?.preview?.reclaimableBytes ?? 0)
+        const sample = list.slice(0, 8).map((item) => `• ${item.sessionId}`).join('\n')
+        const extra = count > 8 ? `\n... (+${count - 8})` : ''
+        const message = `${t('archive.manual.cleanBtn')} (${count}, ${size})\n\n${sample}${extra}`
+        if (typeof globalThis.confirm !== 'function' || !globalThis.confirm(message)) return
+      }
       setBusy(true)
       setNoticeInfo(null)
       apiPost(ARCHIVE_CLEANER_API, { action: 'run', force, dryRun: !force }).then((res) => {
@@ -74,7 +83,7 @@ export function createArchiveCleanerCard(R, ui) {
         }
         setBusy(false)
       })
-    }, [])
+    }, [data?.preview])
 
     const cfg = data?.config ?? { enabled: false, dryRun: true, graceHours: 24, intervalMinutes: 10 }
     const preview = data?.preview ?? { totalArchived: 0, eligibleCount: 0, inGraceCount: 0, reclaimableBytes: 0, eligible: [] }
