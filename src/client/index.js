@@ -104,6 +104,11 @@ import { createSettingsPanel, filterSettingsSearch, SETTINGS_SEARCH_INDEX } from
 import { extractLocalizedReleaseBody, parseReleaseMarkdown } from './ui/tabs/about/markdown.js'
 import { normalizeDirPath, getTempDirButtonStates } from './ui/tabs/GeneralTab.js'
 
+/**
+ * Cordis client plugin entry point. Creates host-synced stores, installs enabled
+ * UI/composer/workspace features, registers settings and context menu entries,
+ * and returns a best-effort disposer.
+ */
 function apply(ctx) {
   const rawStorage = typeof localStorage !== 'undefined' ? localStorage : undefined
   const rawWin = typeof window !== 'undefined' ? window : undefined

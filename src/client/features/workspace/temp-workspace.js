@@ -42,6 +42,9 @@ export function rememberTempWorkspaceRoot(rootDir) {
   if (norm) knownTempRoots.add(norm)
 }
 
+/**
+ * Return true if the session row belongs to a temporary workspace managed by tweakeroo.
+ */
 export function isTempWorkspaceSessionRow(row, sessionId) {
   const id = sessionId || row?.id
   if (id && knownTempSessionIds.has(id)) return true

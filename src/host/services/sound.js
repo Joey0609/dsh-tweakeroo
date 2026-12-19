@@ -28,6 +28,9 @@ const MIME_TO_EXT = Object.freeze({
   'audio/webm': '.webm',
 })
 
+/**
+ * Return the default directory for uploaded notification sound files.
+ */
 export function defaultSoundsDir(dshHome = join(homedir(), '.dsh')) {
   return join(dshHome, 'tweakeroo', 'sounds')
 }
@@ -42,6 +45,9 @@ function sanitizeBaseName(raw) {
 }
 
 export function createSoundService(dshHome = join(homedir(), '.dsh')) {
+/**
+ * Create a file-backed service for listing, uploading, reading, and deleting notification sounds.
+ */
   const soundsDir = resolve(defaultSoundsDir(dshHome))
 
   function resolveManagedFile(filename) {

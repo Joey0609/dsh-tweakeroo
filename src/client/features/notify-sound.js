@@ -270,6 +270,9 @@ export function playNotificationSound(soundId, volume = 0.7) {
   if (vol <= 0) return false
 
   if (soundId.startsWith('custom:')) {
+/**
+ * Play a built-in Web Audio chime or uploaded custom sound file at the given volume.
+ */
     if (typeof Audio === 'undefined') return false
     const filename = soundId.slice('custom:'.length)
     if (!filename) return false

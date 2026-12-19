@@ -20,6 +20,10 @@ function logFiles(store, snapshot, id) {
   return [...files.filter(file => file !== path), path]
 }
 
+/**
+ * Permanently delete a confirmed archived session after acquiring the workspace
+ * operation lock and store write lease to prevent races with session restore.
+ */
 export async function deleteArchivedSession({ sessionId: id, confirmed }, { registry, sessions, store, cache, removed }, signal) {
   if (confirmed !== true || typeof id !== 'string' || !/^[\w-][\w.-]{0,199}$/.test(id)) return { error: 'invalid' }
   if (!registry?.enqueueOperation || !registry.list || !registry.unarchiveSession ||

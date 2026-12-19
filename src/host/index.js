@@ -81,6 +81,10 @@ export {
   stripTimeContextFromDecision,
 }
 
+/**
+ * Cordis host plugin entry point. Loads persisted settings, wires host services,
+ * registers HTTP routes, and attaches lifecycle disposal hooks.
+ */
 export function apply(ctx, config = {}) {
   const settingsPath = typeof config?.settingsPath === 'string' && config.settingsPath !== ''
     ? config.settingsPath

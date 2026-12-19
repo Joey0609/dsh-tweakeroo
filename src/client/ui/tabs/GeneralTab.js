@@ -32,6 +32,9 @@ export function normalizeDirPath(p) {
   return s
 }
 
+/**
+ * Compute disabled states for the temp-workspace Save and Reset directory buttons.
+ */
 export function getTempDirButtonStates({ dirInput, currentDir, defaultDir, dirSaving, dirLoaded = true }) {
   if (dirSaving || !dirLoaded) {
     return { saveDisabled: true, resetDisabled: true }

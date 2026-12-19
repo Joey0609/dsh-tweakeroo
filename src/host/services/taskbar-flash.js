@@ -36,6 +36,9 @@ $app.Refresh()
 
 let busy = false
 let nextAllowed = 0
+/**
+ * Flash the Windows Electron parent window taskbar button via PowerShell with debouncing.
+ */
 export async function flashTaskbar() {
   if (process.platform !== 'win32' || !process.env.SystemRoot || !process.versions.electron) return false
   if (busy || Date.now() < nextAllowed) return false

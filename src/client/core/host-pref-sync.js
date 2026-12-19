@@ -103,6 +103,10 @@ function mergeHostTimeContextIntoSettingsRaw(raw, hostSettings) {
   return JSON.stringify(merged)
 }
 
+/**
+ * Wrap browser `localStorage` so tweakeroo preference keys stay synchronized
+ * with the Host while isolating listeners and quota failures.
+ */
 export function createHostSyncedStorage(rawStorage, rawWin, fetchFn) {
   const memoryFallback = new Map()
   const storageListeners = new Set()

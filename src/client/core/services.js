@@ -10,6 +10,9 @@ export function isReactComponent(value) {
   return false
 }
 
+/**
+ * Safely resolve a Cordis service from `ctx.reflect`, `ctx.get`, or direct property access.
+ */
 export function serviceOf(ctx, serviceName) {
   if (ctx === null || ctx === undefined) return undefined
   try {
@@ -31,6 +34,9 @@ export function serviceOf(ctx, serviceName) {
   }
 }
 
+/**
+ * Return the current window origin when valid, or an empty string for relative requests.
+ */
 export function apiOrigin(win) {
   const w = win ?? (typeof window !== 'undefined' ? window : undefined)
   return typeof w?.location?.origin === 'string' && w.location.origin !== 'null'
@@ -38,6 +44,9 @@ export function apiOrigin(win) {
     : ''
 }
 
+/**
+ * POST JSON to a local-only plugin endpoint, optionally consuming streamed NDJSON progress frames.
+ */
 // Local-only editor and storage routes can be absent while the Host still runs an older bundle.
 export async function localPluginRequest(path, body, english, signal, onProgress) {
   const response = await fetch(`${apiOrigin()}${path}`, {
@@ -86,6 +95,9 @@ async function readPluginProgress(response, onProgress) {
   }
 }
 
+/**
+ * Send a GET request to a plugin API route and return parsed JSON, or `null` on failure.
+ */
 export async function apiGet(path, fetchFn, win) {
   const w = win ?? (typeof window !== 'undefined' ? window : undefined)
   const fetcher = typeof fetchFn === 'function'
@@ -101,6 +113,9 @@ export async function apiGet(path, fetchFn, win) {
   }
 }
 
+/**
+ * Send a JSON POST request to a plugin API route and return parsed JSON, or `null` on failure.
+ */
 export async function apiPost(path, body, fetchFn, win) {
   const w = win ?? (typeof window !== 'undefined' ? window : undefined)
   const fetcher = typeof fetchFn === 'function'

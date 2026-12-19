@@ -95,6 +95,9 @@ export function normalizeTimeContextMode(input) {
 const MAX_CLIENT_PREF_KEYS = 32
 const MAX_CLIENT_PREF_VALUE_LEN = 200 * 1024
 
+/**
+ * Keep only bounded string entries under the `dsh-tweakeroo:` namespace.
+ */
 function normalizeClientPrefs(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const out = {}
@@ -109,6 +112,9 @@ function normalizeClientPrefs(value) {
   return out
 }
 
+/**
+ * Normalize raw host settings into a complete, validated configuration object.
+ */
 export function normalizeHostSettings(input) {
   if (!input || typeof input !== 'object') {
     return {
@@ -126,6 +132,9 @@ export function normalizeHostSettings(input) {
   }
   const timeContextMode = normalizeTimeContextMode(input)
   return {
+/**
+ * Load and normalize host settings from disk, falling back to defaults if missing or invalid.
+ */
     removeTimeContext: timeContextMode === 'remove',
     timeContextMode,
     disabledSections: uniqueStringList(input.disabledSections),
@@ -135,6 +144,9 @@ export function normalizeHostSettings(input) {
     disabledTools: uniqueStringList(input.disabledTools),
     tempWorkspaceDir: typeof input.tempWorkspaceDir === 'string' ? input.tempWorkspaceDir.trim() : '',
     autoArchiveCleaner: normalizeArchiveCleaner(input.autoArchiveCleaner),
+/**
+ * Normalize and persist host settings atomically via a temporary file rename.
+ */
     clientPrefs: normalizeClientPrefs(input.clientPrefs),
   }
 }

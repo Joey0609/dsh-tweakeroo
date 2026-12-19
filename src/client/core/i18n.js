@@ -15,6 +15,9 @@ function interpolate(template, vars) {
   return String(template).replace(/\{(\w+)\}/g, (_, k) => (k in vars ? String(vars[k]) : `{${k}}`))
 }
 
+/**
+ * Register the `tweakeroo` zh/en dictionaries with `ctx.locale` and return a disposer.
+ */
 export function bindLocale(ctx) {
   const locale = serviceOf(ctx, 'locale')
   activeLocaleService = locale ?? null
@@ -55,6 +58,9 @@ export function bindLocale(ctx) {
   }
 }
 
+/**
+ * Translate a locale key via the bound DSH locale service with local dictionary fallback.
+ */
 export function t(key, vars) {
   if (typeof boundTranslate === 'function') {
     try {
@@ -73,6 +79,9 @@ export function t(key, vars) {
   return interpolate(raw, vars)
 }
 
+/**
+ * Subscribe a React component to locale revision changes so translated labels re-render live.
+ */
 export function useLocaleRevision(R) {
   if (!R || typeof R.useSyncExternalStore !== 'function' || !activeLocaleService || typeof activeLocaleService.subscribe !== 'function') {
     return 0

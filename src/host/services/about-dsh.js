@@ -194,6 +194,9 @@ function resolveDshPackageRoot(dshHome) {
   }
   return ''
 }
+/**
+ * Resolve the installed `@deepseek-ai/dsh` version from package metadata or `DSH_VERSION`.
+ */
 
 export function detectCurrentDshVersion(dshHome) {
   const root = resolveDshPackageRoot(dshHome)

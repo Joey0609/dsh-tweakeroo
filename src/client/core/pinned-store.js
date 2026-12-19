@@ -2,6 +2,9 @@
 
 export const TWEAKEROO_PINNED_WORKSPACES_KEY = 'dsh-tweakeroo:pinned-workspaces'
 
+/**
+ * Parse a JSON array of pinned workspace IDs, preserving order and dropping duplicates.
+ */
 export function parsePinnedWorkspaces(raw) {
   if (typeof raw !== 'string' || raw.trim() === '') return []
   try {
@@ -21,6 +24,9 @@ export function parsePinnedWorkspaces(raw) {
   }
 }
 
+/**
+ * Create a reactive store for pinned workspace IDs backed by storage and `storage` events.
+ */
 export function createPinnedWorkspacesStore(storage, win) {
   let pinned = (() => {
     if (!storage || typeof storage.getItem !== 'function') return []

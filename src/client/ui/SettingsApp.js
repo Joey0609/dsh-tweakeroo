@@ -93,6 +93,9 @@ function getSearchEntries(translate) {
   return entries
 }
 
+/**
+ * Filter registered settings search entries by whitespace-separated tokens.
+ */
 export function filterSettingsSearch(query, translate = t, hasConnectors = true) {
   const raw = typeof query === 'string' ? query.trim().toLowerCase() : ''
   if (!raw) return []

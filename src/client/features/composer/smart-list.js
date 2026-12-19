@@ -49,6 +49,10 @@ export function smartListLine(root, node, offset) {
   return text
 }
 
+/**
+ * Intercept Enter inside a contenteditable composer for smart-list continuation
+ * and optional Enter-for-newline swapping.
+ */
 export function handleSmartListKey(event, card, actions, phase, { smartList, enterForNewline }) {
   if (event.defaultPrevented || event.key !== 'Enter' || event.ctrlKey || event.altKey || event.metaKey
     || event.isComposing || event.keyCode === 229 || (phase && phase !== 'plain')) return

@@ -153,6 +153,9 @@ export function detectPasteExtension(text) {
   return 'txt'
 }
 
+/**
+ * Create a file-backed service storing large pasted snippets under `~/.dsh/tweakeroo/paste`.
+ */
 export function createPasteDockService(dshHome = join(homedir(), '.dsh')) {
   const pasteDir = resolve(join(dshHome, 'tweakeroo', 'paste'))
 
