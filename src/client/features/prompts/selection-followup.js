@@ -1,8 +1,10 @@
 // Selection follow-up entry point and floating composer (MIT).
-import { apiOrigin, serviceOf } from '../../core/services.js'
+import { apiGet, apiOrigin, serviceOf } from '../../core/services.js'
 import { t } from '../../core/i18n.js'
 import { followupOptions } from '../../../host/services/followup-options.js'
 import { followupUsageLabel } from './followup-suggestions.js'
+import { PROMPT_POLISH_API } from './polish-engine.js'
+import { createDomSelect } from '../../ui/primitives/select.js'
 
 export const SELECTION_FOLLOWUP_API = '/plugins/tweakeroo/selection-followup'
 export const SELECTION_FOLLOWUP_MODES = Object.freeze(['selection', 'recent', 'all', 'cache'])
@@ -10,9 +12,12 @@ export const SELECTION_FOLLOWUP_LIMITS = Object.freeze({ chars: 24000, turns: 80
 const STYLE_ID = 'dsh-tweakeroo-selection-followup-style'
 const CLEANUP_KEY = '__dshTweakerooSelectionFollowupCleanup'
 const MESSAGES = {
-  zh: { ask: '追问', title: '划词追问', selection: '仅选中', recent: '近五轮', all: '全部', send: '发送', cancel: '取消', close: '关闭', placeholder: '继续追问…', loading: '正在回答…', failed: '请求失败', empty: '请输入问题' },
-  en: { ask: 'Follow up', title: 'Ask about selection', selection: 'Selection', recent: 'Last 5 turns', all: 'All', send: 'Send', cancel: 'Stop', close: 'Close', placeholder: 'Ask a follow-up…', loading: 'Answering…', failed: 'Request failed', empty: 'Enter a question' },
+  zh: { ask: '追问', title: '划词追问', selection: '仅选中', recent: '近五轮', all: '全部', send: '发送', cancel: '取消', close: '关闭', pin: '固定窗口', unpin: '取消固定', modelLabel: '追问模型', modelAuto: '跟随', placeholder: '继续追问…', loading: '正在回答…', failed: '请求失败', empty: '请输入问题' },
+  en: { ask: 'Follow up', title: 'Ask about selection', selection: 'Selection', recent: 'Last 5 turns', all: 'All', send: 'Send', cancel: 'Stop', close: 'Close', pin: 'Pin window', unpin: 'Unpin window', modelLabel: 'Follow-up model', modelAuto: 'Auto', placeholder: 'Ask a follow-up…', loading: 'Answering…', failed: 'Request failed', empty: 'Enter a question' },
 }
+const sfPinIconSvg = pinned => `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M10 1.7l3.2 2.2-2.3 4.2.6 3.5-.8 1.1-8.2-5.7.8-1.1 3.5-.6Z" fill="${pinned ? 'currentColor' : 'none'}"/><path d="M6.6 9.9l-3 4.3" stroke-linecap="round"/></svg>`
+const SF_CLOSE_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>'
+const SF_SEND_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.2 1.8L7.3 8.7"/><path d="M14.2 1.8L9.6 14.2l-2.3-5.5L1.8 6.4l12.4-4.6Z"/></svg>'
 
 export function clampSelectionText(value, maxChars = 2000) {
   return typeof value === 'string' ? value.trim().slice(0, Math.max(0, maxChars)) : ''
@@ -104,19 +109,22 @@ function ensureStyles(doc) {
 .dsh-twk-sf[hidden],.dsh-twk-sf [hidden] { display:none; }
 .dsh-twk-sf header { display:flex; align-items:center; justify-content:space-between; gap:8px; font-weight:600; cursor:grab; user-select:none; touch-action:none }
 .dsh-twk-sf header:active { cursor:grabbing }
-.dsh-twk-sf header button { font-size:12px; min-height:28px; padding:3px 9px; cursor:pointer }
+.dsh-twk-sf [data-head-actions] { display:inline-flex; align-items:center; gap:6px; flex-shrink:0 }
+.dsh-twk-sf header button { width:28px; height:28px; min-height:28px; padding:0; border-radius:50%; display:inline-grid; place-items:center; cursor:pointer; color:var(--dsw-alias-label-secondary,inherit); transition:background-color 140ms ease,color 140ms ease,border-color 140ms ease }
+.dsh-twk-sf header button:hover { background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12)); color:var(--dsw-alias-label-primary,inherit) }
+.dsh-twk-sf [data-pin][aria-pressed="true"] { color:var(--ds-accent-primary,#4d6bfe); border-color:color-mix(in srgb,var(--ds-accent-primary,#4d6bfe) 45%,transparent); background:color-mix(in srgb,var(--ds-accent-primary,#4d6bfe) 13%,transparent) }
 .dsh-twk-sf [data-usage] { font-size:11.5px; margin-top:6px; color:var(--dsw-alias-label-secondary,inherit); font-variant-numeric:tabular-nums }
 .dsh-twk-sf pre,.dsh-twk-sf code { font:12.5px/1.5 ui-monospace,monospace; background:#8882; padding:2px 4px; border-radius:5px }
 .dsh-twk-sf pre { padding:8px; overflow:auto }
 .dsh-twk-sf [data-quote] { max-height:74px; overflow:auto; margin:10px 0; padding:2px 10px; border-inline-start:3px solid var(--ds-accent-primary,#4d6bfe); font-size:13px; overflow-wrap:anywhere; white-space:pre-wrap }
 .dsh-twk-sf nav,.dsh-twk-sf footer { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px }
-.dsh-twk-sf footer { justify-content:flex-end; align-items:center }
-.dsh-twk-sf [data-options] { display:flex; gap:6px; margin-inline-end:auto; min-width:0; flex-wrap:wrap }
-.dsh-twk-sf select { box-sizing:border-box; min-width:0; max-width:100%; height:34px; padding:0 5px; font:inherit; font-size:12px; background:var(--dsw-alias-bg-layer-2,Canvas); color:inherit; border:1px solid var(--dsw-alias-border-l2,#8884); border-radius:9px; cursor:pointer; transition:background-color 140ms ease,border-color 140ms ease }
+.dsh-twk-sf footer { flex-wrap:nowrap; justify-content:flex-end; align-items:center; gap:5px }
+.dsh-twk-sf [data-options] { display:flex; flex:1 1 auto; gap:5px; margin-inline-end:auto; min-width:0; flex-wrap:nowrap; align-items:center }
 .dsh-twk-sf select:hover:not(:disabled) { background-color:var(--dsw-alias-interactive-bg-hover,#8882) }
 .dsh-twk-sf option { background:var(--dsw-alias-bg-layer-2,Canvas); color:var(--dsw-alias-label-primary,CanvasText) }
 .dsh-twk-sf select:disabled { opacity:.6; cursor:default }
-.dsh-twk-sf button[data-send] { color:white; background:var(--ds-accent-primary,#3655dd) }
+.dsh-twk-sf button[data-send] { display:inline-flex; align-items:center; justify-content:center; gap:5px; flex-shrink:0; white-space:nowrap; color:white; background:var(--ds-accent-primary,#3655dd); border-color:transparent }
+.dsh-twk-sf button[data-stop] { flex-shrink:0; white-space:nowrap }
 .dsh-twk-sf nav button { font-size:12px; padding:4px 10px; min-height:30px }
 .dsh-twk-sf [data-error] { font-size:12px; overflow-wrap:anywhere }
 .dsh-twk-sf button { min-height:36px; padding:6px 11px; border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.24)); border-radius:10px; color:inherit; background:transparent; cursor:pointer; font:inherit; }
@@ -145,6 +153,43 @@ function sessionIdFrom(ctx) {
   const byId = serviceOf(ctx, 'sessions')?.list?.getSnapshot?.()?.byId
   const current = byId && Object.values(byId).find((row) => (row?.retainedBy?.mainView ?? 0) > 0)
   return typeof current?.id === 'string' ? current.id : ''
+}
+
+function readModelCatalog(ctx, sessionId) {
+  const dirSnap = serviceOf(ctx, 'modelDirectories')?.directoryFor?.(sessionId)?.store?.getSnapshot?.()
+  if (!dirSnap || typeof dirSnap !== 'object') return null
+  const sel = dirSnap.current ?? dirSnap.selection ?? dirSnap.selected
+  const current = sel?.provider && sel?.model ? { provider: sel.provider, model: sel.model } : null
+  const groups = Array.isArray(dirSnap.groups)
+    ? dirSnap.groups
+    : (Array.isArray(dirSnap.providers) ? dirSnap.providers : (Array.isArray(dirSnap.catalog?.providers) ? dirSnap.catalog.providers : []))
+  const models = []
+  for (const g of groups) {
+    const provider = g?.id || g?.provider
+    if (!provider) continue
+    const providerName = g?.name || provider
+    for (const m of (Array.isArray(g?.models) ? g.models : [])) {
+      const model = m?.id || m?.model
+      if (!model) continue
+      const rawEfforts = m?.reasoning?.efforts ?? m?.reasoning?.levels ?? m?.efforts
+      const efforts = Array.isArray(rawEfforts)
+        ? rawEfforts.flatMap((e) => {
+          const id = typeof e === 'string' ? e : (e?.id ?? e?.value ?? '')
+          return id ? [{ id, name: typeof e === 'string' ? id : (e?.name ?? e?.label ?? id) }] : []
+        })
+        : null
+      models.push({ provider, providerName, model, name: m?.name || model, efforts })
+    }
+  }
+  return { current, models }
+}
+
+function formatEffortLabel(id, customName) {
+  if (id === 'lowest') return t('followups.lowestShort')
+  if (id === 'inherit') return t('followups.inheritShort')
+  if (customName) return customName
+  const fallback = { low: t('followups.low'), medium: t('followups.medium'), high: t('followups.high') }
+  return fallback[id] || id
 }
 
 function position(element, anchor, win, gap = 10, others = []) {
@@ -178,20 +223,42 @@ export function installSelectionFollowup(ctx, settingsStore, R = React) {
   let disposed = false
   let registration = null
   let topOrder = 0
+  let remoteCatalog = null
+  let remoteFetch = null
   const windows = new Set()
   const settings = () => followupOptions((settingsStore.getSnapshot?.() ?? settingsStore.get?.())?.selectionOptions, true)
   function strings() { return localeMessages() }
 
+  function resolveCatalog(sessionId) {
+    const local = readModelCatalog(ctx, sessionId)
+    if (local?.models?.length) return local
+    return remoteCatalog ? { current: local?.current || null, models: remoteCatalog } : local
+  }
+
+  function ensureRemoteCatalog() {
+    if (remoteCatalog || remoteFetch || typeof win.fetch !== 'function') return
+    remoteFetch = apiGet(PROMPT_POLISH_API, win.fetch.bind(win), win).then((res) => {
+      if (Array.isArray(res?.models) && res.models.length) {
+        remoteCatalog = res.models
+        for (const w of windows) w.refreshModelChoices?.()
+      }
+    }).catch(() => {}).finally(() => { remoteFetch = null })
+  }
+
   function createWindow(sessionId, selected, rect) {
     const text = clampSelectionText(selected)
     if (!sessionId || !text || !enabled || disposed) return null
+    const opts = settings()
+    const initialModelValue = opts.mode === 'custom' && opts.provider && opts.model
+      ? JSON.stringify([opts.provider, opts.model])
+      : ''
     const state = {
-      sessionId, selection: text, original: selected,
+      sessionId, selection: text,
       contextMode: 'selection', history: [], controller: null, requestId: 0,
-      phase: 'idle', error: '', asked: false, dragged: false,
-      options: settings(), effort: 'inherit', anchor: rect,
+      phase: 'idle', error: '', asked: false, pinned: false, dragged: false,
+      options: opts, effort: opts.effort, maxTokens: opts.maxTokens, modelValue: initialModelValue,
+      effortSupported: true, anchor: rect,
     }
-    state.effort = state.options.effort
     state.contextMode = state.options.mode === 'cache' ? 'cache' : state.options.context
 
     const panel = doc.createElement('section')
@@ -199,45 +266,130 @@ export function installSelectionFollowup(ctx, settingsStore, R = React) {
     panel.hidden = false
     panel.setAttribute('role', 'dialog')
     panel.style.zIndex = String(2147483000 + (++topOrder))
-    panel.innerHTML = '<header data-header><span data-title></span><button data-copy type="button"></button></header><div data-quote></div><nav data-modes></nav><div data-answer aria-live="polite"></div><textarea maxlength="4000" data-question></textarea><div data-usage></div><div data-error role="status"></div><footer data-actions></footer>'
+    panel.innerHTML = '<header data-header><span data-title></span><span data-head-actions><button data-pin type="button"></button><button data-close type="button"></button></span></header><div data-quote></div><nav data-modes></nav><div data-answer aria-live="polite"></div><textarea maxlength="4000" data-question></textarea><div data-usage></div><div data-error role="status"></div><footer data-actions></footer>'
     const $ = (selector) => panel.querySelector(selector)
     const header = $('[data-header]')
     const input = $('[data-question]')
     const thread = $('[data-answer]')
     const error = $('[data-error]')
     const stats = $('[data-usage]')
-    const copy = $('[data-copy]')
+    const pinBtn = $('[data-pin]')
+    const closeBtn = $('[data-close]')
+    closeBtn.innerHTML = SF_CLOSE_ICON_SVG
     const overrides = doc.createElement('div')
     overrides.setAttribute('data-options', '')
-    const effort = doc.createElement('select')
-    const limit = doc.createElement('select')
-    overrides.append(effort, limit)
+    const modelCtrl = createDomSelect(doc, win, {
+      ariaLabel: strings().modelLabel,
+      maxWidth: 112,
+      menuMinWidth: 210,
+      size: 'sm',
+      onChange: (val) => {
+        state.modelValue = val
+        syncEffortChoices(resolveCatalog(state.sessionId))
+        renderLabels()
+      },
+    })
+    modelCtrl.el.setAttribute('data-model', '')
+    const effortCtrl = createDomSelect(doc, win, {
+      ariaLabel: t('followups.effort'),
+      maxWidth: 82,
+      menuMinWidth: 136,
+      size: 'sm',
+      onChange: (val) => { state.effort = val },
+    })
+    effortCtrl.el.setAttribute('data-effort', '')
+    const limitCtrl = createDomSelect(doc, win, {
+      ariaLabel: t('followups.maxTokens'),
+      maxWidth: 102,
+      menuMinWidth: 132,
+      size: 'sm',
+      onChange: (val) => { state.maxTokens = Number(val) },
+    })
+    limitCtrl.el.setAttribute('data-limit', '')
+    overrides.append(modelCtrl.el, effortCtrl.el, limitCtrl.el)
 
     function bringToFront() {
       panel.style.zIndex = String(2147483000 + (++topOrder))
     }
 
-    function setChoices(select, label, choices, value) {
-      select.title = label
-      select.setAttribute('aria-label', label)
-      select.replaceChildren()
-      for (const [id, choiceText] of choices) {
-        const option = doc.createElement('option')
-        option.value = String(id)
-        option.textContent = choiceText
-        select.appendChild(option)
+    function syncEffortChoices(catalog) {
+      let target = catalog?.current || null
+      if (state.modelValue) {
+        try {
+          const [provider, model] = JSON.parse(state.modelValue)
+          if (provider && model) target = { provider, model }
+        } catch { /* ignore */ }
       }
-      select.value = String(value)
+      const entry = target && catalog?.models?.find(m => m.provider === target.provider && m.model === target.model)
+      let rawChoices
+      if (entry && Array.isArray(entry.efforts)) {
+        if (entry.efforts.length === 0) {
+          state.effortSupported = false
+          rawChoices = [['inherit', formatEffortLabel('inherit')]]
+        } else {
+          state.effortSupported = true
+          const seen = new Set(['inherit'])
+          rawChoices = [
+            ['inherit', formatEffortLabel('inherit')],
+            ...entry.efforts.flatMap(e => {
+              if (seen.has(e.id)) return []
+              seen.add(e.id)
+              return [[e.id, formatEffortLabel(e.id, e.name)]]
+            }),
+          ]
+        }
+      } else {
+        state.effortSupported = true
+        rawChoices = ['inherit', 'low', 'medium', 'high'].map(id => [id, formatEffortLabel(id)])
+      }
+      const ids = rawChoices.map(([id]) => id)
+      if (!ids.includes(state.effort)) state.effort = ids.includes(state.options.effort) ? state.options.effort : 'inherit'
+      effortCtrl.setGroups(
+        [{ label: '', options: rawChoices.map(([id, label]) => ({ value: id, label })) }],
+        state.effort,
+        t('followups.effort'),
+      )
+    }
+
+    function refreshModelChoices() {
+      const words = strings()
+      const catalog = resolveCatalog(state.sessionId)
+      const currentEntry = catalog?.current && catalog.models?.find(m => m.provider === catalog.current.provider && m.model === catalog.current.model)
+      const autoLabel = currentEntry ? `${words.modelAuto} (${currentEntry.name})` : words.modelAuto
+      const groups = [{ label: '', options: [{ value: '', label: autoLabel }] }]
+      const byProvider = new Map()
+      const knownValues = new Set([''])
+      for (const m of (catalog?.models || [])) {
+        const value = JSON.stringify([m.provider, m.model])
+        knownValues.add(value)
+        const groupKey = m.providerName || m.provider
+        let grp = byProvider.get(groupKey)
+        if (!grp) {
+          grp = { label: groupKey, options: [] }
+          byProvider.set(groupKey, grp)
+        }
+        grp.options.push({ value, label: m.name || m.model })
+      }
+      for (const grp of byProvider.values()) groups.push(grp)
+      if (state.modelValue && !knownValues.has(state.modelValue)) {
+        try {
+          const [, m] = JSON.parse(state.modelValue)
+          groups[0].options.push({ value: state.modelValue, label: m })
+        } catch { state.modelValue = '' }
+      }
+      modelCtrl.setGroups(groups, state.modelValue, words.modelLabel)
+      syncEffortChoices(catalog)
+      if (!catalog?.models?.length) ensureRemoteCatalog()
     }
 
     function resetOverrides() {
-      const levels = ['lowest', 'inherit', 'low', 'medium', 'high']
-      setChoices(effort, t('followups.effort'), levels.map(level => {
-        const name = level === 'lowest' || level === 'inherit' ? `${level}Short` : level
-        return [level, `${t('followups.effortShort')} · ${t(`followups.${name}`)}`]
-      }), state.options.effort)
+      refreshModelChoices()
       const caps = new Set([256, 512, 1024, 2048, 4096, 8192, 16384, 32768, state.options.maxTokens])
-      setChoices(limit, t('followups.maxTokens'), [...caps].sort((a, b) => a - b).map(n => [n, `${n} tokens`]), state.options.maxTokens)
+      limitCtrl.setGroups(
+        [{ label: '', options: [...caps].sort((a, b) => a - b).map(n => ({ value: String(n), label: `${n} tokens` })) }],
+        String(state.maxTokens),
+        t('followups.maxTokens'),
+      )
     }
 
     function renderLabels() {
@@ -247,9 +399,12 @@ export function installSelectionFollowup(ctx, settingsStore, R = React) {
       input.placeholder = words.placeholder
       input.setAttribute('aria-label', words.placeholder)
       input.readOnly = state.phase === 'loading'
-      effort.disabled = input.readOnly || state.contextMode === 'cache'
-      effort.value = state.contextMode === 'cache' ? 'inherit' : state.effort
-      limit.disabled = input.readOnly
+      const lockedByCache = state.contextMode === 'cache'
+      modelCtrl.disabled = input.readOnly || lockedByCache
+      modelCtrl.setValue(lockedByCache ? '' : state.modelValue)
+      effortCtrl.disabled = input.readOnly || lockedByCache || !state.effortSupported
+      effortCtrl.setValue(lockedByCache || !state.effortSupported ? 'inherit' : state.effort)
+      limitCtrl.disabled = input.readOnly
       for (const button of $('[data-modes]').querySelectorAll('button')) {
         const mode = button.getAttribute('data-mode')
         button.hidden = mode === 'cache' && state.options?.mode !== 'cache'
@@ -261,13 +416,19 @@ export function installSelectionFollowup(ctx, settingsStore, R = React) {
       const actions = $('[data-actions]')
       const stop = actions.querySelector('[data-stop]')
       const send = actions.querySelector('[data-send]')
-      const closeBtn = actions.querySelector('[data-close]')
       stop.textContent = words.cancel
       stop.hidden = state.phase !== 'loading'
       send.hidden = !stop.hidden
       error.style.color = state.error ? '' : 'inherit'
-      send.textContent = words.send
-      closeBtn.textContent = words.close
+      sendText.textContent = words.send
+      send.setAttribute('aria-label', words.send)
+      const pinLabel = state.pinned ? words.unpin : words.pin
+      pinBtn.setAttribute('aria-pressed', String(state.pinned))
+      pinBtn.setAttribute('title', pinLabel)
+      pinBtn.setAttribute('aria-label', pinLabel)
+      pinBtn.innerHTML = sfPinIconSvg(state.pinned)
+      closeBtn.setAttribute('title', words.close)
+      closeBtn.setAttribute('aria-label', words.close)
       error.textContent = state.phase === 'loading' ? words.loading : (state.error || '')
     }
 
@@ -283,6 +444,9 @@ export function installSelectionFollowup(ctx, settingsStore, R = React) {
     function close() {
       dragCleanup?.()
       dragCleanup = null
+      modelCtrl.dispose()
+      effortCtrl.dispose()
+      limitCtrl.dispose()
       cancel()
       panel.hidden = true
       panel.remove()
@@ -304,14 +468,19 @@ export function installSelectionFollowup(ctx, settingsStore, R = React) {
     const actions = $('[data-actions]')
     const stop = doc.createElement('button'); stop.type = 'button'; stop.setAttribute('data-stop', ''); stop.addEventListener('click', cancel)
     const send = doc.createElement('button'); send.type = 'button'; send.setAttribute('data-send', ''); send.addEventListener('click', () => { void submit() })
-    const closeButton = doc.createElement('button'); closeButton.type = 'button'; closeButton.setAttribute('data-close', ''); closeButton.addEventListener('click', close)
-    actions.append(overrides, stop, send, closeButton)
+    const sendText = doc.createElement('span')
+    const sendIcon = doc.createElement('span')
+    sendIcon.setAttribute('aria-hidden', 'true')
+    sendIcon.style.cssText = 'display:inline-flex;align-items:center'
+    sendIcon.innerHTML = SF_SEND_ICON_SVG
+    send.append(sendText, sendIcon)
+    actions.append(overrides, stop, send)
 
-    effort.addEventListener('change', () => { state.effort = effort.value })
-    copy.addEventListener('click', async () => {
-      try { await win.navigator.clipboard.writeText(state.original); copy.textContent = t('followups.copied') }
-      catch { copy.textContent = t('followups.copyFailed') }
+    pinBtn.addEventListener('click', () => {
+      state.pinned = !state.pinned
+      renderLabels()
     })
+    closeBtn.addEventListener('click', close)
     panel.addEventListener('pointerdown', bringToFront, true)
 
     header.addEventListener('pointerdown', (event) => {
@@ -370,8 +539,25 @@ export function installSelectionFollowup(ctx, settingsStore, R = React) {
       })
       if (!request.question) { state.error = words.empty; renderLabels(); return }
       if (!request.sessionId || !enabled) return
-      request.options = followupOptions({ ...state.options, effort: effort.value, maxTokens: Number(limit.value) }, true)
-      if (request.options.mode === 'cache' && request.contextMode !== 'cache') request.options.mode = 'compact'
+      if (state.contextMode === 'cache') {
+        request.options = followupOptions({ ...state.options, mode: 'cache', effort: 'inherit', maxTokens: state.maxTokens }, true)
+      } else if (state.modelValue) {
+        let provider = '', model = ''
+        try { [provider, model] = JSON.parse(state.modelValue) } catch { /* ignore */ }
+        request.options = followupOptions({
+          ...state.options, mode: 'custom', provider, model,
+          effort: state.effortSupported ? state.effort : 'inherit',
+          maxTokens: state.maxTokens,
+        }, true)
+      } else {
+        request.options = followupOptions({
+          ...state.options,
+          mode: state.options.mode === 'custom' ? 'compact' : state.options.mode,
+          provider: '', model: '',
+          effort: state.effortSupported ? state.effort : 'inherit',
+          maxTokens: state.maxTokens,
+        }, true)
+      }
       if (request.options.mode === 'custom' && (!request.options.provider || !request.options.model)) {
         state.error = t('followups.choose'); renderLabels(); return
       }
@@ -446,9 +632,8 @@ export function installSelectionFollowup(ctx, settingsStore, R = React) {
     }
 
     $('[data-quote]').textContent = text
-    copy.textContent = t('followups.copy')
     resetOverrides()
-    const winEntry = { panel, state, input, close, reposition }
+    const winEntry = { panel, state, input, close, reposition, refreshModelChoices }
     const otherPanels = [...windows].map(w => w.panel)
     doc.body.append(panel)
     position(panel, state.anchor, win, 10, otherPanels)
@@ -458,16 +643,19 @@ export function installSelectionFollowup(ctx, settingsStore, R = React) {
     return winEntry
   }
 
+  const isSticky = w => w.state.asked || w.state.pinned
+
   function presentSelection(sessionId, selected, rect) {
     for (const w of [...windows]) {
-      if (!w.state.asked && w.state.phase !== 'loading' && !w.input.value.trim()) w.close()
+      if (!isSticky(w) && w.state.phase !== 'loading' && !w.input.value.trim()) w.close()
     }
     createWindow(sessionId, selected, rect)
   }
 
   function onPointerDown(event) {
+    if (event.target?.closest?.('.dsh-tk-select-menu')) return
     for (const w of [...windows]) {
-      if (!w.state.asked && !w.panel.contains(event.target) && w.state.phase !== 'loading' && !w.input.value.trim()) {
+      if (!isSticky(w) && !w.panel.contains(event.target) && w.state.phase !== 'loading' && !w.input.value.trim()) {
         w.close()
       }
     }
@@ -477,8 +665,9 @@ export function installSelectionFollowup(ctx, settingsStore, R = React) {
   }
   function onKeyDown(event) {
     if (event.key !== 'Escape') return
+    if (doc.querySelector?.('.dsh-tk-select-menu')) return
     for (const w of [...windows]) {
-      if (!w.state.asked) w.close()
+      if (!isSticky(w)) w.close()
     }
   }
   function SelectionAction(props) {
@@ -529,7 +718,7 @@ export function installSelectionFollowup(ctx, settingsStore, R = React) {
     const nextEnabled = snapshot?.selectionFollowup === true
     const nextOpts = settings()
     for (const w of [...windows]) {
-      if (!w.state.asked && !sameOptions(w.state.options, nextOpts)) w.close()
+      if (!isSticky(w) && !sameOptions(w.state.options, nextOpts)) w.close()
     }
     if (nextEnabled === enabled || disposed) return
     enabled = nextEnabled
@@ -541,7 +730,7 @@ export function installSelectionFollowup(ctx, settingsStore, R = React) {
   const unsubscribeSessions = sessions?.list?.subscribe?.(() => {
     const activeId = sessionIdFrom(ctx)
     for (const w of [...windows]) {
-      if (!w.state.asked && w.state.sessionId && activeId !== w.state.sessionId) w.close()
+      if (!isSticky(w) && w.state.sessionId && activeId !== w.state.sessionId) w.close()
     }
   }) || (() => {})
   const dispose = () => {

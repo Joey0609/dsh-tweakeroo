@@ -500,19 +500,32 @@ test('native selection pill only calls the model after explicit send; a session 
     style = {}; children = []; attrs = {}; textContent = ''; value = ''
     constructor(tag) { super(); this.tag = tag }
     set innerHTML(value) {
+      this._html = value
       for (const [, tag, key] of value.matchAll(/<(\w+)[^>]*? (data-\w+)/g)) {
         const child = new Element(tag); child.setAttribute(key, ''); this.append(child)
       }
     }
+    get innerHTML() { return this._html || '' }
     setAttribute(key, value) { this.attrs[key] = value }
     getAttribute(key) { return this.attrs[key] }
-    append(...items) { for (const item of items) typeof item === 'string' ? this.textContent += item : this.children.push(item) }
+    append(...items) {
+      for (const item of items) {
+        if (typeof item === 'string') this.textContent += item
+        else { item._parent = this; this.children.push(item) }
+      }
+    }
     appendChild(item) { this.append(item) }
-    replaceChildren() { this.children = [] }
+    replaceChildren(...items) { this.children = []; this.append(...items) }
     querySelectorAll(tag) { return this.children.filter(el => el.tag === tag) }
     querySelector(key) { return this.children.find(el => key.slice(1, -1) in el.attrs) }
     focus() {}
-    remove() {}
+    contains(other) { return other === this || this.children.some(c => c.contains?.(other)) }
+    remove() {
+      if (!this._parent) return
+      const i = this._parent.children.indexOf(this)
+      if (i >= 0) this._parent.children.splice(i, 1)
+      this._parent = null
+    }
   }
   const requests = []
   const win = Object.assign(new EventTarget(), { innerWidth: 800, innerHeight: 600, fetch: async (_, init) => {
@@ -529,36 +542,76 @@ test('native selection pill only calls the model after explicit send; a session 
   const slots = slotMock()
   let changeSession
   const sessions = { list: { subscribe: fn => { changeSession = fn }, getSnapshot: () => ({ byId: {} }) } }
+  const modelDirectories = { directoryFor: () => ({ store: { getSnapshot: () => ({
+    current: { provider: 'google', model: 'gemini-hydrogen' },
+    providers: [{ id: 'google', name: 'Google', models: [
+      { id: 'gemini-hydrogen', name: 'Gemini Hydrogen', reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'medium', name: 'Medium' }, { id: 'high', name: 'High' }] } },
+      { id: 'gemini-pro', name: 'Gemini Pro', reasoning: { efforts: [{ id: 'minimal', name: 'Minimal' }, { id: 'xhigh', name: 'XHigh' }] } },
+    ] }],
+  }) } }) }
   const prefs = { selectionFollowup: true, selectionOptions: { maxTokens: 3500, effort: 'low' } }
-  const dispose = installSelectionFollowup({ slots, sessions }, { getSnapshot: () => prefs }, createFakeReact())
+  const dispose = installSelectionFollowup({ slots, sessions, modelDirectories }, { getSnapshot: () => prefs }, createFakeReact())
   const action = slots['conversation.chat.selection-actions']
   action({ sessionId: 'abc', readText: () => 'quote', clearSelection() {}, dismiss() {} }).props.onClick()
   const panel = doc.body.children[0]
   assert.equal(panel.hidden, false)
-  let copied
-  win.navigator = { clipboard: { async writeText(text) { copied = text } } }
-  panel.querySelector('[data-copy]').dispatchEvent(new Event('click')); await tick()
-  assert.equal(copied, 'quote')
+  const pin = panel.querySelector('[data-pin]')
+  assert.equal(pin.getAttribute('aria-pressed'), 'false')
+  pin.dispatchEvent(new Event('click'))
+  assert.equal(pin.getAttribute('aria-pressed'), 'true')
+  const outside = new Event('pointerdown')
+  Object.defineProperty(outside, 'target', { value: doc.body })
+  doc.dispatchEvent(outside)
+  assert.equal(panel.hidden, false)
+  pin.dispatchEvent(new Event('click'))
+  assert.equal(pin.getAttribute('aria-pressed'), 'false')
   assert.equal(panel.querySelector('[data-modes]').children.at(-1).hidden, true)
   assert.equal(requests.length, 0)
   const footer = panel.querySelector('[data-actions]')
   const send = footer.querySelector('[data-send]')
-  const [effort, cap] = footer.querySelector('[data-options]').querySelectorAll('select')
-  assert.equal(effort.value, 'low')
-  assert.equal(cap.value, '3500')
-  assert.ok(cap.children.some(o => o.value === '3500'))
-  effort.value = 'high'; effort.dispatchEvent(new Event('change'))
-  cap.value = '1024'; cap.dispatchEvent(new Event('change'))
+  assert.ok(send.children.some(el => String(el.innerHTML || '').includes('<svg') || el.children?.length))
+  const optionsWrap = footer.querySelector('[data-options]')
+  const [modelWrap, effortWrap, capWrap] = optionsWrap.children
+  const [modelTrigger, effortTrigger, capTrigger] = [modelWrap.children[0], effortWrap.children[0], capWrap.children[0]]
+  assert.equal(modelTrigger.children[0].textContent, '跟随 (Gemini Hydrogen)')
+  assert.equal(effortTrigger.children[0].textContent, 'Low')
+  assert.equal(capTrigger.children[0].textContent, '3500 tokens')
+  const openMenu = (trigger) => {
+    trigger.dispatchEvent(new Event('click'))
+    const menu = doc.body.children.findLast(el => el.attrs?.role === 'listbox')
+    const inner = menu.children[0]
+    const options = inner.children.filter(el => el.attrs?.role === 'option')
+    return { menu, inner, options }
+  }
+  // Model menu displays provider group header, and selecting a model shows ONLY model name on trigger.
+  const modelMenu = openMenu(modelTrigger)
+  assert.ok(modelMenu.inner.children.some(el => el.textContent === 'Google'))
+  assert.deepEqual(modelMenu.options.map(o => o.children[0].textContent), ['跟随 (Gemini Hydrogen)', 'Gemini Hydrogen', 'Gemini Pro'])
+  modelMenu.options[2].dispatchEvent(new Event('click'))
+  assert.equal(modelTrigger.children[0].textContent, 'Gemini Pro')
+  // Switching model dynamically updates effort options to that model's configured efforts (no "最低").
+  const effortMenu = openMenu(effortTrigger)
+  assert.deepEqual(effortMenu.options.map(o => o.children[0].textContent), ['跟随', 'Minimal', 'XHigh'])
+  effortMenu.options[2].dispatchEvent(new Event('click'))
+  assert.equal(effortTrigger.children[0].textContent, 'XHigh')
+  const capMenu = openMenu(capTrigger)
+  assert.ok(capMenu.options.some(o => o.children[0].textContent === '3500 tokens'))
+  capMenu.options.find(o => o.children[0].textContent === '1024 tokens').dispatchEvent(new Event('click'))
   assert.equal(requests.length, 0)
   for (const question of ['one', 'two']) {
     panel.querySelector('[data-question]').value = question
     send.dispatchEvent(new Event('click'))
-    assert.equal(effort.disabled, true)
-    assert.equal(cap.disabled, true)
+    assert.equal(modelTrigger.disabled, true)
+    assert.equal(effortTrigger.disabled, true)
+    assert.equal(capTrigger.disabled, true)
     await tick()
-    assert.equal(effort.disabled, false)
-    assert.equal(cap.disabled, false)
-    assert.equal(requests.at(-1).options.effort, 'high')
+    assert.equal(modelTrigger.disabled, false)
+    assert.equal(effortTrigger.disabled, false)
+    assert.equal(capTrigger.disabled, false)
+    assert.equal(requests.at(-1).options.mode, 'custom')
+    assert.equal(requests.at(-1).options.provider, 'google')
+    assert.equal(requests.at(-1).options.model, 'gemini-pro')
+    assert.equal(requests.at(-1).options.effort, 'xhigh')
     assert.equal(requests.at(-1).options.maxTokens, 1024)
   }
   assert.equal(requests[0].contextMode, 'selection')
@@ -572,26 +625,30 @@ test('native selection pill only calls the model after explicit send; a session 
   doc.dispatchEvent(new Event('pointerup', { bubbles: true }))
   assert.equal(parseFloat(panel.style.left), startLeft - 30)
   assert.equal(parseFloat(panel.style.top), startTop + 20)
-  // Opening a second selection keeps the asked window open and opens a new window.
+  // Opening a second selection keeps the asked window open and opens a new window; cache mode locks both model & effort.
   prefs.selectionOptions.mode = 'cache'
   action({ sessionId: 'abc', readText: () => 'quote2', clearSelection() {}, dismiss() {} }).props.onClick()
-  assert.equal(doc.body.children.length, 2)
-  const panel2 = doc.body.children[1]
+  const openPanels = doc.body.children.filter(el => el.attrs?.role === 'dialog')
+  assert.equal(openPanels.length, 2)
+  const panel2 = openPanels[1]
   const footer2 = panel2.querySelector('[data-actions]')
-  const [effort2, cap2] = footer2.querySelector('[data-options]').querySelectorAll('select')
-  assert.equal(effort2.disabled, true)
-  assert.equal(effort2.value, 'inherit')
-  assert.equal(cap2.value, '3500')
+  const [m2, e2, c2] = footer2.querySelector('[data-options]').children.map(w => w.children[0])
+  assert.equal(m2.disabled, true)
+  assert.equal(m2.children[0].textContent, '跟随 (Gemini Hydrogen)')
+  assert.equal(e2.disabled, true)
+  assert.equal(e2.children[0].textContent, '跟随')
+  assert.equal(c2.children[0].textContent, '3500 tokens')
   const modes2 = panel2.querySelector('[data-modes]').children
   modes2[0].dispatchEvent(new Event('click'))
-  assert.equal(effort2.disabled, false)
-  assert.equal(effort2.value, 'low')
+  assert.equal(m2.disabled, false)
+  assert.equal(e2.disabled, false)
+  assert.equal(e2.children[0].textContent, 'Low')
   assert.equal(requests.length, 2)
-  // Session switch auto-closes only the unasked window; the asked window requires manual close.
+  // Session switch auto-closes only the unasked/unpinned window; pinned or asked windows require manual close.
   changeSession()
   assert.equal(panel2.hidden, true)
   assert.equal(panel.hidden, false)
-  footer.querySelector('[data-close]').dispatchEvent(new Event('click'))
+  panel.querySelector('[data-close]').dispatchEvent(new Event('click'))
   assert.equal(panel.hidden, true)
   dispose()
   assert.equal(slots['conversation.chat.selection-actions'], undefined)

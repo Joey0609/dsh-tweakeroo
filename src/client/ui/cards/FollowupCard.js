@@ -71,8 +71,25 @@ export function createFollowupCard(R, ui, store) {
         onChange: value => { const [provider, model] = value ? JSON.parse(value) : ['', '']; update({ provider, model }) },
       }))
     }
+    const selectedModel = custom && options.provider && options.model
+      ? models.find(m => m.provider === options.provider && m.model === options.model)
+      : null
+    const effortValues = selectedModel && Array.isArray(selectedModel.efforts) && selectedModel.efforts.length > 0
+      ? [...new Set(['lowest', 'inherit', ...selectedModel.efforts.map(e => e.id)])]
+      : ['lowest', 'inherit', 'low', 'medium', 'high']
+    const effortDisabled = cached || (selectedModel && Array.isArray(selectedModel.efforts) && selectedModel.efforts.length === 0)
+    const effortLabel = id => {
+      const customName = selectedModel?.efforts?.find?.(e => e.id === id)?.name
+      const map = { lowest: t('followups.lowest'), inherit: t('followups.inherit'), low: t('followups.low'), medium: t('followups.medium'), high: t('followups.high') }
+      return map[id] || customName || id
+    }
     if (selection && !cached) select('followups.context', 'context', ['selection', 'recent', 'all'])
-    select('followups.effort', 'effort', ['lowest', 'inherit', 'low', 'medium', 'high'], cached)
+    row('followups.effort', h(ui.SelectDropdown, {
+      value: effortDisabled ? 'inherit' : (effortValues.includes(options.effort) ? options.effort : 'lowest'),
+      ariaLabel: t('followups.effort'), disabled: effortDisabled, minWidth: 138, maxWidth: 185,
+      options: effortValues.map(value => ({ value, label: effortLabel(value) })),
+      onChange: value => update({ effort: value }),
+    }))
     if (!cached) number(selection ? 'followups.contextTotal' : 'followups.contextSide', 'maxContextChars', 128, selection ? 48000 : 12000)
     number('followups.maxTokens', 'maxTokens', 64, selection ? 32768 : 8192)
     number('followups.timeout', 'timeoutMs', 5, 300, 1000)

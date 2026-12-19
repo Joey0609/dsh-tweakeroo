@@ -42,6 +42,7 @@ const CLIENT_MODULES = [
   'src/client/features/prompts/presets-engine.js',
   'src/client/features/prompts/polish-engine.js',
   'src/client/features/prompts/followup-suggestions.js',
+  'src/client/ui/primitives/select.js',
   'src/client/features/prompts/selection-followup.js',
   'src/client/features/smooth-stream.js',
   'src/client/features/notify-sound.js',
@@ -60,7 +61,6 @@ const CLIENT_MODULES = [
   // 3. UI primitives
   'src/client/ui/primitives/controls.js',
   'src/client/ui/primitives/EffortShapeSlider.js',
-  'src/client/ui/primitives/select.js',
   'src/client/ui/primitives/index.js',
 
   // 4. General tab expandable cards
