@@ -33,26 +33,43 @@ function effortDemoSeek(root, en) {
     sparks.push(anim)
   })
   widget._parts.burst.style.left = 'var(--tces-live-knob)'
-  // Integrate both native speed curves once, so reversing time never shifts star phases.
+  // Integrate star & sweep clocks across the full 0..300 loop (no end-of-loop freeze),
+  // showing drag Low->Max (frames 24..132) then clicking the Codex ∞ button (frame 207).
   const samples = []
+  const PERSISTENT_CLICK_FRAME = 207
   let near = 0, far = 0, burstAt = null
-  for (let frame = 0; frame <= 222; frame++) {
-    const t = Math.max(0, Math.min(1, (frame - 42) / 138))
+  for (let frame = 0; frame <= 300; frame++) {
+    const t = Math.max(0, Math.min(1, (frame - 24) / 108))
     const ratio = .25 + .75 * t * t * (3 - 2 * t)
     const idx = effortIndexFromRatio(efforts, ratio)
+    const persistent = frame >= PERSISTENT_CLICK_FRAME
     const ms = frame * 1000 / 60
     if (idx === efforts.length - 1 && burstAt === null) burstAt = ms
-    samples.push({ ratio, idx, ms, near, far })
+    samples.push({ ratio, idx, persistent, ms, near, far })
     const { rate, farRate } = effortStarRates(ratio)
     near += rate * 1000 / 60
     far += farRate * 1000 / 60
   }
-  let animations, previous
+  let animations, previousKey
   return (p) => {
-    const sample = samples[Math.round(p * 300)]
-    const { ratio, idx, ms } = sample
-    if (previous !== ratio) paint(widget, value, efforts, idx, ratio, labels)
-    previous = ratio
+    const clampedP = Math.max(0, Math.min(1, p))
+    const frame = Math.round(clampedP * 300)
+    const sample = samples[frame]
+    const { ratio, idx, persistent, ms } = sample
+    const key = `${ratio}|${persistent ? 1 : 0}`
+    if (previousKey !== key) {
+      if (persistent) value.textContent = 'Persistent'
+      paint(
+        widget,
+        value,
+        efforts,
+        idx,
+        persistent ? undefined : ratio,
+        labels,
+        { available: true, active: persistent, label: 'Persistent' },
+      )
+      previousKey = key
+    }
     if (!animations?.length) {
       animations = widget.getAnimations({ subtree: true }).filter(a => a.animationName).map(anim => {
         const target = anim.effect.target
@@ -62,10 +79,34 @@ function effortDemoSeek(root, en) {
     }
     for (const { anim, clock } of animations) anim.currentTime = sample[clock]
     for (const spark of sparks) spark.currentTime = Math.max(0, ms - burstAt)
-    const approach = Math.max(0, 1 - p / .11) ** 2
-    const leave = Math.max(0, (p - .62) / .12) ** 2
-    const press = Math.max(0, Math.min(1, (p - .1) / .04, (.64 - p) / .04))
-    pointer(55 + 250 * ratio - 32 * approach + 12 * leave, 104 + 41 * (approach + leave), press, 1 - leave)
+
+    // Pointer path: approach Low knob (x=107) -> drag to Max (x=263) -> glide to ∞ button (x=301) -> click -> leave.
+    const knobX = 55 + 208 * ratio
+    const infinityX = 301
+    let px, py, press, opacity
+    if (frame <= 156) {
+      const approach = Math.max(0, 1 - clampedP / .08) ** 2
+      px = knobX - 28 * approach
+      py = 104 + 34 * approach
+      press = Math.max(0, Math.min(1, (clampedP - .07) / .03, (.47 - clampedP) / .03))
+      opacity = 1 - approach * .85
+    } else if (frame <= 228) {
+      const moveT = Math.max(0, Math.min(1, (frame - 156) / 36))
+      const smoothMove = moveT * moveT * (3 - 2 * moveT)
+      px = 263 + (infinityX - 263) * smoothMove
+      py = 104 - 5 * Math.sin(smoothMove * Math.PI)
+      const clickDist = Math.abs(frame - PERSISTENT_CLICK_FRAME)
+      press = clickDist <= 10 ? 1 - clickDist / 10 : 0
+      opacity = 1
+    } else {
+      const leave = Math.max(0, Math.min(1, (frame - 228) / 36))
+      const ease = leave * leave
+      px = infinityX + 14 * ease
+      py = 104 + 34 * ease
+      press = 0
+      opacity = 1 - ease
+    }
+    pointer(px, py, press, opacity)
   }
 }
 
@@ -122,10 +163,12 @@ function streamDemoSeek(root, en) {
 }
 
 export function createEffectsScene(root, id, en) {
-  const render = id === 'effort-slider' ? effortDemoSeek(root, en) : streamDemoSeek(root, en)
+  const isEffort = id === 'effort-slider'
+  const render = isEffort ? effortDemoSeek(root, en) : streamDemoSeek(root, en)
+  const cap = isEffort ? 1 : .74
   let last
   const seek = p => {
-    const time = Math.max(0, Math.min(.74, p))
+    const time = Math.max(0, Math.min(cap, p))
     if (last !== time) render(time)
     last = time
   }

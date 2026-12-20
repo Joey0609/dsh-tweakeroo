@@ -56,9 +56,13 @@ import {
   effortIndexFromRatio,
   installEffortSliderEngine,
   isOffEffort,
+  isPersistentEffort,
   parseEffortSliderSettings,
   resolveEffortColor,
   resolveEffortIndex,
+  resolvePersistentToggleTarget,
+  splitPersistentEffort,
+  syncPersistentTriggerElements,
 } from './features/composer/effort-slider.js'
 import {
   TWEAKEROO_NOTIFY_SOUND_KEY,
@@ -274,6 +278,10 @@ exports.TWEAKEROO_EFFORT_SLIDER_KEY = TWEAKEROO_EFFORT_SLIDER_KEY
 exports.parseEffortSliderSettings = parseEffortSliderSettings
 exports.createEffortSliderStore = createEffortSliderStore
 exports.isOffEffort = isOffEffort
+exports.isPersistentEffort = isPersistentEffort
+exports.splitPersistentEffort = splitPersistentEffort
+exports.resolvePersistentToggleTarget = resolvePersistentToggleTarget
+exports.syncPersistentTriggerElements = syncPersistentTriggerElements
 exports.resolveEffortColor = resolveEffortColor
 exports.resolveEffortIndex = resolveEffortIndex
 exports.effortIndexFromRatio = effortIndexFromRatio

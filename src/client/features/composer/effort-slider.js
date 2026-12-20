@@ -19,7 +19,12 @@ export const DEFAULT_EFFORT_SLIDER_SETTINGS = Object.freeze({
 
 const STYLE_ATTR = 'data-dsh-tweakeroo-effort-style'
 const TRACK_ATTR = 'data-dsh-tweakeroo-effort-track'
+const PERSISTENT_TRIGGER_ATTR = 'data-tweakeroo-persistent-trigger'
+const PERSISTENT_VALUE_ATTR = 'data-tweakeroo-persistent-val'
 const WIDGET_CLASS = 'dsh-tweakeroo-effort-widget'
+
+const INFINITY_PATH_D = 'M17.5 8C22.8 8 22.8 16 17.5 16C13.5 16 10.5 8 6.5 8C1.2 8 1.2 16 6.5 16C10.5 16 13.5 8 17.5 8Z'
+const INFINITY_MASK_URL = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='${INFINITY_PATH_D}' fill='none' stroke='%23000' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")`
 
 const TRACK_HEIGHT = 28
 const KNOB_SIZE = TRACK_HEIGHT
@@ -153,6 +158,55 @@ export function isOffEffort(effort) {
   return s === 'off' || s === 'none' || s === 'disabled' || s === '关闭' || s === '无'
 }
 
+export function isPersistentEffort(effort) {
+  return String(effort ?? '').trim().toLowerCase() === 'persistent'
+}
+
+/**
+ * Separate a model's `persistent` effort tier (if advertised) from its regular
+ * linear reasoning slider tiers so it can render as a Codex-style ∞ toggle.
+ */
+export function splitPersistentEffort(efforts, effortLabels = null) {
+  const list = Array.isArray(efforts) ? efforts : []
+  let persistentEffort = null
+  const sliderEfforts = []
+  for (const item of list) {
+    if (persistentEffort === null && isPersistentEffort(item)) {
+      persistentEffort = item
+    } else if (!isPersistentEffort(item)) {
+      sliderEfforts.push(item)
+    }
+  }
+  const persistentLabel = persistentEffort
+    ? (effortLabels?.[persistentEffort] || 'Persistent')
+    : ''
+  return { sliderEfforts, persistentEffort, persistentLabel }
+}
+
+/**
+ * Resolve the target reasoning effort when clicking the Codex-style ∞ button.
+ * Enables `persistent` when inactive; restores the remembered prior effort
+ * (falling back to the model default or last regular tier) when active.
+ */
+export function resolvePersistentToggleTarget({
+  currentEffort,
+  sliderEfforts,
+  persistentEffort,
+  previousEffort,
+  defaultEffort,
+} = {}) {
+  if (!persistentEffort) return null
+  if (!isPersistentEffort(currentEffort)) return persistentEffort
+  const regular = Array.isArray(sliderEfforts) ? sliderEfforts.filter((e) => !isPersistentEffort(e)) : []
+  if (regular.length === 0) return null
+  const findCanonical = (candidate) => {
+    if (!candidate || isPersistentEffort(candidate)) return null
+    const target = String(candidate).trim().toLowerCase()
+    return regular.find((item) => String(item).trim().toLowerCase() === target) ?? null
+  }
+  return findCanonical(previousEffort) ?? findCanonical(defaultEffort) ?? regular[regular.length - 1]
+}
+
 export function resolveEffortColor(effort, progress, accent = 'violet') {
   if (isOffEffort(effort)) return null
   const pal = ACCENT_PALETTES[accent] ?? ACCENT_PALETTES.violet
@@ -282,7 +336,24 @@ export function effortSliderCss() {
   const fillRadius = `border-radius:${KNOB_RADIUS}px 0 0 ${KNOB_RADIUS}px`
   return [
     `.${WIDGET_CLASS}{box-sizing:border-box;width:100%;padding:2px 10px 8px 10px;user-select:none;-webkit-user-select:none;touch-action:none}`,
-    `.tces-track{position:relative;box-sizing:border-box;width:100%;height:${TRACK_HEIGHT}px;border-radius:999px;background:var(--dsw-alias-border-l1,rgba(32,34,44,.86));cursor:pointer;touch-action:none;user-select:none;transition:box-shadow 200ms ease}`,
+    `.tces-row{display:flex;align-items:center;gap:6px;width:100%}`,
+    `.tces-track{position:relative;flex:1;min-width:0;box-sizing:border-box;height:${TRACK_HEIGHT}px;border-radius:999px;background:var(--dsw-alias-border-l1,rgba(32,34,44,.86));cursor:pointer;touch-action:none;user-select:none;transition:box-shadow 200ms ease,opacity 180ms ease}`,
+    `.${WIDGET_CLASS}[data-persistent-active="1"] .tces-track{opacity:.42}`,
+    `.${WIDGET_CLASS}[data-persistent-active="1"] .tces-track:hover{opacity:.86}`,
+    `.tces-persistent-btn{position:relative;flex:none;display:inline-flex;align-items:center;justify-content:center;width:36px;height:${TRACK_HEIGHT}px;padding:0;border:0;border-radius:999px;background:var(--dsw-alias-border-l1,rgba(32,34,44,.86));color:var(--dsw-alias-label-secondary,rgba(156,164,180,.92));cursor:pointer;overflow:hidden;transition:background-color 180ms ease,color 180ms ease,box-shadow 200ms ease,transform 140ms ease}`,
+    `.tces-persistent-btn[hidden]{display:none}`,
+    `.tces-persistent-btn:hover{color:var(--dsw-alias-label-primary,#fff);background:color-mix(in srgb,var(--dsw-alias-border-l1,rgba(32,34,44,.86)) 78%,rgba(var(--tces-glow,168,85,247),.32))}`,
+    `.tces-persistent-btn:active{transform:scale(.95)}`,
+    `.tces-persistent-btn:focus-visible{outline:2px solid rgba(var(--tces-glow,168,85,247),.85);outline-offset:1px}`,
+    `.tces-persistent-btn svg{position:relative;z-index:1;width:18px;height:18px;display:block;pointer-events:none}`,
+    `.tces-persistent-sweep{position:absolute;inset:0;opacity:0;background:linear-gradient(105deg,transparent 20%,rgba(255,255,255,.34) 50%,transparent 80%);transform:translateX(100%);animation:tces-sweep 2.4s linear infinite;pointer-events:none;transition:opacity 180ms ease}`,
+    `.${WIDGET_CLASS}[data-persistent-active="1"] .tces-persistent-btn{color:#fff;background-image:var(--tces-energy-grad,linear-gradient(90deg,#3b1178 0%,#6d28d9 30%,#9333ea 62%,#c084fc 100%));box-shadow:0 0 12px rgba(var(--tces-glow,168,85,247),.58)}`,
+    `.${WIDGET_CLASS}[data-persistent-active="1"] .tces-persistent-btn svg{filter:drop-shadow(0 0 4px rgba(255,255,255,.55))}`,
+    `.${WIDGET_CLASS}[data-persistent-active="1"]:not([data-stars-off="1"]) .tces-persistent-sweep{opacity:1}`,
+    `.${WIDGET_CLASS}[data-stars-off="1"] .tces-persistent-sweep{animation-play-state:paused;opacity:0}`,
+    `[${PERSISTENT_VALUE_ATTR}="1"]::before{content:'∞ ';font-weight:700}`,
+    `[${PERSISTENT_TRIGGER_ATTR}="1"]{display:inline-flex;align-items:center;justify-content:center;font-size:0 !important;line-height:1;color:var(--tces-persistent-color,#a855f7) !important}`,
+    `[${PERSISTENT_TRIGGER_ATTR}="1"]::before{content:'';display:inline-block;width:15px;height:15px;background-color:currentColor;-webkit-mask:${INFINITY_MASK_URL} center/contain no-repeat;mask:${INFINITY_MASK_URL} center/contain no-repeat;filter:drop-shadow(0 0 4px color-mix(in srgb,currentColor 55%,transparent))}`,
     `.${WIDGET_CLASS}[data-energy="1"] .tces-track{box-shadow:0 0 calc(var(--tces-energy,0) * 16px) rgba(var(--tces-glow,168,85,247),.52)}`,
     `.tces-visuals{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--tces-fill-edge,14px)) 0 0);pointer-events:none;border-radius:999px}`,
     `.tces-fill{position:absolute;inset:0;${fillRadius};background-size:var(--tces-fill-edge,14px) 100%;background-repeat:no-repeat}`,
@@ -324,6 +395,15 @@ function removeEffortStyles() {
   document.head?.querySelectorAll(`style[${STYLE_ATTR}]`).forEach((el) => el.remove())
   document.querySelectorAll(`.${WIDGET_CLASS}`).forEach((el) => el.remove())
   document.querySelectorAll(`[${TRACK_ATTR}]`).forEach((el) => el.removeAttribute(TRACK_ATTR))
+  document.querySelectorAll(`[${PERSISTENT_TRIGGER_ATTR}]`).forEach((el) => {
+    el.removeAttribute(PERSISTENT_TRIGGER_ATTR)
+    el.style.removeProperty('--tces-persistent-color')
+  })
+  document.querySelectorAll(`[${PERSISTENT_VALUE_ATTR}]`).forEach((el) => {
+    el.removeAttribute(PERSISTENT_VALUE_ATTR)
+    el.style.color = ''
+    el.style.fontWeight = ''
+  })
 }
 
 function extractCurrentModelAndEfforts(directory) {
@@ -359,7 +439,18 @@ function extractCurrentModelAndEfforts(directory) {
   if (!efforts || efforts.length < 2) return null
 
   const currentEffort = sel.reasoningEffort ?? sel.effort ?? defaultEffort ?? efforts[0]
-  return { provider: sel.provider, model: sel.model, currentEffort, efforts, effortLabels }
+  const { sliderEfforts, persistentEffort, persistentLabel } = splitPersistentEffort(efforts, effortLabels)
+  return {
+    provider: sel.provider,
+    model: sel.model,
+    currentEffort,
+    defaultEffort,
+    efforts,
+    sliderEfforts,
+    persistentEffort,
+    persistentLabel,
+    effortLabels,
+  }
 }
 
 const EFFORT_ROW_LABEL_RE = /^(推理等级|推理深度|思考等级|思考深度|Reasoning effort|Thinking effort|Effort|強度|推論の強さ|Esfuerzo)$/i
@@ -529,9 +620,43 @@ export function buildStarfieldWidget(manual = false) {
   knobMotion.appendChild(knob)
   track.appendChild(knobMotion)
 
-  widget.appendChild(track)
+  const row = document.createElement('div')
+  row.className = 'tces-row'
+  row.appendChild(track)
+
+  const persistentBtn = document.createElement('button')
+  persistentBtn.type = 'button'
+  persistentBtn.className = 'tces-persistent-btn'
+  persistentBtn.hidden = true
+  persistentBtn.setAttribute('aria-pressed', 'false')
+  persistentBtn.setAttribute('aria-label', 'Persistent')
+  const persistentSweep = document.createElement('span')
+  persistentSweep.className = 'tces-persistent-sweep'
+  persistentBtn.appendChild(persistentSweep)
+  if (typeof document.createElementNS === 'function') {
+    const svgNS = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(svgNS, 'svg')
+    svg.setAttribute('viewBox', '0 0 24 24')
+    svg.setAttribute('aria-hidden', 'true')
+    const path = document.createElementNS(svgNS, 'path')
+    path.setAttribute('d', INFINITY_PATH_D)
+    path.setAttribute('fill', 'none')
+    path.setAttribute('stroke', 'currentColor')
+    path.setAttribute('stroke-width', '2.15')
+    path.setAttribute('stroke-linecap', 'round')
+    path.setAttribute('stroke-linejoin', 'round')
+    svg.appendChild(path)
+    persistentBtn.appendChild(svg)
+  } else {
+    persistentBtn.textContent = '∞'
+  }
+  row.appendChild(persistentBtn)
+
+  widget.appendChild(row)
   widget._parts = {
+    row,
     track,
+    persistentBtn,
     visuals,
     fill,
     energy,
@@ -563,12 +688,14 @@ export function createEffortPainter(getSettings, manual = false) {
   const setAttr = (el, name, value) => {
     if (el.getAttribute(name) !== value) el.setAttribute(name, value)
   }
-  return function paintWidget(widget, valueSpan, efforts, idx, ratioOverride, effortLabels) {
+  return function paintWidget(widget, valueSpan, efforts, idx, ratioOverride, effortLabels, persistentOpt = null) {
     const parts = widget._parts
     if (!parts) return
     const cfg = getSettings()
     const accent = cfg.accent || 'violet'
     const pal = ACCENT_PALETTES[accent] ?? ACCENT_PALETTES.violet
+    const hasPersistent = Boolean(persistentOpt?.available)
+    const persistentActive = hasPersistent && persistentOpt?.active === true && typeof ratioOverride !== 'number'
     const effort = efforts[idx]
     const pct = typeof ratioOverride === 'number'
       ? clamp01(ratioOverride)
@@ -578,15 +705,26 @@ export function createEffortPainter(getSettings, manual = false) {
     const starsEnabled = cfg.starfield !== false && !isOff && pct > 0.05
     const offset = knobOffsetOf(pct)
 
-    setAttr(widget, 'data-energy', energy > 0 ? '1' : '0')
+    setAttr(widget, 'data-energy', energy > 0 && !persistentActive ? '1' : '0')
     setAttr(widget, 'data-stars-off', starsEnabled ? '0' : '1')
     setAttr(widget, 'data-twinkle', starsEnabled ? '1' : '0')
     setAttr(widget, 'data-knob', cfg.knobShape || 'circle')
+    setAttr(widget, 'data-persistent-active', persistentActive ? '1' : '0')
     widget.style.setProperty('--tces-energy', energy.toFixed(3))
     if (parts.lastAccent !== accent) {
       parts.lastAccent = accent
       widget.style.setProperty('--tces-glow', pal.glowRgb)
+      widget.style.setProperty('--tces-energy-grad', pal.energyGrad)
       parts.energy.style.backgroundImage = pal.energyGrad
+    }
+    if (parts.persistentBtn) {
+      parts.persistentBtn.hidden = !hasPersistent
+      if (hasPersistent) {
+        const label = persistentOpt.label || 'Persistent'
+        setAttr(parts.persistentBtn, 'aria-pressed', persistentActive ? 'true' : 'false')
+        setAttr(parts.persistentBtn, 'aria-label', `${label} (∞)`)
+        parts.persistentBtn.title = `${label} (∞)`
+      }
     }
 
     parts.visuals.style.setProperty('--tces-fill-edge', isOff ? '0px' : offset)
@@ -656,16 +794,53 @@ export function createEffortPainter(getSettings, manual = false) {
 
     if (valueSpan) {
       const labelText = typeof ratioOverride === 'number' && effortLabels && effortLabels[effort] ? effortLabels[effort] : ''
-      const tint = resolveEffortColor(effort, pct, accent)
-      const valueKey = `${effort}|${labelText}|${tint ?? ''}`
+      const tint = persistentActive ? pal.high : resolveEffortColor(effort, pct, accent)
+      const rawValText = String(valueSpan.textContent || '').trim().toLowerCase()
+      const persistentLabelLower = String(persistentOpt?.label || 'Persistent').trim().toLowerCase()
+      const showInfinityPrefix = persistentActive && (rawValText === persistentLabelLower || rawValText === 'persistent')
+      const valueKey = `${persistentActive ? 'persistent' : effort}|${showInfinityPrefix ? '1' : '0'}|${labelText}|${tint ?? ''}`
       if (parts.lastValueKey !== valueKey) {
         parts.lastValueKey = valueKey
         if (labelText) valueSpan.textContent = labelText
+        if (showInfinityPrefix) valueSpan.setAttribute(PERSISTENT_VALUE_ATTR, '1')
+        else valueSpan.removeAttribute(PERSISTENT_VALUE_ATTR)
         valueSpan.style.color = tint ?? ''
         valueSpan.style.fontWeight = tint ? '600' : ''
       }
     }
   }
+}
+
+/**
+ * Sync the composer model trigger button's effort badge to a Codex-style ∞ icon
+ * when the active model is in Persistent mode, without mutating React text nodes.
+ */
+export function syncPersistentTriggerElements(root, { active = false, persistentLabel = 'Persistent', color = '#a855f7' } = {}) {
+  if (!root || typeof root.querySelectorAll !== 'function') return 0
+  const targetLabel = String(persistentLabel || 'Persistent').trim().toLowerCase()
+  const triggers = root.querySelectorAll('button[aria-haspopup="menu"] [class*="triggerEffort"]')
+  const touched = new Set()
+  let matched = 0
+  for (const el of triggers) {
+    const text = String(el.textContent || '').trim().toLowerCase()
+    const isMatch = active && (text === targetLabel || text === 'persistent')
+    if (isMatch) {
+      el.setAttribute(PERSISTENT_TRIGGER_ATTR, '1')
+      el.style?.setProperty?.('--tces-persistent-color', color)
+      touched.add(el)
+      matched += 1
+    } else if (el.hasAttribute?.(PERSISTENT_TRIGGER_ATTR)) {
+      el.removeAttribute(PERSISTENT_TRIGGER_ATTR)
+      el.style?.removeProperty?.('--tces-persistent-color')
+    }
+  }
+  root.querySelectorAll(`[${PERSISTENT_TRIGGER_ATTR}]`).forEach((el) => {
+    if (!touched.has(el)) {
+      el.removeAttribute(PERSISTENT_TRIGGER_ATTR)
+      el.style?.removeProperty?.('--tces-persistent-color')
+    }
+  })
+  return matched
 }
 
 export function installEffortSliderEngine(ctx, effortStore) {
@@ -681,7 +856,57 @@ export function installEffortSliderEngine(ctx, effortStore) {
   let clickListenerBound = false
   let scanTimer = null
   let scanTimerLate = null
+  const effortBeforePersistent = new Map()
   const paintWidget = createEffortPainter(() => effortStore.getSnapshot())
+
+  function modelKey(info) {
+    return `${info.provider}::${info.model}`
+  }
+
+  function rememberRegularEffort(info) {
+    if (!info || !info.currentEffort || isPersistentEffort(info.currentEffort)) return
+    effortBeforePersistent.set(modelKey(info), info.currentEffort)
+  }
+
+  function persistentPaintOptions(info) {
+    if (!info?.persistentEffort) return null
+    return {
+      available: true,
+      active: isPersistentEffort(info.currentEffort),
+      label: info.persistentLabel || 'Persistent',
+    }
+  }
+
+  function trackEffortsFor(info) {
+    return info.sliderEfforts && info.sliderEfforts.length > 0 ? info.sliderEfforts : info.efforts
+  }
+
+  function sliderIndexFor(info, trackEfforts) {
+    if (!isPersistentEffort(info.currentEffort)) {
+      return resolveEffortIndex(trackEfforts, info.currentEffort)
+    }
+    const fallback = resolvePersistentToggleTarget({
+      currentEffort: info.currentEffort,
+      sliderEfforts: trackEfforts,
+      persistentEffort: info.persistentEffort,
+      previousEffort: effortBeforePersistent.get(modelKey(info)),
+      defaultEffort: info.defaultEffort,
+    })
+    return resolveEffortIndex(trackEfforts, fallback ?? trackEfforts[trackEfforts.length - 1])
+  }
+
+  function syncTriggerBadge(info) {
+    if (typeof document === 'undefined') return
+    const cfg = effortStore.getSnapshot()
+    const pal = ACCENT_PALETTES[cfg.accent || 'violet'] ?? ACCENT_PALETTES.violet
+    const active = Boolean(cfg.enabled === true && info && isPersistentEffort(info.currentEffort))
+    if (active) ensureEffortStyles()
+    syncPersistentTriggerElements(document, {
+      active,
+      persistentLabel: info?.persistentLabel || 'Persistent',
+      color: pal.high,
+    })
+  }
 
   function resolveLiveBindings() {
     if (activeBindings && activeBindings.directory) return activeBindings
@@ -713,13 +938,18 @@ export function installEffortSliderEngine(ctx, effortStore) {
     const bindings = resolveLiveBindings()
     if (!bindings) return
     const info = extractCurrentModelAndEfforts(bindings.directory)
-    if (!info) return
+    if (!info) {
+      syncTriggerBadge(null)
+      return
+    }
+    rememberRegularEffort(info)
+    syncTriggerBadge(info)
     const row = findEffortMenuRow()
     if (!row || !row.parentElement) return
 
     ensureEffortStyles()
-    const { efforts, currentEffort } = info
-    const currentIdx = resolveEffortIndex(efforts, currentEffort)
+    const trackEfforts = trackEffortsFor(info)
+    const currentIdx = sliderIndexFor(info, trackEfforts)
 
     const nextEl = row.nextElementSibling
     let widget = nextEl && nextEl.classList?.contains(WIDGET_CLASS) ? nextEl : null
@@ -742,12 +972,51 @@ export function installEffortSliderEngine(ctx, effortStore) {
         obs.observe(parent, { childList: true })
       }
 
-      const { track, knobMotion } = widget._parts
+      const { track, knobMotion, persistentBtn } = widget._parts
       let dragState = null
       const pctFromClientX = (clientX, rect) => {
         const usable = Math.max(1, rect.width - KNOB_SIZE)
         return clamp01((clientX - rect.left - KNOB_RADIUS) / usable)
       }
+
+      persistentBtn?.addEventListener('click', (e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        if (activeBindings?.locked) return
+        const latest = extractCurrentModelAndEfforts(activeBindings.directory)
+        if (!latest?.persistentEffort) return
+        const key = modelKey(latest)
+        const latestTrackEfforts = trackEffortsFor(latest)
+        const nextEffort = resolvePersistentToggleTarget({
+          currentEffort: latest.currentEffort,
+          sliderEfforts: latestTrackEfforts,
+          persistentEffort: latest.persistentEffort,
+          previousEffort: effortBeforePersistent.get(key),
+          defaultEffort: latest.defaultEffort,
+        })
+        if (!nextEffort || nextEffort === latest.currentEffort) return
+        if (!isPersistentEffort(latest.currentEffort)) {
+          effortBeforePersistent.set(key, latest.currentEffort)
+        }
+        const optimistic = { ...latest, currentEffort: nextEffort }
+        paintWidget(
+          widget,
+          findValueSpan(row),
+          latestTrackEfforts,
+          sliderIndexFor(optimistic, latestTrackEfforts),
+          undefined,
+          latest.effortLabels,
+          persistentPaintOptions(optimistic),
+        )
+        syncTriggerBadge(optimistic)
+        if (typeof activeBindings?.select === 'function') {
+          void activeBindings.select({
+            provider: latest.provider,
+            model: latest.model,
+            reasoningEffort: nextEffort,
+          })
+        }
+      })
 
       track.addEventListener('pointerdown', (e) => {
         if (e.button !== undefined && e.button !== 0) return
@@ -756,15 +1025,17 @@ export function installEffortSliderEngine(ctx, effortStore) {
         if (activeBindings?.locked) return
         const latest = extractCurrentModelAndEfforts(activeBindings.directory)
         if (!latest) return
+        const latestTrackEfforts = trackEffortsFor(latest)
         const rect = track.getBoundingClientRect()
         const ratio = pctFromClientX(e.clientX, rect)
-        const nextIdx = effortIndexFromRatio(latest.efforts, ratio)
+        const nextIdx = effortIndexFromRatio(latestTrackEfforts, ratio)
         const valueSpan = findValueSpan(row)
         dragState = {
           active: true,
           pointerId: e.pointerId,
           rect,
           info: latest,
+          trackEfforts: latestTrackEfforts,
           chosenIdx: nextIdx,
           valueSpan,
           rafId: 0,
@@ -773,7 +1044,15 @@ export function installEffortSliderEngine(ctx, effortStore) {
         widget.setAttribute('data-dragging', '1')
         try { track.setPointerCapture?.(e.pointerId) } catch { /* ignore */ }
         knobMotion.style.transition = 'none'
-        paintWidget(widget, valueSpan, latest.efforts, nextIdx, ratio, latest.effortLabels)
+        paintWidget(
+          widget,
+          valueSpan,
+          latestTrackEfforts,
+          nextIdx,
+          ratio,
+          latest.effortLabels,
+          persistentPaintOptions(latest),
+        )
       })
 
       track.addEventListener('pointermove', (e) => {
@@ -784,9 +1063,17 @@ export function installEffortSliderEngine(ctx, effortStore) {
           if (!dragState || !dragState.active) return
           dragState.rafId = 0
           const ratio = pctFromClientX(dragState.latestClientX, dragState.rect)
-          const nextIdx = effortIndexFromRatio(dragState.info.efforts, ratio)
+          const nextIdx = effortIndexFromRatio(dragState.trackEfforts, ratio)
           dragState.chosenIdx = nextIdx
-          paintWidget(widget, dragState.valueSpan, dragState.info.efforts, nextIdx, ratio, dragState.info.effortLabels)
+          paintWidget(
+            widget,
+            dragState.valueSpan,
+            dragState.trackEfforts,
+            nextIdx,
+            ratio,
+            dragState.info.effortLabels,
+            persistentPaintOptions(dragState.info),
+          )
         }
         dragState.rafId = typeof requestAnimationFrame === 'function'
           ? requestAnimationFrame(flush)
@@ -801,8 +1088,21 @@ export function installEffortSliderEngine(ctx, effortStore) {
         widget.removeAttribute('data-dragging')
         try { track.releasePointerCapture?.(d.pointerId) } catch { /* ignore */ }
         knobMotion.style.transition = 'transform 170ms cubic-bezier(0.25,1.15,0.5,1)'
-        const chosenEffort = d.info.efforts[d.chosenIdx]
-        paintWidget(widget, d.valueSpan, d.info.efforts, d.chosenIdx, undefined, d.info.effortLabels)
+        const chosenEffort = d.trackEfforts[d.chosenIdx]
+        if (chosenEffort && !isPersistentEffort(chosenEffort)) {
+          effortBeforePersistent.set(modelKey(d.info), chosenEffort)
+        }
+        const optimistic = { ...d.info, currentEffort: chosenEffort ?? d.info.currentEffort }
+        paintWidget(
+          widget,
+          d.valueSpan,
+          d.trackEfforts,
+          d.chosenIdx,
+          undefined,
+          d.info.effortLabels,
+          persistentPaintOptions(optimistic),
+        )
+        syncTriggerBadge(optimistic)
         if (chosenEffort && chosenEffort !== d.info.currentEffort && typeof activeBindings?.select === 'function') {
           void activeBindings.select({
             provider: d.info.provider,
@@ -816,7 +1116,15 @@ export function installEffortSliderEngine(ctx, effortStore) {
     }
 
     if (widget.getAttribute('data-dragging') !== '1') {
-      paintWidget(widget, findValueSpan(row), efforts, currentIdx)
+      paintWidget(
+        widget,
+        findValueSpan(row),
+        trackEfforts,
+        currentIdx,
+        undefined,
+        info.effortLabels,
+        persistentPaintOptions(info),
+      )
     }
   }
 
@@ -856,12 +1164,14 @@ export function installEffortSliderEngine(ctx, effortStore) {
   }
 
   function createModelWrapper(Inner) {
-    if (!React || typeof React.createElement !== 'function') return Inner
+    if (typeof React === 'undefined' || !React || typeof React.createElement !== 'function') return Inner
     const h = React.createElement
     return function TweakerooModelSelectWrapper(props) {
       if (props && props.directory && typeof props.select === 'function') {
+        const directoryChanged = activeBindings?.directory !== props.directory
         bindDirectory(props.directory)
         activeBindings = { directory: props.directory, select: props.select, locked: Boolean(props.locked) }
+        if (directoryChanged) scheduleScan()
       }
       return h(Inner, props)
     }

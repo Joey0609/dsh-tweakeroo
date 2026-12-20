@@ -94,8 +94,6 @@ dsh plugin --profile web add ./
 
 安装完成后重启 DeepSeek Harness，在 **「设置 → 更多设置」** 按需开启功能。
 
-> **版本要求**：`v1.1.0` 及以上仅适配 DeepSeek Harness `>= 0.3.0-rc.1`（DSH 0.2.x 用户请继续使用 `v1.0.7`）。
-
 ---
 
 ## 📖 详细功能说明
