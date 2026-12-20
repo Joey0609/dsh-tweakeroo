@@ -135,6 +135,7 @@ export const LOCALE_ZH = Object.freeze({
   'demo.effort-slider': '拖动滑条切换推理等级。',
   'demo.smooth-stream': '让回复文字更平稳地显示。',
   'demo.lan-access': '同一 Wi-Fi 下扫码访问 DSH。',
+  'demo.taskbar-badge': '在 Windows 任务栏图标右上角显示未读会话数。',
 
   // General tab
   'general.recentSort.title': '工作区按最新会话排序',
@@ -349,6 +350,13 @@ export const LOCALE_ZH = Object.freeze({
   'notify.desktop.testBody': '桌面通知工作正常。',
   'notify.desktop.testSent': '已发送测试通知',
   'notify.desktop.testUnsupported': '当前环境不支持桌面通知',
+  'notify.badge.title': '任务栏未读数量角标',
+  'notify.badge.desc': '在 Windows 任务栏图标右上角叠加深黑数字角标，复用 DSH 原生未读与待处理交互并按会话数去重（超过 9 显示 9+）。',
+  'notify.badge.demoBtn': '演示角标',
+  'notify.badge.demoRunning': '演示中…',
+  'notify.badge.demoPlaying': '正在任务栏依次演示 1 → 2 → 3…',
+  'notify.badge.demoDone': '已完成任务栏角标演示',
+  'notify.badge.demoUnsupported': '当前环境不支持任务栏角标',
   'notify.flash.title': '后台任务栏闪烁',
   'notify.flash.turnComplete': '轮次完成',
   'notify.flash.approval': '申请权限',

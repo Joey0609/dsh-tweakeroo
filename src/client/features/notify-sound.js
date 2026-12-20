@@ -14,6 +14,7 @@ import { t } from '../core/i18n.js'
 
 export const TWEAKEROO_NOTIFY_SOUND_KEY = 'dsh-tweakeroo:notify-sound'
 export const SOUNDS_API_ROUTE = '/plugins/tweakeroo/sounds'
+export const TASKBAR_BADGE_API_ROUTE = '/plugins/tweakeroo/taskbar-badge'
 
 export function supportsTaskbarFlash(win = globalThis.window) {
   return !!win?.__DSH_HOST_PATHS__ && /^Win/i.test(win.navigator?.platform ?? '')
@@ -21,6 +22,16 @@ export function supportsTaskbarFlash(win = globalThis.window) {
 
 function requestTaskbarFlash(event) {
   if (supportsTaskbarFlash()) void apiPost('/plugins/tweakeroo/taskbar-flash', { event }).catch(() => {})
+}
+
+function requestTaskbarBadge(count, cancelDemo = false) {
+  if (!supportsTaskbarFlash()) return Promise.resolve({ ok: false, supported: false })
+  return apiPost(TASKBAR_BADGE_API_ROUTE, { action: 'set', count, cancelDemo }).catch(() => null)
+}
+
+export function requestTaskbarBadgeDemo() {
+  if (!supportsTaskbarFlash()) return Promise.resolve({ ok: false, supported: false })
+  return apiPost(TASKBAR_BADGE_API_ROUTE, { action: 'demo' }).catch(() => ({ ok: false, supported: false }))
 }
 
 export const BUILTIN_SOUND_IDS = Object.freeze([
@@ -34,6 +45,7 @@ export const BUILTIN_SOUND_IDS = Object.freeze([
 ])
 
 export const DEFAULT_NOTIFY_SOUND_SETTINGS = Object.freeze({
+  taskbarBadge: false,
   turnCompleteFlash: false,
   approvalFlash: false,
   questionFlash: false,
@@ -70,6 +82,7 @@ function normalizeNotifySoundSettings(parsed) {
   if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_NOTIFY_SOUND_SETTINGS }
   const vol = Number(parsed.soundVolume)
   return {
+    taskbarBadge: parsed.taskbarBadge === true,
     turnCompleteNotify: sanitizeNotifyMode(parsed.turnCompleteNotify),
     approvalNotify: sanitizeNotifyMode(parsed.approvalNotify),
     questionNotify: sanitizeNotifyMode(parsed.questionNotify),
@@ -103,7 +116,8 @@ export function hasAnyNotifyOrSoundEnabled(cfg) {
     || cfg.soundApproval !== 'none'
     || cfg.soundQuestion !== 'none'
   )
-  return cfg.turnCompleteNotify !== 'off'
+  return cfg.taskbarBadge === true
+    || cfg.turnCompleteNotify !== 'off'
     || cfg.approvalNotify !== 'off'
     || cfg.questionNotify !== 'off'
     || cfg.turnCompleteFlash || cfg.approvalFlash || cfg.questionFlash
@@ -177,6 +191,61 @@ export function classifyPendingInteraction(interaction) {
     return 'question'
   }
   return null
+}
+
+function resolveViewingMainSessionId(byId) {
+  if (!byId || typeof byId !== 'object') return null
+  let session = Object.values(byId).find((row) => (row?.retainedBy?.mainView ?? 0) > 0)
+  const seen = new Set()
+  while (
+    session
+    && (session.origin === 'subagent' || session.origin === 'side')
+    && session.parentId !== undefined
+    && !seen.has(session.id)
+  ) {
+    seen.add(session.id)
+    const parent = byId[session.parentId]
+    if (parent === undefined) break
+    session = parent
+  }
+  return session?.id ?? null
+}
+
+/**
+ * Count distinct visible main sessions that are natively unread (`completionUnread`)
+ * or awaiting a pending interaction (`approval` / `question`), excluding archived,
+ * subagent/side sessions, and pending interactions in the currently focused session.
+ */
+export function computeUnreadBadgeCount({
+  statusSnapshot,
+  sessionList = null,
+  archivedSessionIds = null,
+  focused = false,
+} = {}) {
+  if (!statusSnapshot || typeof statusSnapshot.forEach !== 'function') return 0
+  const byId = sessionList?.byId && typeof sessionList.byId === 'object' ? sessionList.byId : null
+  const listReady = sessionList?.phase === 'ready' && byId !== null
+  const viewingId = resolveViewingMainSessionId(byId)
+  const archivedSet = archivedSessionIds instanceof Set
+    ? archivedSessionIds
+    : new Set(Array.isArray(archivedSessionIds) ? archivedSessionIds : [])
+
+  let count = 0
+  statusSnapshot.forEach((st, sessionId) => {
+    if (!st || typeof st !== 'object') return
+    if (archivedSet.has(sessionId)) return
+    const row = byId?.[sessionId]
+    if (row && (row.origin === 'subagent' || row.origin === 'side')) return
+    if (listReady && !row) return
+
+    const hasNativeUnread = st.completionUnread === true
+    const pendingKind = classifyPendingInteraction(st.pendingInteraction)
+    const hasPending = (pendingKind === 'approval' || pendingKind === 'question')
+      && !(focused && viewingId !== null && sessionId === viewingId)
+
+    if (hasNativeUnread || hasPending) count += 1
+  })
+  return count
 }
 
 let sharedAudioCtx = null
@@ -342,18 +411,29 @@ export function sendDesktopNotification({ title, body, sessionId, ctx }) {
 
 export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
   const sessions = serviceOf(ctx, 'sessions')
+  const workspaces = serviceOf(ctx, 'workspaces')
   const listSource = sessions?.list && typeof sessions.list.subscribe === 'function' && typeof sessions.list.getSnapshot === 'function'
     ? sessions.list
     : null
+  const workspaceSource = workspaces?.list && typeof workspaces.list.subscribe === 'function' && typeof workspaces.list.getSnapshot === 'function'
+    ? workspaces.list
+    : null
 
   function resolveUiSessionStatus(targetCtx) {
-    try {
-      const src = serviceOf(targetCtx, 'uiSession')?.sessionStatus
-      return src && typeof src.subscribe === 'function' && typeof src.getSnapshot === 'function' ? src : null
-    } catch {
-      // Cordis throws when accessing uiSession.sessionStatus on a context without inject.
-      return null
+    for (const candidate of [
+      () => serviceOf(targetCtx, 'uiSession.sessionStatus'),
+      () => serviceOf(targetCtx, 'uiSession')?.sessionStatus,
+    ]) {
+      try {
+        const src = candidate()
+        if (src && typeof src.subscribe === 'function' && typeof src.getSnapshot === 'function') {
+          return src
+        }
+      } catch {
+        // Cordis throws when accessing uiSession.sessionStatus on a context without inject.
+      }
     }
+    return null
   }
 
   let statusSource = resolveUiSessionStatus(ctx)
@@ -362,14 +442,78 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
   const notifyFn = typeof hooks.sendNotification === 'function' ? hooks.sendNotification : sendDesktopNotification
   const unfocusedFn = typeof hooks.isUnfocused === 'function' ? hooks.isUnfocused : isWindowUnfocused
   const flashFn = hooks.flashTaskbar ?? requestTaskbarFlash
+  const badgeFn = hooks.setTaskbarBadge ?? requestTaskbarBadge
+  const supportsBadgeFn = typeof hooks.supportsTaskbarBadge === 'function'
+    ? hooks.supportsTaskbarBadge
+    : (typeof hooks.setTaskbarBadge === 'function' ? () => true : supportsTaskbarFlash)
 
   let disposed = false
   let unsubStatus = null
   let unsubList = null
+  let unsubWorkspaces = null
+  let unsubFocus = null
   let unsubRemote = null
   let remoteSource = null
+  let lastBadgeCount = null
   const prevRunning = new Map() // sessionId -> boolean
   const prevPending = new Map() // sessionId -> string | null
+
+  function syncTaskbarBadge({ forceClear = false, cancelDemo = false } = {}) {
+    if (!supportsBadgeFn()) return
+    const cfg = notifyStore.getSnapshot()
+    if (forceClear || disposed || cfg.taskbarBadge !== true) {
+      if (lastBadgeCount !== null && (lastBadgeCount > 0 || cancelDemo)) {
+        lastBadgeCount = 0
+        badgeFn(0, cancelDemo)
+      }
+      return
+    }
+    const nextCount = computeUnreadBadgeCount({
+      statusSnapshot: statusSource?.getSnapshot?.(),
+      sessionList: listSource?.getSnapshot?.(),
+      archivedSessionIds: workspaceSource?.getSnapshot?.()?.archivedSessionIds,
+      focused: !unfocusedFn(),
+    })
+    if (nextCount === lastBadgeCount) return
+    lastBadgeCount = nextCount
+    const res = badgeFn(nextCount, false)
+    if (res && typeof res.then === 'function') {
+      res.then((payload) => {
+        if (!disposed && (!payload || payload.ok === false) && lastBadgeCount === nextCount) {
+          lastBadgeCount = null
+        }
+      }).catch(() => {
+        if (!disposed && lastBadgeCount === nextCount) lastBadgeCount = null
+      })
+    }
+  }
+
+  function detachBadgeWatchers() {
+    if (unsubWorkspaces) { try { unsubWorkspaces() } catch { /* ignore */ } unsubWorkspaces = null }
+    if (unsubFocus) { try { unsubFocus() } catch { /* ignore */ } unsubFocus = null }
+  }
+
+  function attachBadgeWatchers() {
+    if (!supportsBadgeFn() || disposed) return
+    if (workspaceSource && !unsubWorkspaces) {
+      unsubWorkspaces = workspaceSource.subscribe(() => {
+        if (!disposed) syncTaskbarBadge()
+      })
+    }
+    if (!unsubFocus && typeof window !== 'undefined' && typeof document !== 'undefined') {
+      const onVisibilityOrFocus = () => {
+        if (!disposed) syncTaskbarBadge()
+      }
+      window.addEventListener?.('focus', onVisibilityOrFocus)
+      window.addEventListener?.('blur', onVisibilityOrFocus)
+      document.addEventListener?.('visibilitychange', onVisibilityOrFocus)
+      unsubFocus = () => {
+        window.removeEventListener?.('focus', onVisibilityOrFocus)
+        window.removeEventListener?.('blur', onVisibilityOrFocus)
+        document.removeEventListener?.('visibilitychange', onVisibilityOrFocus)
+      }
+    }
+  }
 
   function sessionTitle(sessionId) {
     const row = sessions?.list?.getSnapshot?.()?.byId?.[sessionId]
@@ -441,6 +585,7 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
     for (const [sessionId, row] of Object.entries(byId)) {
       observeRunningState(sessionId, row?.running === true)
     }
+    syncTaskbarBadge()
   }
 
   function seedFromStatus() {
@@ -473,19 +618,22 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
       }
       prevPending.set(sessionId, nextKey)
     })
+    syncTaskbarBadge()
   }
 
   function unsubscribeAllSources() {
     if (unsubStatus) { try { unsubStatus() } catch { /* ignore */ } unsubStatus = null }
     if (unsubList) { try { unsubList() } catch { /* ignore */ } unsubList = null }
     if (unsubRemote) { try { unsubRemote() } catch { /* ignore */ } unsubRemote = null }
+    detachBadgeWatchers()
     prevRunning.clear()
     prevPending.clear()
   }
 
   function syncSubscription() {
     if (disposed) return
-    const active = hasAnyNotifyOrSoundEnabled(notifyStore.getSnapshot())
+    const cfg = notifyStore.getSnapshot()
+    const active = hasAnyNotifyOrSoundEnabled(cfg)
     if (active) {
       ensureAudioUnlocked()
       if (listSource && !unsubList) {
@@ -503,37 +651,49 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
           })
         } catch { unsubRemote = null }
       }
+      if (cfg.taskbarBadge === true) attachBadgeWatchers()
+      else detachBadgeWatchers()
+      syncTaskbarBadge()
     } else {
       unsubscribeAllSources()
+      syncTaskbarBadge({ forceClear: true })
     }
   }
 
   const unsubStore = notifyStore.subscribe(syncSubscription)
   syncSubscription()
 
-  // Attach late-injected uiSession / remote services if available via ctx.inject
+  // Attach late-injected uiSession.sessionStatus (DSH >= 0.3) and remote services.
   const extraDisposers = []
-  if (!statusSource && typeof ctx?.inject === 'function') {
-    try {
-      const stopUi = ctx.inject(['uiSession'], (sub) => {
-        const src = resolveUiSessionStatus(sub)
-        if (!src || disposed) return
-        statusSource = src
-        syncSubscription()
-        if (typeof sub?.effect === 'function') {
-          sub.effect(() => () => {
-            if (unsubStatus) { try { unsubStatus() } catch { /* ignore */ } unsubStatus = null }
-            if (statusSource === src) statusSource = null
-          })
+  function attachStatusSource(src, sub) {
+    if (!src || disposed || statusSource === src) return
+    if (unsubStatus) { try { unsubStatus() } catch { /* ignore */ } unsubStatus = null }
+    statusSource = src
+    syncSubscription()
+    if (typeof sub?.effect === 'function') {
+      sub.effect(() => () => {
+        if (unsubStatus) { try { unsubStatus() } catch { /* ignore */ } unsubStatus = null }
+        if (statusSource === src) {
+          statusSource = null
+          syncTaskbarBadge()
         }
       })
-      if (typeof stopUi === 'function') extraDisposers.push(stopUi)
-      else if (stopUi && typeof stopUi.dispose === 'function') extraDisposers.push(() => stopUi.dispose())
+    }
+  }
+  function pushDisposer(handle) {
+    if (typeof handle === 'function') extraDisposers.push(handle)
+    else if (handle && typeof handle.dispose === 'function') extraDisposers.push(() => handle.dispose())
+  }
+  if (!statusSource && typeof ctx?.inject === 'function') {
+    try {
+      pushDisposer(ctx.inject(['uiSession', 'uiSession.sessionStatus'], (sub) => {
+        attachStatusSource(resolveUiSessionStatus(sub), sub)
+      }))
     } catch { /* ignore */ }
   }
   if (typeof ctx?.inject === 'function') {
     try {
-      const stopRemote = ctx.inject(['remote'], (sub) => {
+      pushDisposer(ctx.inject(['remote'], (sub) => {
         const rem = serviceOf(sub, 'remote')
         if (!rem || typeof rem.$on !== 'function' || disposed) return
         remoteSource = rem
@@ -544,9 +704,7 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
             if (remoteSource === rem) remoteSource = null
           })
         }
-      })
-      if (typeof stopRemote === 'function') extraDisposers.push(stopRemote)
-      else if (stopRemote && typeof stopRemote.dispose === 'function') extraDisposers.push(() => stopRemote.dispose())
+      }))
     } catch { /* ignore */ }
   }
 
@@ -555,6 +713,7 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
     disposed = true
     unsubStore()
     unsubscribeAllSources()
+    syncTaskbarBadge({ forceClear: true, cancelDemo: true })
     for (const d of extraDisposers) {
       try { d() } catch { /* ignore */ }
     }

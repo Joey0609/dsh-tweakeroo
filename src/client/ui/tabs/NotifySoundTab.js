@@ -6,6 +6,7 @@ import {
   BUILTIN_SOUND_IDS,
   SOUNDS_API_ROUTE,
   playNotificationSound,
+  requestTaskbarBadgeDemo,
   sendDesktopNotification,
   supportsTaskbarFlash,
 } from '../../features/notify-sound.js'
@@ -31,6 +32,7 @@ export function createNotifySoundTab(R, ui, notifyStore) {
     const cfg = notifyStore && typeof R.useSyncExternalStore === 'function'
       ? R.useSyncExternalStore(notifyStore.subscribe, notifyStore.getSnapshot)
       : (notifyStore ? notifyStore.getSnapshot() : {
+        taskbarBadge: false,
         turnCompleteNotify: 'off',
         approvalNotify: 'off',
         questionNotify: 'off',
@@ -43,10 +45,19 @@ export function createNotifySoundTab(R, ui, notifyStore) {
 
     const [perm, setPerm] = R.useState(getNotificationPermission)
     const [testNotice, setTestNotice] = R.useState('')
+    const [badgeDemoing, setBadgeDemoing] = R.useState(false)
+    const [badgeNotice, setBadgeNotice] = R.useState('')
     const [customSounds, setCustomSounds] = R.useState([])
     const [uploading, setUploading] = R.useState(false)
     const [uploadNotice, setUploadNotice] = R.useState('')
     const fileInputRef = R.useRef(null)
+    const badgeDemoTimerRef = R.useRef(null)
+    const badgeNoticeTimerRef = R.useRef(null)
+
+    R.useEffect(() => () => {
+      if (badgeDemoTimerRef.current !== null) clearTimeout(badgeDemoTimerRef.current)
+      if (badgeNoticeTimerRef.current !== null) clearTimeout(badgeNoticeTimerRef.current)
+    }, [])
 
     const loadSounds = R.useCallback(() => {
       apiGet(SOUNDS_API_ROUTE).then((res) => {
@@ -184,6 +195,40 @@ export function createNotifySoundTab(R, ui, notifyStore) {
       setTestNotice(ok ? t('notify.desktop.testSent') : t('notify.desktop.testUnsupported'))
     }, [])
 
+    const onDemoBadge = R.useCallback(async () => {
+      if (badgeDemoing) return
+      if (badgeDemoTimerRef.current !== null) {
+        clearTimeout(badgeDemoTimerRef.current)
+        badgeDemoTimerRef.current = null
+      }
+      if (badgeNoticeTimerRef.current !== null) {
+        clearTimeout(badgeNoticeTimerRef.current)
+        badgeNoticeTimerRef.current = null
+      }
+      setBadgeDemoing(true)
+      setBadgeNotice(t('notify.badge.demoPlaying'))
+      const res = await requestTaskbarBadgeDemo()
+      if (!res || !res.ok || res.supported === false) {
+        setBadgeDemoing(false)
+        setBadgeNotice(t('notify.badge.demoUnsupported'))
+        badgeNoticeTimerRef.current = setTimeout(() => {
+          badgeNoticeTimerRef.current = null
+          setBadgeNotice('')
+        }, 2400)
+        return
+      }
+      const durationMs = Number.isFinite(res.durationMs) && res.durationMs > 0 ? res.durationMs : 2700
+      badgeDemoTimerRef.current = setTimeout(() => {
+        badgeDemoTimerRef.current = null
+        setBadgeDemoing(false)
+        setBadgeNotice(t('notify.badge.demoDone'))
+        badgeNoticeTimerRef.current = setTimeout(() => {
+          badgeNoticeTimerRef.current = null
+          setBadgeNotice('')
+        }, 2200)
+      }, durationMs)
+    }, [badgeDemoing])
+
     const notifyModeOptions = [
       { value: 'off', label: t('notify.desktop.modeOff') },
       { value: 'unfocused', label: t('notify.desktop.modeUnfocused') },
@@ -263,6 +308,29 @@ export function createNotifySoundTab(R, ui, notifyStore) {
               patch({ questionNotify })
             },
           }),
+        }),
+      ),
+
+      supportsTaskbarFlash() && h(SettingCard, null,
+        h(SettingRow, {
+          title: t('notify.badge.title'),
+          description: t('notify.badge.desc'),
+          notice: badgeNotice || undefined,
+          demoId: 'taskbar-badge',
+          control: h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 } },
+            h(ActionButton, {
+              label: badgeDemoing ? t('notify.badge.demoRunning') : t('notify.badge.demoBtn'),
+              disabled: badgeDemoing,
+              onClick: onDemoBadge,
+            }),
+            h(ToggleSwitch, {
+              checked: cfg.taskbarBadge === true,
+              ariaLabel: t('notify.badge.title'),
+              onChange: (value) => patch({ taskbarBadge: value }),
+            }),
+          ),
         }),
       ),
 

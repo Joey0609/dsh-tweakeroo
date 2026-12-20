@@ -1,6 +1,7 @@
 // HTTP API router for dsh-tweakeroo host endpoints (/plugins/tweakeroo/*).
 import { once } from 'node:events'
 import { flashTaskbar } from '../services/taskbar-flash.js'
+import { createTaskbarBadgeService } from '../services/taskbar-badge.js'
 import { deleteArchivedSession } from '../services/archive-delete.js'
 
 export const SETTINGS_ROUTE = '/plugins/tweakeroo/settings'
@@ -17,6 +18,7 @@ export const SELECTION_ROUTE = '/plugins/tweakeroo/selection-followup'
 export const INSTRUCTIONS_ROUTE = '/plugins/tweakeroo/instructions'
 export const STORAGE_ROUTE = '/plugins/tweakeroo/storage-inspector'
 export const SESSION_SEARCH_ROUTE = '/plugins/tweakeroo/session-search'
+export const TASKBAR_BADGE_ROUTE = '/plugins/tweakeroo/taskbar-badge'
 
 function sendJson(res, status, body) {
   const payload = JSON.stringify(body)
@@ -80,6 +82,7 @@ export function registerHttpRoutes(webServer, {
   storageInspectorSvc,
   sessionSearchSvc,
   aboutDshSvc,
+  taskbarBadgeSvc,
 }) {
   if (!webServer || typeof webServer.register !== 'function') return () => {}
   const disposers = []
@@ -393,6 +396,28 @@ export function registerHttpRoutes(webServer, {
     if (prefs?.[`${event}Flash`] !== true) return { flashed: false }
     return { flashed: await flashTaskbar() }
   }, { local: true, maxBytes: 128 })
+
+  const badgeSvc = taskbarBadgeSvc ?? createTaskbarBadgeService({ supported: false })
+  post(TASKBAR_BADGE_ROUTE, async (body) => {
+    const action = typeof body.action === 'string' ? body.action : 'set'
+    if (action === 'demo') {
+      return badgeSvc.runDemo()
+    }
+    if (action === 'clear') {
+      return badgeSvc.setCount(0, { cancelDemo: true })
+    }
+    if (action === 'set') {
+      const rawCount = body.count
+      if (!Number.isInteger(rawCount) || rawCount < 0 || rawCount > 999) {
+        throw new Error('Invalid badge count')
+      }
+      if (rawCount === 0) {
+        return badgeSvc.setCount(0, { cancelDemo: body.cancelDemo === true })
+      }
+      return badgeSvc.setCount(rawCount)
+    }
+    throw new Error('Invalid badge action')
+  }, { local: true, maxBytes: 256 })
 
   // 6. Custom notification sounds (~/.dsh/tweakeroo/sounds/)
   add(SOUNDS_ROUTE, async (req, res, method) => {

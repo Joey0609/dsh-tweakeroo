@@ -12,7 +12,7 @@ import { bindLocale, t } from '../src/client/core/i18n.js'
 test('every General root has one demo in both languages; child rows have none', () => {
   const expected = SETTINGS_SEARCH_INDEX.filter(item => item.tab === 'general' && !item.group).map(item => item.id).sort()
   assert.equal(expected.length, 24)
-  assert.deepEqual(Object.keys(FEATURE_SCENES).sort(), expected)
+  assert.deepEqual(Object.keys(FEATURE_SCENES).sort(), [...expected, 'taskbar-badge'].sort())
   const R = { ...createFakeReact(), useId: () => 'demo-id', useLayoutEffect() {} }
   const ui = createBasicPrimitives(R)
   const GeneralTab = createGeneralTab(R, ui, {})
@@ -121,6 +121,7 @@ test('new General scenes animate offline, rewind cleanly and leave a legible red
     ['followup-suggestions', '给我一个示例', 'Show an example'],
     ['instructions', '已保存', 'Saved'],
     ['archive-cleaner', '已清理 1 个归档', '1 archive removed'],
+    ['taskbar-badge', '等待权限批准', 'Approval needed'],
   ]
   function visible(node) {
     if (node.style.opacity === '0') return ''

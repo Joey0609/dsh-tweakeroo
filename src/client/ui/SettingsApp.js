@@ -41,7 +41,10 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
   { id: 'lan-port', group: 'lan-access', tab: 'general', titleKey: 'lan.portTitle', descKey: 'lan.portDesc', keywords: 'lan port 3081 3082 3090 fallback 局域网 端口 回退' },
   { id: 'lan-password', group: 'lan-access', tab: 'general', titleKey: 'lan.passwordTitle', descKey: 'lan.passwordEnabled', keywords: 'lan password auth lock 局域网 密码 验证 保护' },
   // Notifications & Sounds tab
-  ...(supportsTaskbarFlash() ? [{ id: 'taskbar-flash', tab: 'notify', titleKey: 'notify.flash.title', descKey: 'notify.flash.turnComplete', keywords: 'flash taskbar windows 任务栏 闪烁 轮次完成 申请权限 等待回复' }] : []),
+  ...(supportsTaskbarFlash() ? [
+    { id: 'taskbar-badge', tab: 'notify', titleKey: 'notify.badge.title', descKey: 'notify.badge.desc', keywords: 'badge unread count taskbar windows overlay 任务栏 未读 数量 角标 黑点 数字 演示' },
+    { id: 'taskbar-flash', tab: 'notify', titleKey: 'notify.flash.title', descKey: 'notify.flash.turnComplete', keywords: 'flash taskbar windows 任务栏 闪烁 轮次完成 申请权限 等待回复' },
+  ] : []),
   { id: 'notify-turn', tab: 'notify', titleKey: 'notify.desktop.turnComplete', descKey: 'notify.desktop.turnCompleteDesc', keywords: 'notification desktop turn complete 桌面 通知 完成 提醒' },
   { id: 'notify-approval', tab: 'notify', titleKey: 'notify.desktop.approval', descKey: 'notify.desktop.approvalDesc', keywords: 'notification permission approval 权限 批准 审批 通知' },
   { id: 'notify-question', tab: 'notify', titleKey: 'notify.desktop.question', descKey: 'notify.desktop.questionDesc', keywords: 'notification question plan 提问 问题 通知' },

@@ -11,7 +11,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-3b82f6.svg)](./LICENSE)
 [![CI](https://github.com/Joey0609/dsh-tweakeroo/actions/workflows/ci.yml/badge.svg)](https://github.com/Joey0609/dsh-tweakeroo/actions/workflows/ci.yml)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20-22c55e.svg)](https://nodejs.org/)
-[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.2.0--rc.1-7c3aed.svg)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.3.0--rc.1-7c3aed.svg)](https://github.com/deepseek-ai/deepseek-harness)
 
 *Search conversations, customize keyboard shortcuts, organize workspaces, and manage notifications in DeepSeek Harness.*
 
@@ -59,8 +59,9 @@
 | **基础微调** | **丝滑流式输出** | 自适应 `rAF` 缓冲（实时 / 均衡 / 丝滑）、CSS Custom Highlight 渐入、跟随滚动与思考过程折叠策略 | 关闭 |
 | **基础微调** | **归档会话自动清理** | 按设定的时间间隔清理超过宽限期的已归档会话，可先演练查看清理范围 | 关闭 |
 | **基础微调** | **局域网访问** | 仅开放至本地局域网，默认端口 `3081` 自动回退 `3082–3090`，内置矢量二维码与 6 位默认密码（支持显隐与修改） | 关闭 |
-| **通知与提示音** | **后台任务栏闪烁** | Windows 桌面端支持三类事件独立开关 | 关闭 |
 | **通知与提示音** | **桌面通知** | 轮次完成 / 申请权限 / 等待回复支持「关闭 / 仅未聚焦时 / 始终」三档，内置「测试通知」，点击直达会话 | 关闭 |
+| **通知与提示音** | **任务栏未读数量角标** | Windows 桌面端在任务栏图标右上角显示未读/待处理会话数（`1–9` / `9+`），附离线动效预览与实机「演示角标」 | 关闭 |
+| **通知与提示音** | **后台任务栏闪烁** | Windows 桌面端支持三类事件独立开关 | 关闭 |
 | **通知与提示音** | **提示音与自定义音频库** | 三类事件独立选音效（默认无），内置 6 款 Web Audio 合成音效与本地 `.mp3/.wav/.ogg/.m4a/.webm` 上传管理 | 无 |
 | **上下文注入** | **上下文注入规则管理** | 实时查看每次请求装配的系统提示词与运行时上下文（含 Token 估算），逐项启停并追加 `system` / `runtime-context` 规则 | 按需启用 |
 | **关于 DSH** | **版本检测与更新记录** | 探测本机 DSH 版本与平台，npm 双源（`npmmirror`/`npmjs`）+ GitHub 检查更新，按日缓存双语更新日志与版本选择 | 常驻 |
@@ -92,6 +93,8 @@ dsh plugin --profile web add ./
 ```
 
 安装完成后重启 DeepSeek Harness，在 **「设置 → 更多设置」** 按需开启功能。
+
+> **版本要求**：`v1.1.0` 及以上仅适配 DeepSeek Harness `>= 0.3.0-rc.1`（DSH 0.2.x 用户请继续使用 `v1.0.7`）。
 
 ---
 
@@ -146,6 +149,8 @@ dsh plugin --profile web add ./
 <summary><strong>二、通知与提示音（Notifications & Sounds）</strong></summary>
 
 - **桌面通知**：轮次完成、申请权限、等待回复三类通知统一支持「关闭 / 仅在未聚焦时 / 始终」三档滑块；内置「测试通知」按钮，点击通知可聚焦窗口并直达会话。
+- **任务栏未读数量角标**：仅 Windows 桌面端可见，复用 DSH 原生未读完成标记与待处理交互（待审批 / 计划待审 / 待回答）按可见主会话去重计数，通过原生 `ITaskbarList3::SetOverlayIcon` 在任务栏图标右上角渲染深色圆底数字（`1–9` / `9+`）；支持标题旁离线动效预览与实机「演示角标」（`1 → 2 → 3`），关闭与零未读闲置时零后台常驻进程。
+- **后台任务栏闪烁**：仅 Windows 桌面端可见，支持轮次完成、申请权限、等待回复三类事件独立开关。
 - **提示音管理**：任务完成 / 请求权限 / 提问三类事件各自独立选音效（默认无），支持试听、触发时机与 0%–100% 音量调节；内置 6 款 Web Audio 合成音效（清脆叮咚 / 双音提示 / 轻点水滴 / 柔和木琴 / 清晰警示 / 悠扬铃声）。
 - **自定义提示音库**：支持上传 `.mp3 / .wav / .ogg / .m4a / .webm`（≤ 5 MB）至 `~/.dsh/tweakeroo/sounds/`，随时试听、绑定或删除。
 

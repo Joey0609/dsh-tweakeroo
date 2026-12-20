@@ -135,6 +135,7 @@ export const LOCALE_EN = Object.freeze({
   'demo.effort-slider': 'Drag to adjust reasoning effort.',
   'demo.smooth-stream': 'Make replies appear more smoothly.',
   'demo.lan-access': 'Scan to open DSH on the same Wi-Fi.',
+  'demo.taskbar-badge': 'Show unread session count on the Windows taskbar icon.',
 
   // General tab
   'general.recentSort.title': 'Sort Workspaces by Latest Session',
@@ -349,6 +350,13 @@ export const LOCALE_EN = Object.freeze({
   'notify.desktop.testBody': 'Desktop notifications are working.',
   'notify.desktop.testSent': 'Test notification sent',
   'notify.desktop.testUnsupported': 'Desktop notifications are not supported here',
+  'notify.badge.title': 'Taskbar Unread Count Badge',
+  'notify.badge.desc': 'Overlay a dark count badge on the Windows taskbar icon for native unread sessions and pending interactions, deduplicated per session (9+ above 9).',
+  'notify.badge.demoBtn': 'Preview Badge',
+  'notify.badge.demoRunning': 'Previewing…',
+  'notify.badge.demoPlaying': 'Previewing 1 → 2 → 3 on the taskbar…',
+  'notify.badge.demoDone': 'Taskbar badge preview finished',
+  'notify.badge.demoUnsupported': 'Taskbar badge is unavailable in this environment',
   'notify.flash.title': 'Flash taskbar when unfocused',
   'notify.flash.turnComplete': 'Turn completed',
   'notify.flash.approval': 'Permission requested',

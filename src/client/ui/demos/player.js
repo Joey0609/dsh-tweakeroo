@@ -32,6 +32,7 @@ export const FEATURE_SCENES = Object.freeze({
   'selection-followup': createGeneralScene,
   instructions: createGeneralScene,
   'archive-cleaner': createGeneralScene,
+  'taskbar-badge': createGeneralScene,
 })
 
 // A fixed logical viewport keeps the aspect ratio even on a narrow screen.

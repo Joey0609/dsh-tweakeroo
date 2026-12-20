@@ -24,6 +24,7 @@ export function createGeneralScene(stage, id, en) {
     'session-find': sessionFind,
     'quick-attach': attach, 'time-context': time, 'session-search': search, 'followup-suggestions': suggestions,
     'selection-followup': selection, instructions, 'archive-cleaner': archive, 'smart-list': smartList,
+    'taskbar-badge': taskbarBadge,
   }
   return { seek: scenes[id]() }
 
@@ -364,6 +365,90 @@ export function createGeneralScene(stage, id, en) {
       expired.style.opacity = String(1 - clean); expired.style.transform = `translateX(${-30 * clean}px)`
       recent.style.transform = `translateY(${-47 * ease(p, .52, .68)}px)`
       reveal(result, ease(p, .66, .78))
+    }
+  }
+
+  function taskbarBadge() {
+    const whalePath = 'M48.8354 10.0479C48.3232 9.79199 48.1025 10.2798 47.8032 10.5278C47.7007 10.6079 47.6143 10.7119 47.5273 10.8076C46.7793 11.624 45.9048 12.1597 44.7622 12.0957C43.0923 12 41.666 12.5356 40.4058 13.8398C40.1377 12.2319 39.2476 11.272 37.8926 10.6558C37.1836 10.3359 36.4668 10.0156 35.9702 9.31982C35.6235 8.82373 35.5293 8.27197 35.356 7.72754C35.2456 7.3999 35.1353 7.06396 34.7651 7.00781C34.3633 6.94385 34.2056 7.2876 34.0479 7.57568C33.418 8.75195 33.1733 10.0479 33.1973 11.3599C33.2524 14.312 34.4736 16.6641 36.8999 18.3359C37.1758 18.5278 37.2466 18.7197 37.1597 19C36.9946 19.5757 36.7974 20.1357 36.624 20.7119C36.5137 21.0801 36.3486 21.1597 35.9624 21C34.6309 20.4321 33.481 19.5918 32.4644 18.5757C30.7393 16.8721 29.1792 14.9917 27.2334 13.52C26.7764 13.1758 26.3193 12.856 25.8467 12.5518C23.8618 10.584 26.1069 8.96777 26.627 8.77588C27.1704 8.57568 26.8159 7.8877 25.0591 7.896C23.3022 7.90381 21.6953 8.50391 19.647 9.30371C19.3477 9.42383 19.0322 9.51172 18.7095 9.58398C16.8501 9.22363 14.9199 9.14355 12.9033 9.37598C9.10596 9.80762 6.07275 11.6396 3.84326 14.7681C1.16455 18.5278 0.53418 22.7998 1.30664 27.2559C2.11768 31.9521 4.46582 35.8398 8.07373 38.8799C11.8159 42.0322 16.1255 43.5762 21.041 43.2803C24.0269 43.104 27.3516 42.6963 31.1016 39.4561C32.0469 39.936 33.0396 40.1279 34.686 40.272C35.9546 40.3921 37.1758 40.208 38.1211 40.0078C39.6021 39.688 39.4995 38.2881 38.9639 38.0322C34.623 35.9678 35.5762 36.8081 34.71 36.1279C36.9155 33.4639 40.2402 30.6958 41.54 21.728C41.6426 21.0161 41.5557 20.5679 41.54 19.9917C41.5322 19.6396 41.6108 19.5039 42.0049 19.4639C43.0923 19.3359 44.1479 19.0317 45.1167 18.4878C47.9292 16.9199 49.064 14.3438 49.3315 11.2559C49.3711 10.7837 49.3237 10.2959 48.8354 10.0479ZM24.3262 37.8398C20.1196 34.4639 18.0791 33.3521 17.2358 33.3999C16.4482 33.4482 16.5898 34.3682 16.7632 34.9678C16.9443 35.5601 17.1812 35.9683 17.5117 36.4878C17.7402 36.832 17.8979 37.3442 17.2832 37.728C15.9282 38.584 13.5728 37.4399 13.4624 37.3838C10.7207 35.7358 8.42822 33.5601 6.81348 30.584C5.25342 27.7197 4.34766 24.6479 4.19775 21.3677C4.1582 20.5757 4.38672 20.2959 5.15869 20.1519C6.17529 19.96 7.22314 19.9199 8.23926 20.0718C12.5327 20.7119 16.1885 22.6719 19.2529 25.7759C21.002 27.5439 22.3252 29.6558 23.6885 31.7202C25.1377 33.9121 26.6978 36 28.6831 37.7119C29.3843 38.312 29.9434 38.7681 30.479 39.104C28.8643 39.2881 26.1699 39.3281 24.3262 37.8398Z'
+    const feeds = [
+      { y: 14, dot: '#16a34a', label: en ? 'Session A · Reply finished' : '会话 A · 本轮回复已完成' },
+      { y: 50, dot: '#d97706', label: en ? 'Session B · Approval needed' : '会话 B · 等待权限批准' },
+    ].map(({ y, dot, label }) => {
+      const card = at(root, 42, y, `${surface}${box}width:276px;height:30px;padding:0 12px;border-radius:9px;display:flex;align-items:center;gap:8px;font-size:12px`)
+      add(card, `width:7px;height:7px;border-radius:50%;background:${dot};flex:none`)
+      add(card, 'overflow:hidden;text-overflow:ellipsis', label)
+      return card
+    })
+
+    // Miniature Windows 11 taskbar strip along the bottom of the stage.
+    const bar = at(root, 18, 102, `${surface}${box}width:324px;height:66px;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:22px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-2,Canvas) 82%,rgba(128,128,128,.16))`)
+
+    // Left neighbor: Windows Start icon
+    const winBtn = add(bar, 'display:grid;grid-template-columns:10px 10px;gap:2px;opacity:.72')
+    for (let i = 0; i < 4; i++) add(winBtn, 'width:10px;height:10px;border-radius:1.5px;background:#3894ee')
+
+    // Center focal button: DeepSeek Harness taskbar tile
+    const appBtn = add(bar, `${center}position:relative;width:54px;height:52px;border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-3,Canvas) 80%,rgba(128,128,128,.14));border:1px solid var(--dsw-alias-border-l2,#8883)`)
+    const tile = add(appBtn, `${center}width:36px;height:36px;border-radius:9px;background:#ffffff;box-shadow:0 1px 4px rgba(0,0,0,.14);margin-top:-3px`)
+    const svg = stage.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('viewBox', '0 0 50 50')
+    svg.style.cssText = 'width:26px;height:26px;display:block;color:#18181b'
+    const shape = stage.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'path')
+    shape.setAttribute('d', whalePath)
+    shape.setAttribute('fill', 'currentColor')
+    svg.appendChild(shape)
+    tile.appendChild(svg)
+
+    // Running indicator pill under the icon
+    at(appBtn, 20, 44, 'width:14px;height:3px;border-radius:99px;background:var(--dsw-alias-label-tertiary,#888)')
+
+    // Expanding pop ripple behind the badge
+    const pulse = at(appBtn, 32, 0, 'width:22px;height:22px;border-radius:50%;border:2px solid #1c1d22;opacity:0;transform-origin:center')
+
+    // Top-right unread count badge (dark charcoal + crisp 1.5px light border + centered white digit)
+    const badge = at(appBtn, 32, 0, `${center}width:22px;height:22px;border-radius:50%;background:#1c1d22;color:#ffffff;border:1.5px solid rgba(255,255,255,.88);box-shadow:0 2px 6px rgba(0,0,0,.28);font-size:12px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;transform-origin:center`, '1')
+
+    // Right neighbor: Folder icon
+    add(bar, 'width:24px;height:18px;border-radius:4px;background:#f5bd41;opacity:.75')
+
+    function springPop(t) {
+      if (t <= 0) return 0
+      if (t >= 1) return 1
+      return 1 - Math.exp(-6.5 * t) * Math.cos(t * Math.PI * 2.2)
+    }
+
+    return p => {
+      const firstIn = ease(p, .12, .24)
+      const secondIn = ease(p, .50, .62)
+      reveal(feeds[0], firstIn)
+      reveal(feeds[1], secondIn)
+
+      const pop1 = Math.max(0, Math.min(1, (p - .14) / .24))
+      const pop2 = Math.max(0, Math.min(1, (p - .52) / .22))
+
+      if (p < .14) {
+        badge.style.opacity = '0'
+        badge.style.transform = 'scale(0.3)'
+        badge.textContent = '1'
+        pulse.style.opacity = '0'
+        pulse.style.transform = 'scale(0.8)'
+        return
+      }
+
+      const showSecond = p >= .52
+      const nextText = showSecond ? '2' : '1'
+      if (badge.textContent !== nextText) badge.textContent = nextText
+
+      const scale = showSecond
+        ? (1 + 0.24 * Math.sin(Math.min(1, pop2) * Math.PI) * Math.exp(-2.2 * pop2))
+        : springPop(pop1)
+      badge.style.opacity = String(Math.min(1, pop1 * 3.5))
+      badge.style.transform = `scale(${scale.toFixed(3)})`
+
+      const wave = showSecond ? pop2 : pop1
+      const waveAlpha = wave > 0 && wave < 0.85 ? (1 - wave / 0.85) * 0.45 : 0
+      pulse.style.opacity = waveAlpha.toFixed(3)
+      pulse.style.transform = `scale(${(0.95 + wave * 0.85).toFixed(3)})`
     }
   }
 }

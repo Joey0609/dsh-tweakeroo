@@ -64,11 +64,13 @@ import {
   TWEAKEROO_NOTIFY_SOUND_KEY,
   BUILTIN_SOUND_IDS,
   classifyPendingInteraction,
+  computeUnreadBadgeCount,
   createNotifySoundStore,
   hasAnyNotifyOrSoundEnabled,
   installNotifySoundEngine,
   parseNotifySoundSettings,
   playNotificationSound,
+  requestTaskbarBadgeDemo,
 } from './features/notify-sound.js'
 import {
   TWEAKEROO_PROMPT_POLISH_KEY,
@@ -287,8 +289,10 @@ exports.parseNotifySoundSettings = parseNotifySoundSettings
 exports.hasAnyNotifyOrSoundEnabled = hasAnyNotifyOrSoundEnabled
 exports.createNotifySoundStore = createNotifySoundStore
 exports.classifyPendingInteraction = classifyPendingInteraction
+exports.computeUnreadBadgeCount = computeUnreadBadgeCount
 exports.installNotifySoundEngine = installNotifySoundEngine
 exports.playNotificationSound = playNotificationSound
+exports.requestTaskbarBadgeDemo = requestTaskbarBadgeDemo
 exports.filterSettingsSearch = filterSettingsSearch
 exports.SETTINGS_SEARCH_INDEX = SETTINGS_SEARCH_INDEX
 exports.TWEAKEROO_PROMPT_POLISH_KEY = TWEAKEROO_PROMPT_POLISH_KEY

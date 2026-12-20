@@ -26,6 +26,7 @@ import { createPasteDockService } from './services/paste-dock.js'
 import { createSoundService } from './services/sound.js'
 import { createLanAccessService } from './services/lan-access.js'
 import { createPromptPolishService } from './services/prompt-polish.js'
+import { createTaskbarBadgeService } from './services/taskbar-badge.js'
 import {
   DSH_GITHUB_REPO,
   DSH_GITHUB_URL,
@@ -44,6 +45,7 @@ import {
   PROMPT_POLISH_ROUTE,
   SETTINGS_ROUTE,
   SOUNDS_ROUTE,
+  TASKBAR_BADGE_ROUTE,
   TEMP_WORKSPACE_ROUTE,
   registerHttpRoutes,
 } from './core/http-router.js'
@@ -59,6 +61,7 @@ export {
   ARCHIVE_CLEANER_ROUTE,
   PASTE_DOCK_ROUTE,
   SOUNDS_ROUTE,
+  TASKBAR_BADGE_ROUTE,
   LAN_ACCESS_ROUTE,
   PROMPT_POLISH_ROUTE,
   ABOUT_DSH_ROUTE,
@@ -94,6 +97,7 @@ export function apply(ctx, config = {}) {
 
   const getSettings = () => state
   const monitor = createConnectorMonitor(ctx)
+  const taskbarBadgeSvc = createTaskbarBadgeService()
   monitor.sync(state)
   const updateSettings = (patch) => {
     const safePatch = patch && typeof patch === 'object' ? { ...patch } : {}
@@ -113,6 +117,13 @@ export function apply(ctx, config = {}) {
     }
     state = saveHostSettings({ ...state, ...safePatch }, settingsPath)
     monitor.sync(state)
+    try {
+      const notifyRaw = state.clientPrefs?.['dsh-tweakeroo:notify-sound']
+      if (typeof notifyRaw === 'string') {
+        const parsed = JSON.parse(notifyRaw)
+        if (parsed && parsed.taskbarBadge !== true) taskbarBadgeSvc.setCount(0)
+      }
+    } catch { /* ignore malformed prefs */ }
     return state
   }
 
@@ -125,7 +136,6 @@ export function apply(ctx, config = {}) {
   const pasteDockSvc = createPasteDockService(config?.dshHome)
   const soundSvc = createSoundService(config?.dshHome)
   let activeWebServer = null
-  let activeConnection = null
   let activeLlm = null
   let activeDefaultModel = null
   const lanAccessSvc = createLanAccessService({
@@ -135,7 +145,7 @@ export function apply(ctx, config = {}) {
       return ws?.port ?? ws?.server?.address?.()?.port ?? ws?.httpServer?.address?.()?.port ?? null
     },
     getLaunchToken: () => {
-      // 1. DSH 0.3+: official `webserver/entry-url` event (handled by @deepseek-ai/dsh-host-authentication-token)
+      // DSH >= 0.3: official `webserver/entry-url` event (handled by @deepseek-ai/dsh-host-authentication-token)
       try {
         const ws = activeWebServer ?? ctx?.get?.('webServer')
         if (ws && typeof ctx?.emit === 'function') {
@@ -149,15 +159,7 @@ export function apply(ctx, config = {}) {
           }
         }
       } catch { /* ignore */ }
-      // 2. DSH 0.2.x fallback: legacy `connection.authenticatedUrl()`
-      try {
-        const conn = activeConnection ?? ctx?.get?.('connection')
-        if (!conn || typeof conn.authenticatedUrl !== 'function') return ''
-        const authed = conn.authenticatedUrl('http://127.0.0.1/')
-        return new URL(authed).searchParams.get('token') || ''
-      } catch {
-        return ''
-      }
+      return ''
     },
   })
 
@@ -190,6 +192,7 @@ export function apply(ctx, config = {}) {
   archiveCleanerSvc.syncTimer()
   void lanAccessSvc.syncFromConfig()
   ctx?.effect?.(() => () => {
+    taskbarBadgeSvc.dispose()
     followupSvc.dispose()
     storageInspectorSvc.dispose()
     sessionSearchSvc.dispose()
@@ -226,10 +229,6 @@ export function apply(ctx, config = {}) {
       activeDefaultModel = sub?.get?.('agentDefaultModel') ?? sub?.agentDefaultModel ?? null
       return () => { activeDefaultModel = null }
     })
-    ctx.inject(['connection'], (sub) => {
-      activeConnection = sub?.get?.('connection') ?? sub?.connection ?? null
-      return () => { activeConnection = null }
-    })
     ctx.inject(['webServer'], (sub) => {
       const webServer = sub?.get?.('webServer') ?? sub?.webServer
       activeWebServer = webServer ?? null
@@ -251,6 +250,7 @@ export function apply(ctx, config = {}) {
         storageInspectorSvc,
         sessionSearchSvc,
         aboutDshSvc,
+        taskbarBadgeSvc,
       })
     })
   }

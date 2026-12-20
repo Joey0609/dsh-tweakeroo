@@ -52,6 +52,7 @@ function isAllDefaultPrefSnapshot(key, rawValue) {
         && (parsed.approvalNotify === undefined || parsed.approvalNotify === 'off')
         && (parsed.questionNotify === undefined || parsed.questionNotify === 'off')
         && !parsed.turnCompleteFlash && !parsed.approvalFlash && !parsed.questionFlash
+        && !parsed.taskbarBadge
         && (parsed.soundTurnComplete === undefined || parsed.soundTurnComplete === 'none')
         && (parsed.soundApproval === undefined || parsed.soundApproval === 'none')
         && (parsed.soundQuestion === undefined || parsed.soundQuestion === 'none')
