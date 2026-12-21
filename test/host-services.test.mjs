@@ -860,7 +860,6 @@ test('about-dsh service caches daily GitHub releases, compares semver, parses bi
   }
 
   try {
-    const installedVersions = []
     const svc = createAboutDshService({
       dshHome: tempHome,
       fetchFn: fakeFetch,
@@ -869,7 +868,6 @@ test('about-dsh service caches daily GitHub releases, compares semver, parses bi
       platformOverride: 'win32',
       archOverride: 'x64',
       isDesktopOverride: false,
-      execInstallFn: async (ver) => { installedVersions.push(ver); return 'ok' },
     })
 
     // First call fetches from GitHub and caches to disk
@@ -906,11 +904,8 @@ test('about-dsh service caches daily GitHub releases, compares semver, parses bi
     assert.equal(desktopChecked.npmNewest, 'v0.3.0-rc.1')
     assert.equal(desktopChecked.hasUpdate, false)
 
-    // Valid semver install succeeds; invalid string rejected
-    const ins = await svc.installVersion('v0.3.0-rc.1')
-    assert.equal(ins.installed, true)
-    assert.deepEqual(installedVersions, ['0.3.0-rc.1'])
-    await assert.rejects(() => svc.installVersion('0.3.0; rm -rf /'), /Invalid version/)
+    assert.equal('installVersion' in svc, false)
+    assert.equal('installVersion' in desktopSvc, false)
 
     // Bilingual release note extraction & markdown block parsing
     const clientMod = loadClientModule()

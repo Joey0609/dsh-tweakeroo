@@ -16,14 +16,8 @@ export function renderAboutUpdateModal(R, props) {
     currentVersion,
     pillBadge,
     renderPrereleaseBadge,
-    installNotice,
-    setInstallNotice,
-    installError,
-    setInstallError,
     copiedCmd,
     handleCopyCommand,
-    installing,
-    handleInstallSelected,
   } = props
 
   const modalNode = modalOpen
@@ -150,8 +144,6 @@ export function renderAboutUpdateModal(R, props) {
                   className: 'dsh-tk-about-ver-row',
                   onClick: () => {
                     setSelectedVer(rel.version)
-                    setInstallNotice('')
-                    setInstallError('')
                   },
                   style: {
                     display: 'flex',
@@ -216,8 +208,7 @@ export function renderAboutUpdateModal(R, props) {
               )
             }),
         ),
-        // Desktop-managed guidance or install status notice
-        info?.desktopManaged && !installNotice && !installError
+        info?.desktopManaged
           ? h(
             'div',
             {
@@ -232,21 +223,6 @@ export function renderAboutUpdateModal(R, props) {
               },
             },
             t('about.desktopManagedHint'),
-          )
-          : null,
-        installNotice || installError
-          ? h(
-            'div',
-            {
-              style: {
-                flexShrink: 0,
-                padding: '8px 14px',
-                fontSize: 12,
-                color: installError ? 'var(--dsw-alias-state-error-primary, #dc2626)' : '#059669',
-                borderTop: '1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.12))',
-              },
-            },
-            installError || installNotice,
           )
           : null,
         // Modal footer actions
@@ -284,51 +260,25 @@ export function renderAboutUpdateModal(R, props) {
               ExternalArrowIcon(R),
             )
             : h('span'),
-          h(
-            'div',
-            { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
-            selectedVer
-              ? h(
-                'button',
-                {
-                  type: 'button',
-                  onClick: () => handleCopyCommand(selectedVer),
-                  style: {
-                    padding: '6px 11px',
-                    borderRadius: 8,
-                    border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.24))',
-                    background: 'transparent',
-                    color: 'inherit',
-                    fontSize: 12,
-                    cursor: 'pointer',
-                  },
+          selectedVer
+            ? h(
+              'button',
+              {
+                type: 'button',
+                onClick: () => handleCopyCommand(selectedVer),
+                style: {
+                  padding: '6px 11px',
+                  borderRadius: 8,
+                  border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.24))',
+                  background: 'transparent',
+                  color: 'inherit',
+                  fontSize: 12,
+                  cursor: 'pointer',
                 },
-                copiedCmd ? t('about.copiedCmd') : t('about.copyCmd'),
-              )
-              : null,
-            !info?.isDesktop && selectedVer
-              ? h(
-                'button',
-                {
-                  type: 'button',
-                  disabled: installing,
-                  onClick: handleInstallSelected,
-                  style: {
-                    padding: '6px 13px',
-                    borderRadius: 8,
-                    border: 'none',
-                    background: 'linear-gradient(135deg, #4D6BFE, #2563EB)',
-                    color: '#ffffff',
-                    fontSize: 12,
-                    fontWeight: 500,
-                    cursor: installing ? 'wait' : 'pointer',
-                    opacity: installing ? 0.65 : 1,
-                  },
-                },
-                installing ? t('about.installing') : t('about.installSelected'),
-              )
-              : null,
-          ),
+              },
+              copiedCmd ? t('about.copiedCmd') : t('about.copyCmd'),
+            )
+            : null,
         ),
       ),
     )

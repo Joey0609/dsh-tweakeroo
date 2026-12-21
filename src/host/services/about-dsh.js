@@ -1,9 +1,8 @@
 // Host service for "About DSH" tab: multi-anchor DSH version & desktop runtime detection,
 // npm dist-tags update check (npmmirror + npmjs fallback), cached GitHub Releases changelog
-// (daily auto-refresh + manual refresh), and optional CLI npm version installation.
+// (daily auto-refresh + manual refresh).
 // Inspired by YannZhou/dsh-about (MIT License).
 
-import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
@@ -262,7 +261,6 @@ export function createAboutDshService({
   platformOverride,
   archOverride,
   isDesktopOverride,
-  execInstallFn,
 } = {}) {
   const rootHome = typeof dshHome === 'string' && dshHome.trim() !== ''
     ? dshHome.trim()
@@ -462,47 +460,9 @@ export function createAboutDshService({
     return buildResponse(activeCache, { error, npmTags })
   }
 
-  async function installVersion(rawVersion) {
-    const clean = stripLeadingV(rawVersion)
-    if (!SEMVER_RE.test(clean)) {
-      throw new Error('Invalid version format')
-    }
-    const info = getRuntimeInfo()
-    if (info.desktopManaged) {
-      return {
-        installed: false,
-        requiresManualDownload: true,
-        version: `v${clean}`,
-        command: `npm i -g ${DSH_PACKAGE_NAME}@${clean}`,
-        releaseUrl: `${DSH_GITHUB_URL}/releases`,
-      }
-    }
-    if (typeof execInstallFn === 'function') {
-      const res = await execInstallFn(clean)
-      return { installed: true, version: `v${clean}`, output: String(res || '') }
-    }
-    const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-    const output = await new Promise((resolvePromise, rejectPromise) => {
-      execFile(
-        npmBin,
-        ['install', '-g', `${DSH_PACKAGE_NAME}@${clean}`],
-        { timeout: 180000, windowsHide: true },
-        (err, stdout, stderr) => {
-          if (err) {
-            rejectPromise(new Error((stderr || stdout || err.message || 'npm install failed').trim()))
-            return
-          }
-          resolvePromise(String(stdout || '').trim())
-        },
-      )
-    })
-    return { installed: true, version: `v${clean}`, output }
-  }
-
   return {
     cachePath,
     getRuntimeInfo,
     getAboutInfo,
-    installVersion,
   }
 }

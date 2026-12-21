@@ -37,9 +37,6 @@ export function createAboutDshTab(R, ui) {
     const [modalOpen, setModalOpen] = R.useState(false)
     const [selectedVer, setSelectedVer] = R.useState('')
     const [copiedCmd, setCopiedCmd] = R.useState(false)
-    const [installing, setInstalling] = R.useState(false)
-    const [installNotice, setInstallNotice] = R.useState('')
-    const [installError, setInstallError] = R.useState('')
 
     R.useEffect(() => {
       ensureAboutStyles()
@@ -101,8 +98,6 @@ export function createAboutDshTab(R, ui) {
     const handleCheckUpdates = async () => {
       if (checking) return
       setChecking(true)
-      setInstallNotice('')
-      setInstallError('')
       try {
         const res = await apiPost(ABOUT_DSH_API, { action: 'check' })
         if (res && res.ok) {
@@ -142,27 +137,6 @@ export function createAboutDshTab(R, ui) {
         setCopiedCmd(true)
         setTimeout(() => setCopiedCmd(false), 1600)
       }, () => {})
-    }
-
-    const handleInstallSelected = async () => {
-      if (!selectedVer || installing) return
-      setInstalling(true)
-      setInstallNotice('')
-      setInstallError('')
-      try {
-        const res = await apiPost(ABOUT_DSH_API, { action: 'install', version: selectedVer })
-        if (!res || !res.ok) {
-          setInstallError(res?.error || t('about.installFailed'))
-        } else if (res.installed) {
-          setInstallNotice(t('about.installDone', { version: res.version || selectedVer }))
-        } else {
-          setInstallNotice(t('about.installDesktopHint'))
-        }
-      } catch (err) {
-        setInstallError(err instanceof Error ? err.message : t('about.installFailed'))
-      } finally {
-        setInstalling(false)
-      }
     }
 
     const toggleRelease = (idx) => {
@@ -258,14 +232,8 @@ export function createAboutDshTab(R, ui) {
       currentVersion,
       pillBadge,
       renderPrereleaseBadge,
-      installNotice,
-      setInstallNotice,
-      installError,
-      setInstallError,
       copiedCmd,
       handleCopyCommand,
-      installing,
-      handleInstallSelected,
     })
 
     const portalModal = modalNode

@@ -563,16 +563,6 @@ export function registerHttpRoutes(webServer, {
         sendJson(res, 200, { ok: true, ...data })
         return
       }
-      if (body.action === 'install') {
-        if (!checkLocal(req, res)) return
-        try {
-          const result = await aboutDshSvc.installVersion(body.version)
-          sendJson(res, 200, { ok: true, ...result })
-        } catch (err) {
-          sendJson(res, 400, { ok: false, error: err?.message || 'install failed' })
-        }
-        return
-      }
       sendJson(res, 400, { ok: false, error: 'unknown action' })
       return
     }

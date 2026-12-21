@@ -8,6 +8,7 @@
 
 **为 DeepSeek Harness（DSH）添加会话搜索、输入快捷键、工作区整理和通知选项。**
 
+![awesome · DSH plugin](https://awesome-dsh-plugin.com/badge.svg) 
 [![License: MIT](https://img.shields.io/badge/License-MIT-3b82f6.svg)](./LICENSE)
 [![CI](https://github.com/Joey0609/dsh-tweakeroo/actions/workflows/ci.yml/badge.svg)](https://github.com/Joey0609/dsh-tweakeroo/actions/workflows/ci.yml)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20-22c55e.svg)](https://nodejs.org/)
@@ -181,7 +182,7 @@ dsh plugin --profile web add ./
 <summary><strong>五、关于 DSH（About DSH）</strong></summary>
 
 - 探测当前运行中的 DeepSeek Harness 版本、平台架构与托管形态（官方桌面端 / CLI）。
-- 支持 npm 双源（`npmmirror` / `npmjs` 自动回退）与 GitHub 联合检查更新，清晰标注 `最新 / 当前 / 预览版 / Beta / 开发者预览版` 标签；CLI 环境支持选择版本直接安装或复制更新命令。
+- 支持 npm 双源（`npmmirror` / `npmjs` 自动回退）与 GitHub 联合检查更新，清晰标注 `最新 / 当前 / 预览版 / Beta / 开发者预览版` 标签；可选择版本查看 GitHub 发布页或复制 CLI 更新命令。
 - 本地磁盘按日缓存 GitHub Releases，按当前界面语言拆分并渲染双语更新记录。
 
 </details>
