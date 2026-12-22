@@ -741,6 +741,7 @@ test('prompt-polish defaults OFF, refines drafts via DSH llm.prepareCall/stream,
   filledBtns[0].props.onClick({ preventDefault() {}, stopPropagation() {} })
   await new Promise((r) => setTimeout(r, 20))
   assert.equal(polishFetches.length, 1)
+  assert.equal(polishFetches[0].body.sessionId, 'sess-1')
   assert.equal(polishFetches[0].body.draft, '密码改为默认随机6位')
 
   const overlayTree = Overlay({ sessionId: 'sess-1', inputActions })
@@ -777,6 +778,7 @@ test('prompt-polish defaults OFF, refines drafts via DSH llm.prepareCall/stream,
       return {
         config: effectiveCfg,
         async *stream(options) {
+          assert.equal(options.sessionId, 'sess-1')
           assert.ok(options.system.length > 20)
           assert.equal(options.messages[0].content[0].text, '帮我修一下登录bug')
           assert.ok(typeof options.messages[0].id === 'string' && options.messages[0].id.length > 0)
@@ -797,13 +799,32 @@ test('prompt-polish defaults OFF, refines drafts via DSH llm.prepareCall/stream,
   assert.equal(catalog.models.length, 1)
   assert.equal(catalog.defaultModel.model, 'deepseek-chat')
 
-  const res = await svc.polish({ draft: '帮我修一下登录bug', style: 'engineering' })
+  const res = await svc.polish({ draft: '帮我修一下登录bug', style: 'engineering', sessionId: polishFetches[0].body.sessionId })
   assert.equal(res.style, 'engineering')
   assert.equal(res.model.provider, 'deepseek')
   assert.equal(res.polished, '请排查并修复登录流程中的异常，定位根因后补充单元测试验证。')
   assert.equal(seenCalls.length, 1)
   assert.equal(configuredControls?.reasoningEffort, 'low')
   assert.equal(PROMPT_POLISH_ROUTE, '/plugins/tweakeroo/prompt-polish')
+})
+
+test('prompt-polish provides OpenCode session routing with and without prepareCall', async () => {
+  for (const prepared of [true, false]) {
+    const ids = []
+    async function* stream({ sessionId }) {
+      if (!sessionId) throw new Error('MissingSessionID')
+      ids.push(sessionId)
+      yield { type: 'text-delta', text: 'ok' }
+    }
+    const llm = prepared ? { prepareCall: async config => ({ config, stream }) } : { stream }
+    const svc = createPromptPolishService({ getLlm: () => llm })
+    for (const sessionId of ['sess-1', undefined, '__default__', 'bad\r\nvalue']) {
+      await svc.polish({ provider: 'opencode-go', model: 'deepseek-v4.1-flash', draft: 'test', sessionId })
+    }
+    assert.equal(ids[0], 'sess-1')
+    assert.equal(new Set(ids).size, 4)
+    for (const id of ids.slice(1)) assert.match(id, /^[a-f0-9-]{36}$/)
+  }
 })
 
 test('about-dsh service caches daily GitHub releases, compares semver, parses bilingual changelog, and omits excluded copy', async () => {

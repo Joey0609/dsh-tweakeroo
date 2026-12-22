@@ -302,6 +302,7 @@ export function installPromptPolishEngine(ctx, polishStore, fetchFn) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          sessionId: key === '__default__' ? undefined : key,
           draft: sourceDraft,
           style: targetStyle,
           provider: cfg.provider || undefined,

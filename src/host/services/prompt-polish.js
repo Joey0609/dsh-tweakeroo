@@ -184,6 +184,10 @@ export function createPromptPolishService({ getLlm, getDefaultModel } = {}) {
         content: [{ type: 'text', text: draft }],
         source: { kind: 'dsh-tweakeroo-prompt-polish' },
       }]
+      // OpenCode routes by session header. Isolate drafts without a usable session ID.
+      const sessionId = typeof input.sessionId === 'string' && input.sessionId !== '__default__'
+        && /^[\x21-\x7e]{1,200}$/.test(input.sessionId) ? input.sessionId : randomUUID()
+      const request = { sessionId, messages, system, purpose: 'prompt-polish', signal: controller.signal }
       let streamIterable = null
 
       if (typeof llm.prepareCall === 'function') {
@@ -195,23 +199,13 @@ export function createPromptPolishService({ getLlm, getDefaultModel } = {}) {
             return effort !== undefined ? { ...controls, reasoningEffort: effort } : controls
           },
         )
-        const options = {
-          ...(prepared?.config || route),
-          messages,
-          system,
-          purpose: 'prompt-polish',
-          signal: controller.signal,
-        }
-        streamIterable = prepared.stream(options)
+        streamIterable = prepared.stream({ ...(prepared?.config || route), ...request })
       } else {
         streamIterable = llm.stream({
           provider: route.provider,
           model: route.model,
           maxTokens: 4096,
-          messages,
-          system,
-          purpose: 'prompt-polish',
-          signal: controller.signal,
+          ...request,
         })
       }
 
