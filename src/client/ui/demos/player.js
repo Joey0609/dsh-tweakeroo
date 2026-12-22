@@ -15,6 +15,7 @@ export const FEATURE_SCENES = Object.freeze({
   'prompt-presets': createPromptsScene,
   'prompt-polish': createPromptsScene,
   'sort-recency': createWorkspaceScene,
+  'sort-running': createWorkspaceScene,
   'folder-pin': createWorkspaceScene,
   'temp-workspace': createWorkspaceScene,
   'lan-access': createLanScene,

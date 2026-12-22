@@ -28,6 +28,7 @@ function normalizeSessionSearch(value) {
 const DEFAULT_TWEAKS = Object.freeze({
   sessionSearch: Object.freeze(normalizeSessionSearch()),
   workspaceRecentSort: false,
+  workspaceRunningFirst: false,
   workspacePinButton: false,
   removeTimeContext: false,
   timeContextMode: 'default',
@@ -106,6 +107,7 @@ export function parseTweakerooSettings(raw) {
       workspaceRecentSort: typeof parsed.workspaceRecentSort === 'boolean'
         ? parsed.workspaceRecentSort
         : DEFAULT_TWEAKS.workspaceRecentSort,
+      workspaceRunningFirst: parsed.workspaceRunningFirst === true,
       workspacePinButton: typeof parsed.workspacePinButton === 'boolean'
         ? parsed.workspacePinButton
         : DEFAULT_TWEAKS.workspacePinButton,
@@ -191,6 +193,7 @@ export function createSettingsStore(storage, win, fetchFn) {
       workspaceRecentSort: typeof partial.workspaceRecentSort === 'boolean'
         ? partial.workspaceRecentSort
         : current.workspaceRecentSort,
+      workspaceRunningFirst: typeof partial.workspaceRunningFirst === 'boolean' ? partial.workspaceRunningFirst : current.workspaceRunningFirst,
       workspacePinButton: typeof partial.workspacePinButton === 'boolean'
         ? partial.workspacePinButton
         : current.workspacePinButton,
@@ -217,6 +220,7 @@ export function createSettingsStore(storage, win, fetchFn) {
     }
     if (
       next.workspaceRecentSort === current.workspaceRecentSort
+      && next.workspaceRunningFirst === current.workspaceRunningFirst
       && JSON.stringify(next.sessionSearch) === JSON.stringify(current.sessionSearch)
       && next.workspacePinButton === current.workspacePinButton
       && next.removeTimeContext === current.removeTimeContext

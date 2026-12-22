@@ -223,6 +223,17 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
         }),
         h(Divider),
         h(SettingRow, {
+          title: t('general.runningFirst.title'),
+          demoId: 'sort-running',
+          description: t('general.runningFirst.desc'),
+          control: h(ToggleSwitch, {
+            checked: state.workspaceRunningFirst === true,
+            ariaLabel: t('general.runningFirst.title'),
+            onChange: (next) => settingsStore.setSetting('workspaceRunningFirst', next),
+          }),
+        }),
+        h(Divider),
+        h(SettingRow, {
           title: t('general.pinButton.title'),
           demoId: 'folder-pin',
           description: t('general.pinButton.desc'),

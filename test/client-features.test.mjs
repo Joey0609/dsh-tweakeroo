@@ -109,6 +109,55 @@ test('sortWorkspacesByRecency preserves original order in manual mode and suppor
   assert.deepEqual(treeSorted.map(w => w.workspaceId), ['ws-parent', 'ws-child', 'ws-other'])
 })
 
+test('running priority follows explicit pins, preserves group order and restores after the last run', async () => {
+  const ids = ['idle', 'old', 'new', 'pin']
+  const raw = { items: ids.map(id => makeWorkspace(id, `/${id}`, id === 'old' ? [id, 'extra'] : [id])) }
+  const byId = Object.fromEntries([...ids, 'extra'].map((id, i) => [id, makeSession(id, [900, 100, 500, 200, 50][i])]))
+  byId.old.running = byId.extra.running = byId.new.running = true
+  const { storage, proto } = createMemoryStorage()
+  const settings = createSettingsStore(storage, {})
+  const pins = createPinnedWorkspacesStore(storage, {})
+  const list = { listeners: new Set(), getSnapshot: () => raw, subscribe(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn) } }
+  let changed
+  const sessions = { list: { getSnapshot: () => ({ byId }), subscribe(fn) { changed = fn; return () => { changed = null } } } }
+  const stop = installWorkspaceRecencySort({ workspaces: { list }, sessions }, settings, pins, { localStorage: storage, storageProto: proto, window: {} })
+  const order = () => list.getSnapshot().items.map(w => w.workspaceId)
+  try {
+    settings.setSetting('workspaceRunningFirst', true)
+    assert.deepEqual(order(), ['old', 'new', 'idle', 'pin'])
+    settings.setSetting('workspaceRecentSort', true)
+    assert.deepEqual(order(), ['new', 'old', 'idle', 'pin'])
+    settings.setSetting('workspacePinButton', true)
+    pins.togglePin('pin')
+    assert.deepEqual(order(), ['pin', 'new', 'old', 'idle'])
+    storage.setItem(WORKSPACE_VIEW_STORAGE_KEY, JSON.stringify({ orderBy: 'manual' }))
+    byId.old.running = false
+    assert.deepEqual(order(), ['pin', 'old', 'new', 'idle'])
+    await new Promise(resolve => setTimeout(resolve, 15))
+    let notified = false
+    const off = list.subscribe(() => { notified = true })
+    byId.extra.running = byId.new.running = false
+    changed()
+    await new Promise(resolve => setTimeout(resolve, 460))
+    assert.equal(notified, true)
+    off()
+    assert.deepEqual(order(), ['pin', 'idle', 'old', 'new'])
+    assert.deepEqual(raw.items.map(w => w.workspaceId), ids)
+    assert.deepEqual([...pins.getSnapshot()], ['pin'])
+  } finally { stop() }
+  assert.equal(changed, null)
+})
+
+test('running priority bubbles to ancestors and ignores archives, side sessions and subagents', () => {
+  const items = [makeWorkspace('other', '/other', ['a', 'b', 'c']), makeWorkspace('root', '/root', []), makeWorkspace('child', '/root/sub', ['d'])]
+  const byId = Object.fromEntries(['a','b','c','d'].map(id => [id, { id, running: true }]))
+  byId.b.origin = 'side'
+  byId.c.origin = 'subagent'
+  const view = { orderBy: 'manual', groupBy: 'workspace-tree', archivedFilter: 'show' }
+  const sorted = sortWorkspacesByRecency(items, { byId }, ['a'], view, { workspaceRunningFirst: true })
+  assert.deepEqual(sorted.map(w => w.workspaceId), ['root', 'child', 'other'])
+})
+
 test('installWorkspaceRecencySort responds live to settings toggle and orderBy changes', async () => {
   const wsListeners = new Set()
   const rawWsSnapshot = {

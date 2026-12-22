@@ -55,6 +55,10 @@ export const LOCALE_EN = Object.freeze({
   'storage.revealDone': 'Folder opened',
   'storage.copyError': 'Copy failed',
   'storage.openError': 'Could not open file',
+  'storage.folder': 'Open folder',
+  'storage.folderDone': 'Folder opened',
+  'storage.folderError': 'Could not open folder',
+  'storage.restartHost': 'Outdated plugin host. Update and restart DSH.',
   'storage.revealError': 'Could not open folder',
   'storage.noDesktop': 'Opening local files is unavailable',
   'storage.confirmOpen': 'Opening this file may run a program. Continue?',
@@ -116,7 +120,8 @@ export const LOCALE_EN = Object.freeze({
 
   'demo.locale': 'en',
   'demo.label': 'View demo: {title}',
-  'demo.sort-recency': 'Show active workspaces first.',
+  'demo.sort-recency': 'Show recently updated workspaces first.',
+  'demo.sort-running': 'Workspaces move up while sessions run and return when finished.',
   'demo.folder-pin': 'Keep favorite folders at the top.',
   'demo.quick-attach': 'Pick files with the paperclip.',
   'demo.enter-newline': 'Enter for a new line, Shift + Enter to send.',
@@ -139,6 +144,8 @@ export const LOCALE_EN = Object.freeze({
 
   // General tab
   'general.recentSort.title': 'Sort Workspaces by Latest Session',
+  'general.runningFirst.title': 'Prioritize Running Workspaces',
+  'general.runningFirst.desc': 'Show workspaces with running sessions below pinned ones, then restore the usual order when finished.',
   'general.recentSort.desc': 'Sort by latest session in "Recently updated" mode; manual order unchanged.',
   'general.pinButton.title': 'Workspace Folder Pin Button',
   'general.pinButton.desc': 'Add pin controls to folder rows and context menus.',

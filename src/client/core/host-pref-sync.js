@@ -31,6 +31,7 @@ function isAllDefaultPrefSnapshot(key, rawValue) {
     if (!parsed || typeof parsed !== 'object') return true
     if (key === 'dsh-tweakeroo:settings') {
       return parsed.workspaceRecentSort !== true
+        && parsed.workspaceRunningFirst !== true
         && parsed.workspacePinButton !== true
         && parsed.tempWorkspaceSession !== true
         && parsed.quickAttachButton !== true
@@ -88,6 +89,7 @@ function mergeHostTimeContextIntoSettingsRaw(raw, hostSettings) {
   }
   const merged = {
     workspaceRecentSort: base.workspaceRecentSort === true,
+    workspaceRunningFirst: base.workspaceRunningFirst === true,
     workspacePinButton: base.workspacePinButton === true,
     tempWorkspaceSession: base.tempWorkspaceSession === true,
     quickAttachButton: base.quickAttachButton === true,

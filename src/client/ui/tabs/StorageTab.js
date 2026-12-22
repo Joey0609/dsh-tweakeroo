@@ -12,7 +12,7 @@ const STORAGE_ICONS = {
   done: 'm4 12 5 5L20 6',
 }
 
-export function StorageFileActions({ ctx, path, R = React }) {
+export function StorageFileActions({ ctx, path, folder = false, home = false, R = React }) {
   const h = R.createElement
   const [notice, setNotice] = R.useState(null)
   const task = R.useRef(null)
@@ -27,33 +27,48 @@ export function StorageFileActions({ ctx, path, R = React }) {
     task.current = controller
     setNotice({ action, pending: true })
     let error = ''
+    let detail = ''
     try {
+      let useDesktop = true
+      if (home && action === 'folder') {
+        const result = await localPluginRequest(STORAGE_TAB_ENDPOINT, { action: 'open-home' }, t('storage.folder') === 'Open folder', controller.signal)
+        useDesktop = result.error === 'use_desktop'
+        if (!useDesktop && !result.opened) {
+          error = result.error === 'invalid_action' ? 'storage.restartHost'
+            : result.error === 'home_unavailable' ? 'storage.homeUnavailable' : 'storage.folderError'
+          detail = result.code || ''
+        }
+      }
       if (action === 'copy') await navigator.clipboard.writeText(path)
-      else {
+      else if (useDesktop) {
         const desktop = serviceOf(ctx, 'remote')?.desktopFiles
         if (!desktop?.open) error = 'storage.noDesktop'
         else {
           const result = await desktop.open(action === 'reveal' ? { path, action: 'reveal' } : { path }, controller.signal)
-          if (!result?.ok) error = `storage.${action}Error`
+          if ((result?.opened ?? result?.ok) !== true) error = `storage.${action}Error`
         }
       }
-    } catch { error = `storage.${action}Error` }
+    } catch (err) {
+      error = `storage.${action}Error`
+      if (home) detail = String(err?.code ?? err?.message ?? '').slice(0, 120)
+    }
     if (controller.signal.aborted) return
     task.current = null
-    setNotice({ action, error })
+    setNotice({ action, error, detail })
     timer.current = setTimeout(() => setNotice(null), error ? 4000 : 1600)
   }
-  return h('div', { className: 'twk-file-tools', role: 'group', 'aria-label': path },
-    ...['copy', 'open', 'reveal'].map(action => {
+  const actions = folder ? ['folder'] : ['copy', 'open', 'reveal']
+  return h('div', { className: folder ? 'twk-file-tools twk-folder-tools' : 'twk-file-tools', role: 'group', 'aria-label': path },
+    ...actions.map(action => {
       const done = notice?.action === action && !notice.pending && !notice.error
       const label = t(`storage.${action}`)
       return h('button', { key: action, type: 'button', 'aria-label': label, title: done ? t(`storage.${action}Done`) : label,
         disabled: !!notice?.pending, onClick: () => act(action), 'data-done': done || undefined,
       }, h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-        h('path', { d: STORAGE_ICONS[done ? 'done' : action] })))
+        h('path', { d: STORAGE_ICONS[done ? 'done' : folder ? 'reveal' : action] })))
     }),
     h('span', { role: 'status', className: notice?.error ? 'twk-file-error' : 'twk-file-live' },
-      notice && !notice.pending ? t(notice.error || `storage.${notice.action}Done`) : ''),
+      notice && !notice.pending ? t(notice.error || `storage.${notice.action}Done`) + (notice.detail ? ` · ${notice.detail}` : '') : ''),
   )
 }
 
@@ -124,7 +139,7 @@ export function StorageTab({ ui, ctx, R = React }) {
     do { amount /= 1024; index++ } while (amount >= 1024 && index < units.length - 1)
     return `${amount.toFixed(amount < 10 ? 1 : 0)} ${units[index]}`
   }
-  const section = (label, data) => {
+  const section = (label, data, home = false) => {
     // Anchor colours and positions to categories, not their changing size rank.
     const entries = STORAGE_CATEGORY_ORDER.filter(key => data.totals?.[key] > 0).map(key => [key, data.totals[key]])
     const total = Number(data.totalBytes ?? entries.reduce((sum, [, bytes]) => sum + bytes, 0))
@@ -142,7 +157,11 @@ export function StorageTab({ ui, ctx, R = React }) {
     const colorLabel = (key) => h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, minWidth: 0 } }, h('i', { 'aria-hidden': 'true', style: { width: 9, height: 9, borderRadius: 3, background: colors[key], flexShrink: 0 } }), h('span', { style: { overflowWrap: 'anywhere' } }, words.categories[key] || key))
     const sizes = entries.map(([key, bytes]) => h('div', { key, style: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 8, alignItems: 'center', padding: '4px 0', borderTop: '1px solid var(--ds-border-subtle, rgba(128,128,128,.12))', fontSize: 11.5 } }, colorLabel(key), h('span', { style: { textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } }, `${format(bytes)} · ${percent(bytes)}`)))
     return h('section', { style: { border: '1px solid var(--ds-border-subtle, rgba(128,128,128,.2))', borderRadius: 10, padding: 14, background: 'var(--ds-surface-muted, rgba(128,128,128,.05))', minWidth: 0 } },
-      h('div', { style: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, marginBottom: 10, flexWrap: 'wrap' } }, h('h3', { style: { fontSize: 14, margin: 0 } }, label), h('strong', { style: { fontSize: 12, whiteSpace: 'nowrap' } }, `${words.total}: ${format(total)}`)),
+      h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10, flexWrap: 'wrap' } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 } },
+          h('h3', { style: { fontSize: 14, margin: 0, overflowWrap: 'anywhere' } }, label),
+          data.fullPath ? h(StorageFileActions, { key: data.fullPath, ctx, path: data.fullPath, folder: true, home }) : null),
+        h('strong', { style: { fontSize: 12, whiteSpace: 'nowrap' } }, `${words.total}: ${format(total)}`)),
       h('div', { role: 'img', 'aria-label': `${label}: ${format(total)}`, style: { display: 'flex', height: 12, width: '100%', overflow: 'hidden', borderRadius: 6, background: 'var(--ds-border-subtle, rgba(128,128,128,.18))' } }, ...chart),
       h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,190px),1fr))', columnGap: 16, marginTop: 10 } }, ...sizes),
       h('div', { style: { display: 'flex', gap: '4px 14px', flexWrap: 'wrap', fontSize: 11.5, opacity: .8, marginTop: 10 } }, h('span', null, `${data.files.toLocaleString()} ${words.files}`), h('span', null, `${data.directories.toLocaleString()} ${words.dirs}`), normal.length || !reasons.length ? h('span', null, `${words.skipped}: ${normal.join(' · ') || data.skipped || 0}`) : null),
@@ -172,6 +191,8 @@ export function StorageTab({ ui, ctx, R = React }) {
       .twk-file-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:3px 10px;padding:4px 0;font-size:12px;border-top:1px solid var(--ds-border-subtle,#8882)}
       .twk-file-row bdi{overflow-wrap:anywhere;min-width:0;white-space:pre-wrap}
       .twk-file-tools{display:grid;grid-template-columns:repeat(3,30px);gap:2px;position:relative}
+      .twk-file-tools.twk-folder-tools{display:flex;align-items:center;min-width:30px;flex-wrap:wrap}
+      .twk-folder-tools button{aspect-ratio:1}
       .twk-file-tools button{display:grid;place-items:center;border:none;border-radius:7px;padding:0;height:30px;cursor:pointer;background:transparent;color:var(--dsw-alias-label-secondary,inherit);transition:color 140ms,background-color 140ms}
       .twk-file-tools button:hover,.twk-file-tools button:focus-visible{background:var(--dsw-alias-interactive-bg-hover,#8882);color:var(--dsw-alias-label-primary,inherit)}
       .twk-file-tools button:focus-visible{outline:2px solid var(--dsw-focus-ring-color,#5686fe);outline-offset:-2px}
@@ -202,7 +223,7 @@ export function StorageTab({ ui, ctx, R = React }) {
     error ? h('div', { role: 'alert', style: { color: 'var(--ds-color-danger, #c33)', fontSize: 12 } }, error) : null,
     !busy && result?.scannedAt ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary,inherit)' } }, `${t('storage.lastScan')} · ${new Date(result.scannedAt).toLocaleString(english ? 'en' : 'zh-CN')}`) : null,
     !busy && result?.saved === false ? h('div', { role: 'alert', style: { fontSize: 12, color: 'var(--ds-color-warning, #a65b00)' } }, t('storage.unsaved')) : null,
-    display?.dshHome ? section(words.dsh, display.dshHome) : null,
+    display?.dshHome ? section(words.dsh, display.dshHome, true) : null,
     display?.workspace ? section(`${words.workspace} · ${display.workspace.name || stage}`, display.workspace) : null,
   )
 }

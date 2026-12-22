@@ -50,13 +50,14 @@ export function createWorkspaceScene(root, id, en) {
   }
 
   function sidebar(pin) {
+    const running = id === 'sort-running'
     stage.style.background = 'var(--dsw-specific-sidebar-fill,transparent)'
     const names = pin ? ['atlas-web', 'lumen-api', 'paper-kit', 'orbit-notes', 'mint-ui'] : ['atlas-web', 'orbit-notes']
     const items = names.map(workspaceId => ({ workspaceId, sessionIds: [workspaceId] }))
     const target = pin ? 3 : 1
     const ordered = pin ? applyPinnedWorkspaceOrder(items, [names[target]]) : sortWorkspacesByRecency(items, {
-      byId: { 'atlas-web': { updatedAt: 1 }, 'orbit-notes': { updatedAt: 2 } },
-    }, [], { orderBy: 'updated' })
+      byId: { 'atlas-web': { updatedAt: 1 }, 'orbit-notes': { updatedAt: running ? 0 : 2, running } },
+    }, [], { orderBy: 'updated' }, { workspaceRecentSort: true, workspaceRunningFirst: running })
     const height = pin ? 32 : 64
     const top = (180 - items.length * height) / 2
     const row = flex + radius + 'height:32px;padding:0 8px 0 12px;gap:var(--dsh-sidebar-label-gap,8px);'
@@ -119,14 +120,16 @@ export function createWorkspaceScene(root, id, en) {
         return add(session, `font-size:11px;line-height:16px;color:${muted};`, en ? '5m' : '5 分钟前')
       })
       update = p => {
-        const text = p < .34 ? (en ? '1h' : '1 小时前') : (en ? 'Just now' : '刚刚')
+        const text = p < .34 ? (en ? '1h' : '1 小时前')
+          : running ? (p < .78 ? (en ? 'Running' : '运行中') : (en ? 'Done' : '已完成'))
+          : (en ? 'Just now' : '刚刚')
         if (times[target].textContent !== text) times[target].textContent = text
         pointer(0, 0, 0, 0)
       }
     }
     return p => {
       update(p)
-      const move = ease(p, .43, .56)
+      const move = ease(p, .43, .56) - (running ? ease(p, .8, .94) : 0)
       for (const entry of groups) {
         entry.group.style.transform = `translateY(${entry.delta * move}px)`
         if (entry.group !== group && entry.delta) entry.group.style.opacity = String(1 - .92 * Math.sin(move * Math.PI))

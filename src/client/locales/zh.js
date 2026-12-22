@@ -49,6 +49,10 @@ export const LOCALE_ZH = Object.freeze({
   'storage.index': '磁盘空间分析',
   'storage.copy': '复制完整路径',
   'storage.open': '打开文件',
+  'storage.folder': '打开文件夹',
+  'storage.folderDone': '已打开文件夹',
+  'storage.folderError': '打开文件夹失败',
+  'storage.restartHost': '插件宿主版本过旧，请更新并重启 DSH',
   'storage.reveal': '打开所在文件夹',
   'storage.copyDone': '已复制完整路径',
   'storage.openDone': '已打开文件',
@@ -117,6 +121,7 @@ export const LOCALE_ZH = Object.freeze({
   'demo.locale': 'zh',
   'demo.label': '查看「{title}」演示',
   'demo.sort-recency': '最近活跃的工作区排在前面。',
+  'demo.sort-running': '会话运行时工作区前移，结束后归位。',
   'demo.folder-pin': '将常用文件夹固定在顶部。',
   'demo.quick-attach': '点击回形针直接选取文件。',
   'demo.enter-newline': 'Enter 换行，Shift + Enter 发送。',
@@ -139,6 +144,8 @@ export const LOCALE_ZH = Object.freeze({
 
   // General tab
   'general.recentSort.title': '工作区按最新会话排序',
+  'general.runningFirst.title': '运行中的工作区优先',
+  'general.runningFirst.desc': '有会话运行的工作区排在手动置顶项之后，结束后恢复原排序。',
   'general.recentSort.desc': '最近更新模式下按最新会话排序，手动排序不受影响。',
   'general.pinButton.title': '工作区文件夹置顶按钮',
   'general.pinButton.desc': '在文件夹行和右键菜单添加置顶按钮，置顶项固定顶部。',

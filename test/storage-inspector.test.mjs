@@ -5,6 +5,24 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createStorageInspectorService } from '../src/host/services/storage-inspector.js'
 
+test('open-home accepts only the host directory and reports launcher errors', async t => {
+  const dshHome = await mkdtemp(join(tmpdir(), 'home & 目录-'))
+  t.after(() => rm(dshHome, { recursive: true, force: true }))
+  const calls = []
+  const svc = createStorageInspectorService({ dshHome, getWorkspaces: async () => [], openHome: async root => {
+    calls.push(root)
+    if (calls.length > 1) throw Object.assign(new Error(), { code: 'EACCES' })
+  } })
+  const request = { action: 'open-home' }
+  assert.equal((await svc.handle({ ...request, path: tmpdir() })).ok, false)
+  assert.equal((await svc.handle(request)).opened, true)
+  assert.deepEqual(calls, [dshHome])
+  assert.equal((await svc.handle(request)).code, 'EACCES')
+  await rmdir(dshHome)
+  assert.equal((await svc.handle(request)).error, 'home_unavailable')
+  assert.equal(calls.length, 2)
+})
+
 test('storage inspector follows DSH compressed session and projection-cache layout', async () => {
   const base = await mkdtemp(join(tmpdir(), 'storage-inspector-'))
   const home = join(base, 'home')
@@ -91,10 +109,13 @@ test('last scan survives restart, failed and cancelled scans; a new scan replace
   const create = () => createStorageInspectorService({ dshHome: home, getWorkspaces: () => roots })
   const first = create()
   const report = await first.handle({ action: 'scan', workspaceId: 'w' })
+  assert.equal(report.dshHome.fullPath, home)
+  assert.equal(report.workspace.fullPath, project)
   assert.equal(report.saved, true)
   first.dispose()
   const service = create()
   const restore = async () => (await service.handle({ action: 'list' })).lastScan
+  assert.equal((await restore()).dshHome.fullPath, home)
   assert.deepEqual((await restore()).workspace, report.workspace)
   await writeFile(join(home, 'example.txt'), '123456')
   const controller = new AbortController()

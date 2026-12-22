@@ -376,13 +376,50 @@ test('cancelling an early scan leaves workspace discovery alive', async t => {
   assert.deepEqual(find(render(), 'select').props.options.at(-1), { value: 'demo', label: 'Demo' })
 })
 
+test('DSH_HOME opens through local storage route without accepting client paths', async t => {
+  const original = globalThis.fetch
+  t.after(() => { globalThis.fetch = original })
+  const calls = []
+  globalThis.fetch = async (url, options) => {
+    calls.push([url, JSON.parse(options.body)])
+    return Response.json(calls.length === 1 ? { ok: true, opened: true } : { ok: false, error: 'invalid_action' })
+  }
+  const R = hooks(), render = () => R.render(StorageFileActions, { path: 'C:\\Users\\demo\\.dsh', home: true, folder: true })
+  await render().children[0].props.onClick()
+  assert.deepEqual(calls, [['/plugins/tweakeroo/storage-inspector', { action: 'open-home' }]])
+  assert.equal(render().children[0].props['data-done'], true)
+  await render().children[0].props.onClick()
+  assert.match(JSON.stringify(render()), /重启 DSH/)
+})
+
+test('storage card opens the scanned directory itself, not its parent', async () => {
+  const path = 'F:\\项目 A\\论文'
+  const calls = []
+  const ctx = { remote: { desktopFiles: { async open(request) { calls.push(request); return { opened: true } } } } }
+  const R = hooks()
+  const render = () => R.render(StorageFileActions, { ctx, path, folder: true })
+  const buttons = render().children.filter(c => c.type === 'button')
+  assert.deepEqual(buttons.map(b => b.props['aria-label']), ['打开文件夹'])
+  assert.deepEqual(calls, [])
+  await buttons[0].props.onClick()
+  assert.deepEqual(calls, [{ path }])
+  assert.equal(render().children[0].props['data-done'], true)
+  assert.doesNotMatch(JSON.stringify(render()), /打开文件夹失败/)
+  ctx.remote.desktopFiles.open = async () => ({ opened: false, ok: true })
+  await buttons[0].props.onClick()
+  assert.match(JSON.stringify(render()), /打开文件夹失败/)
+  ctx.remote.desktopFiles.open = async () => ({ ok: true })
+  await buttons[0].props.onClick()
+  assert.equal(render().children[0].props['data-done'], true)
+})
+
 test('storage actions copy exact paths and use desktop open/reveal only on click', async t => {
   const path = 'F:\\项目 A\\a & b (1).apk'
   const calls = []
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async text => calls.push(text) } } })
   t.after(() => { if (original) Object.defineProperty(globalThis, 'navigator', original); else delete globalThis.navigator })
-  const ctx = { remote: { desktopFiles: { async open(request, signal) { calls.push(request); assert.ok(signal instanceof AbortSignal); return { ok: true } } } } }
+  const ctx = { remote: { desktopFiles: { async open(request, signal) { calls.push(request); assert.ok(signal instanceof AbortSignal); return { opened: true } } } } }
   const R = hooks(), render = () => R.render(StorageFileActions, { ctx, path })
   const buttons = render().children.filter(c => c.type === 'button')
   assert.deepEqual(buttons.map(b => b.props['aria-label']), ['复制完整路径', '打开文件', '打开所在文件夹'])

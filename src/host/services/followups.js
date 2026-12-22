@@ -151,6 +151,8 @@ async function* visibleResponse(llm, plan, system, input, purpose, signal, repor
   }
   const request = {
     ...(prepared?.config || config), ...payload, purpose, signal,
+    // OpenCode requires a routing ID; side calls must not share the main provider cursor.
+    sessionId: createHash('sha256').update(JSON.stringify([purpose, plan.sessionId])).digest('hex'),
   }
   signal.throwIfAborted()
   const streamed = new Set()
@@ -194,7 +196,7 @@ export function createFollowupService({ getLlm, getSession, getDefaultModel }) {
     const route = options.mode === 'custom' ? modelRoute(options)
       : modelRoute(header?.config) || (options.mode === 'compact' && modelRoute(getDefaultModel?.()))
     if (!route) throw new Error('No configured model')
-    return { route, session, header, options }
+    return { route, session, sessionId: input.sessionId, header, options }
   }
   async function suggest(input, disconnect) {
     disconnect?.throwIfAborted()

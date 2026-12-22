@@ -1,7 +1,4 @@
-// Workspace recency sorting + pinned workspace ordering wrapper on workspaces.list.
-//
-// Zero-cost when disabled: when both `workspaceRecentSort` and `workspacePinButton`
-// are OFF (the default), nothing is patched and no subscriptions are held.
+// One snapshot wrapper: explicit pins > running workspaces > underlying order.
 
 import { serviceOf } from '../../core/services.js'
 import {
@@ -59,9 +56,11 @@ function owningParentFolder(path, parents) {
   return owner
 }
 
-export function sortWorkspacesByRecency(items, sessionList, archivedSessionIds, viewState) {
+export function sortWorkspacesByRecency(items, sessionList, archivedSessionIds, viewState, settings = { workspaceRecentSort: true }) {
   if (!Array.isArray(items) || items.length <= 1) return items
-  if (viewState?.orderBy !== 'updated') return items
+  const recent = settings.workspaceRecentSort === true && viewState?.orderBy === 'updated'
+  const runningFirst = settings.workspaceRunningFirst === true
+  if (!recent && !runningFirst) return items
   const byId = sessionList?.byId
   if (!byId || typeof byId !== 'object') return items
 
@@ -70,12 +69,18 @@ export function sortWorkspacesByRecency(items, sessionList, archivedSessionIds, 
   const currentId = currentRowSessionId(sessionList)
 
   const rankByWorkspaceId = new Map()
+  const running = new Set()
   for (const workspace of items) {
     let latest = Number.NEGATIVE_INFINITY
     const sessionIds = Array.isArray(workspace?.sessionIds) ? workspace.sessionIds : []
     for (const id of sessionIds) {
       const summary = byId[id]
       if (!isSessionVisible(summary, currentId, archivedSet, archivedFilter)) continue
+      if (runningFirst && summary.running === true && !archivedSet.has(id)) {
+        running.add(workspace.workspaceId)
+        if (!recent) break
+      }
+      if (!recent) continue
       const updatedAt = typeof summary.updatedAt === 'number' && Number.isFinite(summary.updatedAt)
         ? summary.updatedAt
         : Number.NEGATIVE_INFINITY
@@ -84,6 +89,7 @@ export function sortWorkspacesByRecency(items, sessionList, archivedSessionIds, 
     rankByWorkspaceId.set(workspace.workspaceId, latest)
   }
 
+  if (!recent && running.size === 0) return items
   if (viewState.groupBy === 'workspace-tree') {
     const idByPath = new Map()
     for (const workspace of items) {
@@ -101,11 +107,13 @@ export function sortWorkspacesByRecency(items, sessionList, archivedSessionIds, 
     }
     for (const workspace of items) {
       const ownRank = rankByWorkspaceId.get(workspace.workspaceId) ?? Number.NEGATIVE_INFINITY
-      if (!Number.isFinite(ownRank)) continue
+      const active = running.has(workspace.workspaceId)
+      if (!active && !Number.isFinite(ownRank)) continue
       const visited = new Set([workspace.workspaceId])
       let parentId = parentById.get(workspace.workspaceId)
       while (parentId !== undefined && !visited.has(parentId)) {
         visited.add(parentId)
+        if (active) running.add(parentId)
         const currentParentRank = rankByWorkspaceId.get(parentId) ?? Number.NEGATIVE_INFINITY
         if (ownRank > currentParentRank) {
           rankByWorkspaceId.set(parentId, ownRank)
@@ -118,10 +126,12 @@ export function sortWorkspacesByRecency(items, sessionList, archivedSessionIds, 
   const indexed = items.map((workspace, index) => ({
     workspace,
     index,
+    running: running.has(workspace.workspaceId),
     rank: rankByWorkspaceId.get(workspace.workspaceId) ?? Number.NEGATIVE_INFINITY,
   }))
 
   indexed.sort((a, b) => {
+    if (a.running !== b.running) return a.running ? -1 : 1
     if (a.rank !== b.rank) return b.rank - a.rank
     return a.index - b.index
   })
@@ -194,7 +204,7 @@ export function installWorkspaceRecencySort(ctx, settingsStore, pinnedStore, env
 
   function shouldBeActive() {
     const s = settingsStore.getSnapshot()
-    return s.workspaceRecentSort === true || s.workspacePinButton === true
+    return s.workspaceRecentSort === true || s.workspaceRunningFirst === true || s.workspacePinButton === true
   }
 
   function mountPatch() {
@@ -228,12 +238,13 @@ export function installWorkspaceRecencySort(ctx, settingsStore, pinnedStore, env
 
       const s = settingsStore.getSnapshot()
       let orderedItems = raw.items
-      if (s.workspaceRecentSort === true && currentViewState.orderBy === 'updated') {
+      if (s.workspaceRunningFirst || (s.workspaceRecentSort && currentViewState.orderBy === 'updated')) {
         orderedItems = sortWorkspacesByRecency(
           orderedItems,
           sessionList.getSnapshot(),
           raw.archivedSessionIds,
           currentViewState,
+          s,
         )
       }
       if (s.workspacePinButton === true && pinnedStore) {
@@ -291,9 +302,8 @@ export function installWorkspaceRecencySort(ctx, settingsStore, pinnedStore, env
     }
 
     const unsubSessions = sessionList.subscribe(() => {
-      if (patchDisposed || settingsStore.getSnapshot().workspaceRecentSort !== true || currentViewState.orderBy !== 'updated') {
-        return
-      }
+      const s = settingsStore.getSnapshot()
+      if (patchDisposed || (!s.workspaceRunningFirst && !(s.workspaceRecentSort && currentViewState.orderBy === 'updated'))) return
       if (sessionTimer !== null) return
       sessionTimer = setTimeout(() => {
         sessionTimer = null

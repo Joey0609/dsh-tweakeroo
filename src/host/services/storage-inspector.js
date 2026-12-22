@@ -1,5 +1,6 @@
 import { lstat, opendir, realpath, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
+import { spawn } from 'node:child_process'
 import { basename, isAbsolute, relative, resolve, sep } from 'node:path'
 
 const MAX_ENTRIES = 1_000_000
@@ -177,7 +178,7 @@ async function scanRoot(rootPath, groups, signal, report) {
   const sessions = [...sessionById.values()].sort((a, b) => (b.logBytes + b.projectionBytes) - (a.logBytes + a.projectionBytes)).slice(0, 250)
   for (const item of largest) item.fullPath = resolve(root, item.path)
   progress('', true)
-  return { totals, totalBytes, largest, sessions, files, directories, skipped, reasons, entriesSeen, incomplete }
+  return { fullPath: root, totals, totalBytes, largest, sessions, files, directories, skipped, reasons, entriesSeen, incomplete }
 }
 
 // Persist only the last completed scan locally, never in LAN-synced preferences.
@@ -211,7 +212,7 @@ function restoreSection(section, root) {
     if (relative(root, full) !== item.path) return null
     item.fullPath = full
   }
-  return section
+  return { ...section, fullPath: resolve(root) }
 }
 
 async function loadSnapshot(home, registered, signal) {
@@ -237,7 +238,20 @@ function workspaceList(registered) {
     : []
 }
 
-export function createStorageInspectorService({ dshHome, getWorkspaces }) {
+function openWindowsHome(root, signal) {
+  const explorer = resolve(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe')
+  return new Promise((accept, reject) => {
+    const child = spawn(explorer, [root], { signal, stdio: 'ignore', shell: false })
+    child.once('error', reject)
+    child.once('exit', (code, reason) => {
+      // Explorer can return 1 when the existing desktop takes the request.
+      if (code === 0 || code === 1) accept()
+      else reject(Object.assign(new Error('Explorer failed'), { code: code ?? reason }))
+    })
+  })
+}
+
+export function createStorageInspectorService({ dshHome, getWorkspaces, openHome = process.platform === 'win32' ? openWindowsHome : null }) {
   if (typeof dshHome !== 'string' || !dshHome) throw new TypeError('dshHome is required')
   if (typeof getWorkspaces !== 'function') throw new TypeError('getWorkspaces is required')
   let scanning = false
@@ -247,6 +261,22 @@ export function createStorageInspectorService({ dshHome, getWorkspaces }) {
     dispose() { lifetime.abort() },
     async handle(body = {}, signal, onProgress) {
       signal = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal
+      if (body?.action === 'open-home') {
+        if (!openHome) return { ok: false, error: 'use_desktop' }
+        if (Object.keys(body).length !== 1) return { ok: false, error: 'invalid_action' }
+        aborted(signal)
+        const root = resolve(dshHome)
+        const info = await lstat(root).catch(() => null)
+        if (!info?.isDirectory() || info.isSymbolicLink()) return { ok: false, error: 'home_unavailable' }
+        aborted(signal)
+        try {
+          await openHome(root, signal)
+          return { ok: true, opened: true }
+        } catch (error) {
+          aborted(signal)
+          return { ok: false, error: 'explorer_failed', code: String(error.code ?? 'UNKNOWN').slice(0, 32) }
+        }
+      }
       if (body?.action === 'list') {
         aborted(signal)
         const registered = await getWorkspaces()

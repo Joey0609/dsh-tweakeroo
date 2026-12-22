@@ -39,6 +39,27 @@ function fixture() {
   return { session, service, calls, llm }
 }
 
+test('follow-up streams use stable routing IDs isolated by session and purpose', async () => {
+  const route = { provider: 'opencode-go', model: 'deepseek-v4.1-flash' }
+  for (const prepared of [false, true]) {
+    for (const mode of ['compact', 'custom', 'cache']) {
+      const { service, session, calls, llm } = fixture()
+      session.requestHeader = () => ({ config: route })
+      if (prepared) llm.prepareCall = async config => ({ config, stream: llm.stream })
+      const options = { mode, ...route }
+      for (const sessionId of ['session-a', 'session-b', 'session-a']) {
+        await service.suggest({ ...turn, sessionId, options, refresh: true })
+        await collect(service.ask({ ...side, sessionId, options, contextMode: mode === 'cache' ? 'cache' : 'selection' }))
+      }
+      const ids = calls.map(req => req.sessionId)
+      for (const id of ids) assert.match(id, /^[a-f0-9]{64}$/)
+      assert.equal(new Set(ids.slice(0, 4)).size, 4)
+      assert.deepEqual(ids.slice(4), ids.slice(0, 2))
+      service.dispose()
+    }
+  }
+})
+
 test('suggestions use real session coordinates, share in-flight work and cache only the relevant session', async () => {
   const { service, calls } = fixture()
   await assert.rejects(service.suggest({ ...turn, seq: 102 }), /Closing event not found/)
@@ -150,7 +171,7 @@ test('cache mode preserves the derived prefix and tool history, never appends or
     assert.deepEqual(req.messages.slice(0, -1), prefix)
     assert.equal(req.messages.at(-1).role, 'user')
     assert.equal(req.system, undefined)
-    assert.equal(req.sessionId, undefined)
+    assert.ok(req.sessionId && req.sessionId !== turn.sessionId)
     assert.deepEqual(req.tools, tools)
     assert.deepEqual(req.toolHistory, session.toolHistory())
     assert.equal(req.reasoningEffort, 'high')

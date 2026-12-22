@@ -20,6 +20,7 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
   { id: 'followup-suggestions', tab: 'general', titleKey: 'followups.title', descKey: 'followups.cost', keywords: '智能 后续 追问 建议 followup suggestions next prompt' },
   { id: 'selection-followup', tab: 'general', titleKey: 'selection.title', descKey: 'selection.index', keywords: '划词 追问 选中 selection followup floating question' },
   { id: 'sort-recency', tab: 'general', titleKey: 'general.recentSort.title', descKey: 'general.recentSort.desc', keywords: 'workspace sort recency 工作区 排序 最近更新 侧边栏' },
+  { id: 'sort-running', tab: 'general', titleKey: 'general.runningFirst.title', descKey: 'general.runningFirst.desc', keywords: 'workspace running active priority 工作区 运行 工作中 置顶 侧边栏 排序' },
   { id: 'folder-pin', tab: 'general', titleKey: 'general.pinButton.title', descKey: 'general.pinButton.desc', keywords: 'pin folder bookmark 置顶 文件夹 侧边栏' },
   { id: 'quick-attach', tab: 'general', titleKey: 'general.quickAttach.title', descKey: 'general.quickAttach.desc', keywords: 'upload file attach paperclip image composer 上传 文件 附件 回形针 图片 输入框 按钮' },
   { id: 'enter-newline', tab: 'general', titleKey: 'general.enterForNewline.title', descKey: 'general.enterForNewline.desc', keywords: 'enter shift+enter newline send swap shortcut 回车 换行 发送 提交 交换 快捷键 输入框' },
