@@ -38,6 +38,7 @@ const CLIENT_MODULES = [
   'src/client/features/composer/attachment-cards.js',
   'src/client/features/composer/paste-dock.js',
   'src/client/features/composer/effort-slider.js',
+  'src/client/features/composer/model-groups.js',
   'src/client/features/prompts/builtin-presets.js',
   'src/client/features/prompts/presets-engine.js',
   'src/client/features/prompts/polish-engine.js',

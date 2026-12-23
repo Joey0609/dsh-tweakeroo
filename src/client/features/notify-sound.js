@@ -563,6 +563,10 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
     const prev = prevRunning.get(sessionId)
     prevRunning.set(sessionId, nextRunning === true)
     if (prev === true && nextRunning === false) {
+      // Remote status may arrive after a child has left the session list.
+      const byId = sessions?.list?.getSnapshot?.()?.byId
+      const row = byId?.[sessionId]
+      if ((byId && !row) || row?.origin === 'subagent' || row?.origin === 'side') return
       handleEvent('turnComplete', sessionId)
     }
   }

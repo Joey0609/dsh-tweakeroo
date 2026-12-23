@@ -65,6 +65,15 @@ import {
   syncPersistentTriggerElements,
 } from './features/composer/effort-slider.js'
 import {
+  FAVORITES_GROUP_ID,
+  TWEAKEROO_MODEL_GROUPS_KEY,
+  createModelGroupsStore,
+  installModelGroupsEngine,
+  makeModelFavoriteKey,
+  parseModelGroupsSettings,
+  resolveGroupExpanded,
+} from './features/composer/model-groups.js'
+import {
   TWEAKEROO_NOTIFY_SOUND_KEY,
   BUILTIN_SOUND_IDS,
   classifyPendingInteraction,
@@ -126,6 +135,7 @@ function apply(ctx) {
   const smoothStore = createSmoothStreamStore(storage, win)
   const pasteStore = createPasteDockStore(storage, win)
   const effortStore = createEffortSliderStore(storage, win)
+  const modelGroupsStore = createModelGroupsStore(storage, win)
   const notifyStore = createNotifySoundStore(storage, win)
   const polishStore = createPromptPolishStore(storage, win)
   const presetsStore = createPromptPresetsStore(storage, win)
@@ -147,6 +157,7 @@ function apply(ctx) {
     const disposeSmooth = installSmoothStreamEngine(ctx, smoothStore)
     const disposePaste = installPasteDockEngine(ctx, pasteStore)
     const disposeEffort = installEffortSliderEngine(ctx, effortStore)
+    const disposeModelGroups = installModelGroupsEngine(ctx, modelGroupsStore)
     const disposeNotify = installNotifySoundEngine(ctx, notifyStore)
     const disposePolish = installPromptPolishEngine(ctx, polishStore)
     const disposeSuggestions = installFollowupSuggestions(ctx, settingsStore)
@@ -172,6 +183,7 @@ function apply(ctx) {
       safeDispose(disposeSelection)
       safeDispose(disposeSuggestions)
       safeDispose(disposeNotify)
+      safeDispose(disposeModelGroups)
       safeDispose(disposeEffort)
       safeDispose(disposePaste)
       safeDispose(disposeSmooth)
@@ -184,6 +196,7 @@ function apply(ctx) {
       safeDispose(() => presetsStore.dispose())
       safeDispose(() => polishStore.dispose())
       safeDispose(() => notifyStore.dispose())
+      safeDispose(() => modelGroupsStore.dispose())
       safeDispose(() => effortStore.dispose())
       safeDispose(() => pasteStore.dispose())
       safeDispose(() => smoothStore.dispose())
@@ -197,7 +210,7 @@ function apply(ctx) {
 
   const slots = serviceOf(ctx, 'slots')
   if (slots && typeof slots.inject === 'function' && typeof slots.register === 'function') {
-    const SettingsPanel = createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore, effortStore, notifyStore, polishStore, presetsStore, hostSync)
+    const SettingsPanel = createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore, effortStore, notifyStore, polishStore, presetsStore, hostSync, modelGroupsStore)
 
     slots.inject('settings.section', () => {
       try {
@@ -286,6 +299,13 @@ exports.resolveEffortColor = resolveEffortColor
 exports.resolveEffortIndex = resolveEffortIndex
 exports.effortIndexFromRatio = effortIndexFromRatio
 exports.installEffortSliderEngine = installEffortSliderEngine
+exports.TWEAKEROO_MODEL_GROUPS_KEY = TWEAKEROO_MODEL_GROUPS_KEY
+exports.FAVORITES_GROUP_ID = FAVORITES_GROUP_ID
+exports.makeModelFavoriteKey = makeModelFavoriteKey
+exports.parseModelGroupsSettings = parseModelGroupsSettings
+exports.createModelGroupsStore = createModelGroupsStore
+exports.resolveGroupExpanded = resolveGroupExpanded
+exports.installModelGroupsEngine = installModelGroupsEngine
 exports.LOCALE_NS = LOCALE_NS
 exports.bindLocale = bindLocale
 exports.t = t

@@ -12,6 +12,7 @@ export const SYNCED_PREF_KEYS = Object.freeze([
   'dsh-tweakeroo:smooth-stream',
   'dsh-tweakeroo:paste-dock',
   'dsh-tweakeroo:effort-slider',
+  'dsh-tweakeroo:model-groups',
   'dsh-tweakeroo:notify-sound',
   'dsh-tweakeroo:prompt-polish',
   'dsh-tweakeroo:prompt-presets',
@@ -62,6 +63,12 @@ function isAllDefaultPrefSnapshot(key, rawValue) {
       return parsed.enabled !== true
         && (!Array.isArray(parsed.customPresets) || parsed.customPresets.length === 0)
         && (!Array.isArray(parsed.pinnedIds) || parsed.pinnedIds.length === 0)
+    }
+    if (key === 'dsh-tweakeroo:model-groups') {
+      return parsed.enabled !== true
+        && (!Array.isArray(parsed.favorites) || parsed.favorites.length === 0)
+        && (!Array.isArray(parsed.expandedGroups) || parsed.expandedGroups.length === 0)
+        && (!Array.isArray(parsed.collapsedGroups) || parsed.collapsedGroups.length === 0)
     }
     if (typeof parsed.enabled === 'boolean') {
       return parsed.enabled !== true

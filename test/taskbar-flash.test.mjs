@@ -39,6 +39,40 @@ test('taskbar flashes independently, only on background event transitions', () =
   dispose()
 })
 
+test('only main completions alert, while child approvals and questions still notify', () => {
+  const store = createNotifySoundStore()
+  store.update({ turnCompleteNotify: 'always', turnCompleteFlash: true, soundTurnComplete: 'chime', approvalNotify: 'always', questionNotify: 'always' })
+  const byId = Object.fromEntries(['user', 'subagent', 'side'].map(origin => [origin, { origin, running: true }]))
+  const statuses = new Map()
+  let listChanged, statusChanged, remoteStatus
+  const seen = []
+  const dispose = installNotifySoundEngine({
+    sessions: { list: { getSnapshot: () => ({ byId }), subscribe(fn) { listChanged = fn; return () => {} } } },
+    uiSession: { sessionStatus: { getSnapshot: () => statuses, subscribe(fn) { statusChanged = fn; return () => {} } } },
+    inject(keys, fn) {
+      if (keys.includes('remote')) fn({ remote: { $on(event, cb) { remoteStatus = cb; return () => {} } } })
+      return () => {}
+    },
+  }, store, {
+    isUnfocused: () => true, flashTaskbar: e => seen.push(e), playSound: id => seen.push(id),
+    sendNotification: n => seen.push(n.sessionId),
+  })
+  byId.side.running = false
+  listChanged()
+  statuses.set('subagent', { running: false, pendingInteraction: { kind: 'approval', key: 'a' } })
+  statusChanged()
+  statuses.set('subagent', { running: false, pendingInteraction: { kind: 'user-question', key: 'q' } })
+  statusChanged()
+  remoteStatus('subagent', true)
+  remoteStatus('subagent', false)
+  remoteStatus('removed', true)
+  remoteStatus('removed', false)
+  assert.deepEqual(seen, ['subagent', 'subagent'])
+  remoteStatus('user', false)
+  assert.deepEqual(seen.slice(2), ['turnComplete', 'user', 'chime'])
+  dispose()
+})
+
 test('only Windows Desktop exposes the controls and native requests use numeric process IDs', () => {
   const win = { navigator: { platform: 'Win32' } }
   assert.equal(supportsTaskbarFlash(win), false)

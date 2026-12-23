@@ -168,10 +168,63 @@ function composerDemoPaste(stage, en) {
   }
 }
 
+function composerDemoModelGroups(stage, en) {
+  const card = composerDemoPart(
+    stage,
+    'position:absolute;left:54px;right:54px;top:10px;bottom:10px;padding:6px;border-radius:12px;border:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.22));background:var(--dsw-alias-bg-layer-2,var(--ds-surface-card,rgba(128,128,128,.06)));display:flex;flex-direction:column;gap:3px;overflow:hidden',
+  )
+  const favWrap = composerDemoPart(card, 'display:flex;flex-direction:column;gap:2px;padding-bottom:4px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16))')
+  const favHead = composerDemoPart(favWrap, 'display:flex;align-items:center;gap:5px;padding:2px 6px;font-size:11px;font-weight:600;color:var(--dsw-alias-label-primary,inherit)')
+  composerDemoPart(favHead, 'color:#f59e0b;font-size:11px', '★')
+  composerDemoPart(favHead, 'flex:1', en ? 'Favorites' : '收藏')
+  const favCount = composerDemoPart(favHead, 'font-size:10px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));color:var(--dsw-alias-label-tertiary,inherit)', '1')
+  const favRow = composerDemoPart(favWrap, 'display:flex;align-items:center;gap:5px;padding:3px 6px 3px 16px;border-radius:6px;font-size:11.5px;border-left:1.5px solid rgba(245,158,11,.45);margin-left:8px', 'DeepSeek-V4-Pro')
+  composerDemoPart(favRow, 'margin-left:auto;color:#f59e0b;font-size:11px', '★')
+
+  const g1 = composerDemoPart(card, 'display:flex;flex-direction:column;gap:2px')
+  const g1Head = composerDemoPart(g1, 'display:flex;align-items:center;gap:5px;padding:3px 6px;border-radius:6px;font-size:11px;font-weight:500;color:var(--dsw-alias-label-secondary,inherit)')
+  const g1Caret = composerDemoPart(g1Head, 'display:inline-block;font-size:10px', '▸')
+  composerDemoPart(g1Head, 'flex:1', en ? 'DeepSeek Account' : 'DeepSeek 账号')
+  composerDemoPart(g1Head, 'font-size:10px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));color:var(--dsw-alias-label-tertiary,inherit)', '2')
+  const g1Items = composerDemoPart(g1, 'display:flex;flex-direction:column;gap:1px;padding-left:14px;border-left:1.5px solid var(--dsw-alias-border-l1,rgba(128,128,128,.22));margin-left:8px;overflow:hidden')
+  const g1Row = composerDemoPart(g1Items, 'display:flex;align-items:center;padding:2px 6px;border-radius:5px;font-size:11.5px', 'DeepSeek-V4.1-Flash')
+  const g1Star = composerDemoPart(g1Row, 'margin-left:auto;font-size:11px', '☆')
+
+  const g2 = composerDemoPart(card, 'display:flex;flex-direction:column;gap:2px')
+  const g2Head = composerDemoPart(g2, 'display:flex;align-items:center;gap:5px;padding:3px 6px;border-radius:6px;font-size:11px;font-weight:500;color:var(--dsw-alias-label-primary,inherit)')
+  composerDemoPart(g2Head, 'display:inline-block;font-size:10px;transform:rotate(90deg)', '▸')
+  composerDemoPart(g2Head, 'flex:1', 'Antigravity (agy CLI)')
+  composerDemoPart(g2Head, 'width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-state-business-primary,#4d6bfe)')
+  composerDemoPart(g2Head, 'font-size:10px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));color:var(--dsw-alias-label-tertiary,inherit)', '3')
+  const g2Row = composerDemoPart(g2, 'display:flex;align-items:center;padding:2px 6px 2px 14px;margin-left:8px;border-left:1.5px solid var(--dsw-alias-state-business-primary,#4d6bfe);border-radius:5px;font-size:11.5px;background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.1))', 'Gemini Neon')
+  composerDemoPart(g2Row, 'margin-left:auto;font-size:11px', '✓')
+
+  const pointer = demoPointer(stage)
+  return (p) => {
+    const open = composerDemoEase(p, 0.24, 0.36)
+    const starred = p >= 0.64
+    g1Caret.style.transform = `rotate(${90 * open}deg)`
+    g1Items.style.maxHeight = `${Math.round(28 * open)}px`
+    g1Items.style.opacity = String(open)
+    g1Star.textContent = starred ? '★' : '☆'
+    g1Star.style.color = starred ? '#f59e0b' : 'var(--dsw-alias-label-tertiary,inherit)'
+    favCount.textContent = starred ? '2' : '1'
+    favWrap.style.opacity = starred ? '1' : '0.92'
+    const moveToHead = composerDemoEase(p, 0.08, 0.22)
+    const moveToStar = composerDemoEase(p, 0.44, 0.58)
+    const x = 230 - 95 * moveToHead + 138 * moveToStar
+    const y = 135 - 52 * moveToHead + 22 * moveToStar
+    const press = Math.max(0, 1 - Math.min(Math.abs(p - 0.24), Math.abs(p - 0.62)) / 0.04)
+    pointer(x, y, press, moveToHead - composerDemoEase(p, 0.76, 0.86))
+  }
+}
+
 export function createComposerScene(root, id, en) {
   const stage = composerDemoPart(root, 'position:absolute;inset:0;pointer-events:none;user-select:none')
   stage.setAttribute('aria-hidden', 'true')
-  const seek = id === 'paste-dock' ? composerDemoPaste(stage, en) : composerDemoRail(stage, en)
+  const seek = id === 'paste-dock'
+    ? composerDemoPaste(stage, en)
+    : (id === 'model-groups' ? composerDemoModelGroups(stage, en) : composerDemoRail(stage, en))
   seek(0)
   return { seek, destroy: () => stage.remove() }
 }

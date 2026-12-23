@@ -11,7 +11,7 @@ import { bindLocale, t } from '../src/client/core/i18n.js'
 
 test('every General root has one demo in both languages; child rows have none', () => {
   const expected = SETTINGS_SEARCH_INDEX.filter(item => item.tab === 'general' && !item.group).map(item => item.id).sort()
-  assert.equal(expected.length, 25)
+  assert.equal(expected.length, 26)
   assert.deepEqual(Object.keys(FEATURE_SCENES).sort(), [...expected, 'taskbar-badge'].sort())
   const R = { ...createFakeReact(), useId: () => 'demo-id', useLayoutEffect() {} }
   const ui = createBasicPrimitives(R)
@@ -122,6 +122,7 @@ test('new General scenes animate offline, rewind cleanly and leave a legible red
     ['instructions', '已保存', 'Saved'],
     ['archive-cleaner', '已清理 1 个归档', '1 archive removed'],
     ['taskbar-badge', '等待权限批准', 'Approval needed'],
+    ['model-groups', '★', '★'],
   ]
   function visible(node) {
     if (node.style.opacity === '0') return ''

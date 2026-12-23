@@ -9,6 +9,7 @@ const DEMO_LOOP_MS = 2500
 
 export const FEATURE_SCENES = Object.freeze({
   'effort-slider': createEffectsScene,
+  'model-groups': createComposerScene,
   'smooth-stream': createEffectsScene,
   'paste-dock': createComposerScene,
   'attach-cards': createComposerScene,

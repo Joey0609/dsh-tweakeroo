@@ -53,7 +53,7 @@ export function getTempDirButtonStates({ dirInput, currentDir, defaultDir, dirSa
   }
 }
 
-export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteStore, effortStore, polishStore, presetsStore) {
+export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteStore, effortStore, polishStore, presetsStore, modelGroupsStore) {
   const h = R.createElement
   const { SettingCard, SettingRow, Divider, ToggleSwitch, SegmentedControl, ActionButton, ExpandableCard, SelectDropdown } = ui
   const SmoothStreamCard = createSmoothStreamCard(R, ui, smoothStore)
@@ -76,6 +76,9 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
     const effortState = effortStore && typeof R.useSyncExternalStore === 'function'
       ? R.useSyncExternalStore(effortStore.subscribe, effortStore.getSnapshot)
       : (effortStore ? effortStore.getSnapshot() : { enabled: false, style: 'codex', knobShape: 'pill', accent: 'violet', starfield: true })
+    const modelGroupsState = modelGroupsStore && typeof R.useSyncExternalStore === 'function'
+      ? R.useSyncExternalStore(modelGroupsStore.subscribe, modelGroupsStore.getSnapshot)
+      : (modelGroupsStore ? modelGroupsStore.getSnapshot() : { enabled: false, showFavorites: true, rememberState: true, favorites: [], expandedGroups: [], collapsedGroups: [] })
 
     const [starting, setStarting] = R.useState(false)
     const [dirInput, setDirInput] = R.useState('')
@@ -533,6 +536,51 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
             checked: effortState.starfield !== false,
             ariaLabel: t('general.effort.starfield'),
             onChange: (starfield) => effortStore?.update({ starfield }),
+          }),
+        }),
+      ),
+
+      // Card 5.5: Model Groups & Favorites (standalone expandable card)
+      h(
+        ExpandableCard,
+        {
+          disclosure: disclose('model-groups'),
+          title: t('general.modelGroups.title'),
+          description: t('general.modelGroups.desc'),
+          checked: modelGroupsState.enabled === true,
+          onChange: (enabled) => modelGroupsStore?.update({ enabled }),
+        },
+        h(Divider),
+        h(SettingRow, {
+          title: t('general.modelGroups.favorites'),
+          description: t('general.modelGroups.favoritesDesc'),
+          control: h(ToggleSwitch, {
+            checked: modelGroupsState.showFavorites !== false,
+            ariaLabel: t('general.modelGroups.favorites'),
+            onChange: (showFavorites) => modelGroupsStore?.update({ showFavorites }),
+          }),
+        }),
+        h(Divider),
+        h(SettingRow, {
+          title: t('general.modelGroups.remember'),
+          description: t('general.modelGroups.rememberDesc'),
+          control: h(ToggleSwitch, {
+            checked: modelGroupsState.rememberState !== false,
+            ariaLabel: t('general.modelGroups.remember'),
+            onChange: (rememberState) => modelGroupsStore?.update({ rememberState }),
+          }),
+        }),
+        h(Divider),
+        h(SettingRow, {
+          title: t('general.modelGroups.resetStates'),
+          description: t('general.modelGroups.resetStatesDesc', {
+            saved: (modelGroupsState.expandedGroups?.length || 0) + (modelGroupsState.collapsedGroups?.length || 0),
+            favs: modelGroupsState.favorites?.length || 0,
+          }),
+          control: h(ActionButton, {
+            label: t('general.modelGroups.resetStatesBtn'),
+            disabled: ((modelGroupsState.expandedGroups?.length || 0) + (modelGroupsState.collapsedGroups?.length || 0)) === 0,
+            onClick: () => modelGroupsStore?.resetGroupStates?.(),
           }),
         }),
       ),
