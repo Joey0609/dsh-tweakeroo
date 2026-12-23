@@ -35,12 +35,12 @@
 
 <table>
 <tr>
-  <td width="50%" align="center"><strong>工作区按最新会话排序</strong><br><img src="./assets/demos/sort-recency.gif" alt="工作区按最新会话排序演示" width="540"></td>
-  <td width="50%" align="center"><strong>运行中的工作区优先</strong><br><img src="./assets/demos/sort-running.gif" alt="运行中的工作区优先演示" width="540"></td>
+  <td width="50%" align="center"><strong>工作区按最新会话排序</strong><br><img src="./assets/demos/sort-recency.gif" alt="工作区按最新会话排序演示" width="360"></td>
+  <td width="50%" align="center"><strong>运行中的工作区优先</strong><br><img src="./assets/demos/sort-running.gif" alt="运行中的工作区优先演示" width="360"></td>
 </tr>
 <tr>
-  <td width="50%" align="center"><strong>工作区文件夹置顶按钮</strong><br><img src="./assets/demos/folder-pin.gif" alt="工作区文件夹置顶按钮演示" width="540"></td>
-  <td width="50%" align="center"><strong>无预设工作区启动对话</strong><br><img src="./assets/demos/temp-workspace.gif" alt="无预设工作区启动对话演示" width="540"></td>
+  <td width="50%" align="center"><strong>工作区文件夹置顶按钮</strong><br><img src="./assets/demos/folder-pin.gif" alt="工作区文件夹置顶按钮演示" width="360"></td>
+  <td width="50%" align="center"><strong>无预设工作区启动对话</strong><br><img src="./assets/demos/temp-workspace.gif" alt="无预设工作区启动对话演示" width="360"></td>
 </tr>
 </table>
 
@@ -51,12 +51,12 @@
 
 <table>
 <tr>
-  <td width="50%" align="center"><strong>增强会话搜索</strong><br><img src="./assets/demos/session-search.gif" alt="增强会话搜索演示" width="540"></td>
-  <td width="50%" align="center"><strong>会话内快速搜索</strong><br><img src="./assets/demos/session-find.gif" alt="会话内快速搜索演示" width="540"></td>
+  <td width="50%" align="center"><strong>增强会话搜索</strong><br><img src="./assets/demos/session-search.gif" alt="增强会话搜索演示" width="360"></td>
+  <td width="50%" align="center"><strong>会话内快速搜索</strong><br><img src="./assets/demos/session-find.gif" alt="会话内快速搜索演示" width="360"></td>
 </tr>
 <tr>
-  <td width="50%" align="center"><strong>侧边栏已归档会话增加永久删除选项</strong><br><img src="./assets/demos/archive-delete.gif" alt="侧边栏已归档会话增加永久删除选项演示" width="540"></td>
-  <td width="50%" align="center"><strong>归档会话自动清理</strong><br><img src="./assets/demos/archive-cleaner.gif" alt="归档会话自动清理演示" width="540"></td>
+  <td width="50%" align="center"><strong>侧边栏已归档会话增加永久删除选项</strong><br><img src="./assets/demos/archive-delete.gif" alt="侧边栏已归档会话增加永久删除选项演示" width="360"></td>
+  <td width="50%" align="center"><strong>归档会话自动清理</strong><br><img src="./assets/demos/archive-cleaner.gif" alt="归档会话自动清理演示" width="360"></td>
 </tr>
 </table>
 
@@ -67,16 +67,16 @@
 
 <table>
 <tr>
-  <td width="50%" align="center"><strong>智能列表续写</strong><br><img src="./assets/demos/smart-list.gif" alt="智能列表续写演示" width="540"></td>
-  <td width="50%" align="center"><strong>交换发送和换行快捷键</strong><br><img src="./assets/demos/enter-newline.gif" alt="交换发送和换行快捷键演示" width="540"></td>
+  <td width="50%" align="center"><strong>智能列表续写</strong><br><img src="./assets/demos/smart-list.gif" alt="智能列表续写演示" width="360"></td>
+  <td width="50%" align="center"><strong>交换发送和换行快捷键</strong><br><img src="./assets/demos/enter-newline.gif" alt="交换发送和换行快捷键演示" width="360"></td>
 </tr>
 <tr>
-  <td width="50%" align="center"><strong>输入框回形针上传按钮</strong><br><img src="./assets/demos/quick-attach.gif" alt="输入框回形针上传按钮演示" width="540"></td>
-  <td width="50%" align="center"><strong>文件引用转附件卡片</strong><br><img src="./assets/demos/attach-cards.gif" alt="文件引用转附件卡片演示" width="540"></td>
+  <td width="50%" align="center"><strong>输入框回形针上传按钮</strong><br><img src="./assets/demos/quick-attach.gif" alt="输入框回形针上传按钮演示" width="360"></td>
+  <td width="50%" align="center"><strong>文件引用转附件卡片</strong><br><img src="./assets/demos/attach-cards.gif" alt="文件引用转附件卡片演示" width="360"></td>
 </tr>
 <tr>
-  <td width="50%" align="center"><strong>大段粘贴转附件</strong><br><img src="./assets/demos/paste-dock.gif" alt="大段粘贴转附件演示" width="540"></td>
-  <td width="50%" align="center"><strong>编辑 AGENTS.md</strong><br><img src="./assets/demos/instructions.gif" alt="编辑 AGENTS.md演示" width="540"></td>
+  <td width="50%" align="center"><strong>大段粘贴转附件</strong><br><img src="./assets/demos/paste-dock.gif" alt="大段粘贴转附件演示" width="360"></td>
+  <td width="50%" align="center"><strong>编辑 AGENTS.md</strong><br><img src="./assets/demos/instructions.gif" alt="编辑 AGENTS.md演示" width="360"></td>
 </tr>
 </table>
 
@@ -87,12 +87,12 @@
 
 <table>
 <tr>
-  <td width="50%" align="center"><strong>提示词预设</strong><br><img src="./assets/demos/prompt-presets.gif" alt="提示词预设演示" width="540"></td>
-  <td width="50%" align="center"><strong>提示词润色</strong><br><img src="./assets/demos/prompt-polish.gif" alt="提示词润色演示" width="540"></td>
+  <td width="50%" align="center"><strong>提示词预设</strong><br><img src="./assets/demos/prompt-presets.gif" alt="提示词预设演示" width="360"></td>
+  <td width="50%" align="center"><strong>提示词润色</strong><br><img src="./assets/demos/prompt-polish.gif" alt="提示词润色演示" width="360"></td>
 </tr>
 <tr>
-  <td width="50%" align="center"><strong>智能追问建议</strong><br><img src="./assets/demos/followup-suggestions.gif" alt="智能追问建议演示" width="540"></td>
-  <td width="50%" align="center"><strong>划词追问</strong><br><img src="./assets/demos/selection-followup.gif" alt="划词追问演示" width="540"></td>
+  <td width="50%" align="center"><strong>智能追问建议</strong><br><img src="./assets/demos/followup-suggestions.gif" alt="智能追问建议演示" width="360"></td>
+  <td width="50%" align="center"><strong>划词追问</strong><br><img src="./assets/demos/selection-followup.gif" alt="划词追问演示" width="360"></td>
 </tr>
 </table>
 
@@ -103,12 +103,12 @@
 
 <table>
 <tr>
-  <td width="50%" align="center"><strong>模型列表折叠分组与收藏</strong><br><img src="./assets/demos/model-groups.gif" alt="模型列表折叠分组与收藏演示" width="540"></td>
-  <td width="50%" align="center"><strong>推理等级连续滑条</strong><br><img src="./assets/demos/effort-slider.gif" alt="推理等级连续滑条演示" width="540"></td>
+  <td width="50%" align="center"><strong>模型列表折叠分组与收藏</strong><br><img src="./assets/demos/model-groups.gif" alt="模型列表折叠分组与收藏演示" width="360"></td>
+  <td width="50%" align="center"><strong>推理等级连续滑条</strong><br><img src="./assets/demos/effort-slider.gif" alt="推理等级连续滑条演示" width="360"></td>
 </tr>
 <tr>
-  <td width="50%" align="center"><strong>丝滑流式输出</strong><br><img src="./assets/demos/smooth-stream.gif" alt="丝滑流式输出演示" width="540"></td>
-  <td width="50%" align="center"><strong>缓存命中率精度</strong><br><img src="./assets/demos/cache-hit.gif" alt="缓存命中率精度演示" width="540"></td>
+  <td width="50%" align="center"><strong>丝滑流式输出</strong><br><img src="./assets/demos/smooth-stream.gif" alt="丝滑流式输出演示" width="360"></td>
+  <td width="50%" align="center"><strong>缓存命中率精度</strong><br><img src="./assets/demos/cache-hit.gif" alt="缓存命中率精度演示" width="360"></td>
 </tr>
 </table>
 
@@ -119,12 +119,12 @@
 
 <table>
 <tr>
-  <td width="50%" align="center"><strong>移除启用完全权限提示</strong><br><img src="./assets/demos/full-access.gif" alt="移除启用完全权限提示演示" width="540"></td>
-  <td width="50%" align="center"><strong>连接器状态与日志</strong><br><img src="./assets/demos/connector-monitor.gif" alt="连接器状态与日志演示" width="540"></td>
+  <td width="50%" align="center"><strong>移除启用完全权限提示</strong><br><img src="./assets/demos/full-access.gif" alt="移除启用完全权限提示演示" width="360"></td>
+  <td width="50%" align="center"><strong>连接器状态与日志</strong><br><img src="./assets/demos/connector-monitor.gif" alt="连接器状态与日志演示" width="360"></td>
 </tr>
 <tr>
-  <td width="50%" align="center"><strong>局域网访问</strong><br><img src="./assets/demos/lan-access.gif" alt="局域网访问演示" width="540"></td>
-  <td width="50%" align="center"><strong>磁盘空间分析（示意）</strong><br><img src="./assets/demos/storage.gif" alt="磁盘空间分析演示" width="540"></td>
+  <td width="50%" align="center"><strong>局域网访问</strong><br><img src="./assets/demos/lan-access.gif" alt="局域网访问演示" width="360"></td>
+  <td width="50%" align="center"><strong>磁盘空间分析（示意）</strong><br><img src="./assets/demos/storage.gif" alt="磁盘空间分析演示" width="360"></td>
 </tr>
 </table>
 
@@ -135,12 +135,12 @@
 
 <table>
 <tr>
-  <td width="50%" align="center"><strong>桌面通知（示意）</strong><br><img src="./assets/demos/desktop.gif" alt="桌面通知演示" width="540"></td>
-  <td width="50%" align="center"><strong>任务栏未读数量角标</strong><br><img src="./assets/demos/taskbar-badge.gif" alt="任务栏未读数量角标演示" width="540"></td>
+  <td width="50%" align="center"><strong>桌面通知（示意）</strong><br><img src="./assets/demos/desktop.gif" alt="桌面通知演示" width="360"></td>
+  <td width="50%" align="center"><strong>任务栏未读数量角标</strong><br><img src="./assets/demos/taskbar-badge.gif" alt="任务栏未读数量角标演示" width="360"></td>
 </tr>
 <tr>
-  <td width="50%" align="center"><strong>后台任务栏闪烁（示意）</strong><br><img src="./assets/demos/flash.gif" alt="后台任务栏闪烁演示" width="540"></td>
-  <td width="50%" align="center"><strong>提示音与自定义音频库（示意）</strong><br><img src="./assets/demos/sound.gif" alt="提示音与自定义音频库演示" width="540"></td>
+  <td width="50%" align="center"><strong>后台任务栏闪烁（示意）</strong><br><img src="./assets/demos/flash.gif" alt="后台任务栏闪烁演示" width="360"></td>
+  <td width="50%" align="center"><strong>提示音与自定义音频库（示意）</strong><br><img src="./assets/demos/sound.gif" alt="提示音与自定义音频库演示" width="360"></td>
 </tr>
 </table>
 
@@ -151,8 +151,8 @@
 
 <table>
 <tr>
-  <td width="50%" align="center"><strong>时间上下文控制</strong><br><img src="./assets/demos/time-context.gif" alt="时间上下文控制演示" width="540"></td>
-  <td width="50%" align="center"><strong>设置项实时搜索（示意）</strong><br><img src="./assets/demos/settings.gif" alt="设置项实时搜索演示" width="540"></td>
+  <td width="50%" align="center"><strong>时间上下文控制</strong><br><img src="./assets/demos/time-context.gif" alt="时间上下文控制演示" width="360"></td>
+  <td width="50%" align="center"><strong>设置项实时搜索（示意）</strong><br><img src="./assets/demos/settings.gif" alt="设置项实时搜索演示" width="360"></td>
 </tr>
 </table>
 
