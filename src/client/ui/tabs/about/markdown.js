@@ -266,6 +266,28 @@ export function RefreshIcon(R, spinning) {
   )
 }
 
+export function DownloadIcon(R) {
+  const h = R.createElement
+  return h(
+    'svg',
+    {
+      width: 14,
+      height: 14,
+      viewBox: '0 0 16 16',
+      fill: 'none',
+      'aria-hidden': 'true',
+      style: { display: 'block', flexShrink: 0 },
+    },
+    h('path', {
+      d: 'M8 2.5v7.25m0 0L5.25 7M8 9.75L10.75 7M2.75 11.25v1.25a1 1 0 0 0 1 1h8.5a1 1 0 0 0 1-1v-1.25',
+      stroke: 'currentColor',
+      strokeWidth: 1.5,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+    }),
+  )
+}
+
 export function ExternalArrowIcon(R) {
   const h = R.createElement
   return h(

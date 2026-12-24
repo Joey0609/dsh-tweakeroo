@@ -33,6 +33,7 @@ const CLIENT_MODULES = [
   'src/client/features/workspace/archive-delete.js',
   'src/client/features/composer/quick-attach.js',
   'src/client/features/composer/smart-list.js',
+  'src/client/features/composer/easter-eggs.js',
   'src/client/features/composer/cache-hit.js',
   'src/client/features/composer/full-access.js',
   'src/client/features/composer/attachment-cards.js',

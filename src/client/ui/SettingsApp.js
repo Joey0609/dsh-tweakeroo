@@ -25,6 +25,7 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
   { id: 'quick-attach', tab: 'general', titleKey: 'general.quickAttach.title', descKey: 'general.quickAttach.desc', keywords: 'upload file attach paperclip image composer 上传 文件 附件 回形针 图片 输入框 按钮' },
   { id: 'enter-newline', tab: 'general', titleKey: 'general.enterForNewline.title', descKey: 'general.enterForNewline.desc', keywords: 'enter shift+enter newline send swap shortcut 回车 换行 发送 提交 交换 快捷键 输入框' },
   { id: 'smart-list', tab: 'general', titleKey: 'general.smartList.title', descKey: 'general.smartList.desc', keywords: 'smart list auto numbering bullets markdown composer shift+enter 输入框 列表 自动续号 编号 序号 项目符号 换行' },
+  { id: 'easter-eggs', tab: 'general', titleKey: 'general.easterEggs.title', descKey: 'general.easterEggs.desc', keywords: 'easter egg swarm it zerg it megacook animation composer 彩蛋 动效 特效 输入框 动画 趣味' },
   { id: 'archive-delete', tab: 'general', titleKey: 'general.archiveDelete.title', descKey: 'general.archiveDelete.desc', keywords: 'sidebar permanently delete archived session 左侧边栏 已归档 会话 永久删除 垃圾桶' },
   { id: 'cache-hit', tab: 'general', titleKey: 'general.cacheHit.title', descKey: 'general.cacheHit.desc', keywords: 'cache hit rate percentage tokens precision 缓存 命中率 百分比 精度 两位小数 统计' },
   { id: 'connector-monitor', tab: 'general', titleKey: 'general.connectorMonitor.title', descKey: 'general.connectorMonitor.desc', keywords: 'mcp connector status logs terminal server plugin 连接器 状态 日志 运行 终端 服务器 插件' },

@@ -219,12 +219,59 @@ function composerDemoModelGroups(stage, en) {
   }
 }
 
+function composerDemoEasterEggs(stage) {
+  const doc = stage.ownerDocument
+  const box = composerDemoPart(stage, 'position:absolute;left:22px;right:22px;top:64px;height:52px;padding:0 16px;display:flex;align-items:center;border-radius:14px;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.3));background:var(--dsw-specific-input-major,transparent);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:17px;font-weight:500;letter-spacing:.02em')
+  const word = 'swarm it'
+  const chars = [...word].map((ch) => composerDemoPart(box, `display:inline-block;${ch === ' ' ? 'width:9px;' : ''}opacity:0`, ch))
+  const caret = composerDemoPart(box, 'width:2px;height:20px;margin-left:1px;border-radius:1px;background:var(--dsw-alias-state-business-primary,#4d6bfe)')
+  const nonSpaces = [0, 1, 2, 3, 4, 6, 7]
+  const pointers = nonSpaces.map((ci, idx) => {
+    const wrap = composerDemoPart(stage, 'position:absolute;width:13px;height:15px;opacity:0')
+    const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('viewBox', '0 0 14 16')
+    svg.style.cssText = 'display:block;width:13px;height:15px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.25))'
+    const path = doc.createElementNS(svg.namespaceURI, 'path')
+    path.setAttribute('d', 'M1.5 1.2L1.8 13.4L5.2 10.3L7.5 14.8L9.6 13.7L7.3 9.2L12.1 8.8L1.5 1.2Z')
+    path.setAttribute('fill', ci < 5 ? '#2563eb' : '#4d6bfe')
+    path.setAttribute('stroke', '#ffffff')
+    path.setAttribute('stroke-width', '1.2')
+    svg.appendChild(path)
+    wrap.appendChild(svg)
+    const tx = 44 + ci * 11
+    const ty = 92
+    const angle = ((idx / nonSpaces.length) * Math.PI * 1.3) - Math.PI * 0.8
+    return { wrap, tx, ty, dx: Math.cos(angle) * 28, dy: Math.sin(angle) * 24 - 12, idx }
+  })
+  return (p) => {
+    const typed = Math.min(word.length, Math.floor(composerDemoEase(p, 0.04, 0.36) * (word.length + 0.01)))
+    chars.forEach((el, i) => {
+      el.style.opacity = i < typed ? '1' : '0'
+    })
+    caret.style.opacity = p < 0.9 ? '1' : '0.35'
+    for (const pt of pointers) {
+      const start = 0.38 + pt.idx * 0.025
+      const arrive = composerDemoEase(p, start, start + 0.14)
+      const leave = composerDemoEase(p, start + 0.24, start + 0.38)
+      const press = Math.max(0, 1 - Math.abs(p - (start + 0.17)) / 0.04)
+      const x = pt.tx + pt.dx * (1 - arrive) - pt.dx * 0.2 * leave
+      const y = pt.ty + pt.dy * (1 - arrive) - 14 * leave + press * 2
+      pt.wrap.style.left = `${x}px`
+      pt.wrap.style.top = `${y}px`
+      pt.wrap.style.opacity = String(Math.max(0, arrive - leave))
+      pt.wrap.style.transform = `scale(${0.75 + 0.25 * arrive - 0.12 * press})`
+    }
+  }
+}
+
 export function createComposerScene(root, id, en) {
   const stage = composerDemoPart(root, 'position:absolute;inset:0;pointer-events:none;user-select:none')
   stage.setAttribute('aria-hidden', 'true')
   const seek = id === 'paste-dock'
     ? composerDemoPaste(stage, en)
-    : (id === 'model-groups' ? composerDemoModelGroups(stage, en) : composerDemoRail(stage, en))
+    : (id === 'model-groups'
+      ? composerDemoModelGroups(stage, en)
+      : (id === 'easter-eggs' ? composerDemoEasterEggs(stage) : composerDemoRail(stage, en)))
   seek(0)
   return { seek, destroy: () => stage.remove() }
 }

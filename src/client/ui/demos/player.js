@@ -13,6 +13,7 @@ export const FEATURE_SCENES = Object.freeze({
   'smooth-stream': createEffectsScene,
   'paste-dock': createComposerScene,
   'attach-cards': createComposerScene,
+  'easter-eggs': createComposerScene,
   'prompt-presets': createPromptsScene,
   'prompt-polish': createPromptsScene,
   'sort-recency': createWorkspaceScene,

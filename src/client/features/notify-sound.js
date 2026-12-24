@@ -193,9 +193,9 @@ export function classifyPendingInteraction(interaction) {
   return null
 }
 
-function resolveViewingMainSessionId(byId) {
-  if (!byId || typeof byId !== 'object') return null
-  let session = Object.values(byId).find((row) => (row?.retainedBy?.mainView ?? 0) > 0)
+function resolveMainSessionId(byId, sessionId) {
+  if (!sessionId || !byId || typeof byId !== 'object') return sessionId ?? null
+  let session = byId[sessionId]
   const seen = new Set()
   while (
     session
@@ -208,7 +208,13 @@ function resolveViewingMainSessionId(byId) {
     if (parent === undefined) break
     session = parent
   }
-  return session?.id ?? null
+  return session?.id ?? sessionId
+}
+
+function resolveViewingMainSessionId(byId) {
+  if (!byId || typeof byId !== 'object') return null
+  const session = Object.values(byId).find((row) => (row?.retainedBy?.mainView ?? 0) > 0)
+  return session ? resolveMainSessionId(byId, session.id) : null
 }
 
 /**
@@ -388,20 +394,40 @@ export function isWindowUnfocused() {
   return false
 }
 
-export function sendDesktopNotification({ title, body, sessionId, ctx }) {
+const activeNotifications = new Set()
+
+function openSessionFromNotification(ctx, sessionId, uiWorkspaceOverride = null) {
+  if (!sessionId) return false
+  const byId = serviceOf(ctx, 'sessions')?.list?.getSnapshot?.()?.byId
+  const targetId = resolveMainSessionId(byId, sessionId)
+  const uiWorkspace = uiWorkspaceOverride ?? serviceOf(ctx, 'uiWorkspace')
+  if (uiWorkspace && typeof uiWorkspace.openSession === 'function') {
+    try {
+      uiWorkspace.openSession(targetId)
+      return true
+    } catch { /* ignore */ }
+  }
+  return false
+}
+
+export function sendDesktopNotification({ title, body, sessionId, ctx, uiWorkspace = null, onClick = null }) {
   if (typeof Notification === 'undefined') return false
   if (Notification.permission !== 'granted') return false
   try {
     const n = new Notification(title, { body, silent: true })
+    activeNotifications.add(n)
+    const release = () => { activeNotifications.delete(n) }
+    n.onclose = release
+    n.onerror = release
     n.onclick = () => {
+      release()
       try { window.focus?.() } catch { /* ignore */ }
-      if (sessionId) {
-        const uiWorkspace = serviceOf(ctx, 'uiWorkspace')
-        if (uiWorkspace && typeof uiWorkspace.openSession === 'function') {
-          try { uiWorkspace.openSession(sessionId) } catch { /* ignore */ }
-        }
+      if (typeof onClick === 'function') {
+        try { onClick(sessionId) } catch { /* ignore */ }
+      } else {
+        openSessionFromNotification(ctx, sessionId, uiWorkspace)
       }
-      try { n.close() } catch { /* ignore */ }
+      try { n.close?.() } catch { /* ignore */ }
     }
     return true
   } catch {
@@ -437,6 +463,7 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
   }
 
   let statusSource = resolveUiSessionStatus(ctx)
+  let uiWorkspaceSource = serviceOf(ctx, 'uiWorkspace') ?? null
 
   const playFn = typeof hooks.playSound === 'function' ? hooks.playSound : playNotificationSound
   const notifyFn = typeof hooks.sendNotification === 'function' ? hooks.sendNotification : sendDesktopNotification
@@ -545,6 +572,8 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
         body: t(bodyKey, { session: sTitle }),
         sessionId,
         ctx,
+        uiWorkspace: uiWorkspaceSource,
+        onClick: (id) => openSessionFromNotification(ctx, id, uiWorkspaceSource),
       })
     }
 
@@ -692,6 +721,20 @@ export function installNotifySoundEngine(ctx, notifyStore, hooks = {}) {
     try {
       pushDisposer(ctx.inject(['uiSession', 'uiSession.sessionStatus'], (sub) => {
         attachStatusSource(resolveUiSessionStatus(sub), sub)
+      }))
+    } catch { /* ignore */ }
+  }
+  if (!uiWorkspaceSource && typeof ctx?.inject === 'function') {
+    try {
+      pushDisposer(ctx.inject(['uiWorkspace'], (sub) => {
+        const ws = serviceOf(sub, 'uiWorkspace')
+        if (!ws || disposed) return
+        uiWorkspaceSource = ws
+        if (typeof sub?.effect === 'function') {
+          sub.effect(() => () => {
+            if (uiWorkspaceSource === ws) uiWorkspaceSource = null
+          })
+        }
       }))
     } catch { /* ignore */ }
   }

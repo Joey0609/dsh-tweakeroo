@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createNotifySoundStore, installNotifySoundEngine, supportsTaskbarFlash } from '../src/client/features/notify-sound.js'
+import { createNotifySoundStore, installNotifySoundEngine, sendDesktopNotification, supportsTaskbarFlash } from '../src/client/features/notify-sound.js'
 import { flashScript } from '../src/host/services/taskbar-flash.js'
 
 test('taskbar flashes independently, only on background event transitions', () => {
@@ -82,4 +82,69 @@ test('only Windows Desktop exposes the controls and native requests use numeric 
   assert.equal(supportsTaskbarFlash(win), false)
   assert.throws(() => flashScript('1; exit'))
   assert.match(flashScript(123), /Get-Process -Id 123\s/)
+})
+
+test('clicking a notification focuses the window and opens the main session via injected uiWorkspace', () => {
+  const prevNotification = globalThis.Notification
+  const prevWindow = globalThis.window
+  const created = []
+  const opened = []
+  let focused = 0
+
+  function FakeNotification(title, options) {
+    this.title = title
+    this.options = options
+    this.closed = false
+    this.close = () => { this.closed = true }
+    created.push(this)
+  }
+  FakeNotification.permission = 'granted'
+  globalThis.Notification = FakeNotification
+  globalThis.window = { focus: () => { focused += 1 }, addEventListener() {}, removeEventListener() {} }
+
+  try {
+    const store = createNotifySoundStore()
+    store.update({ approvalNotify: 'always', turnCompleteNotify: 'always' })
+    const byId = {
+      main: { id: 'main', origin: 'user', running: true },
+      child: { id: 'child', origin: 'subagent', parentId: 'main', running: false },
+    }
+    const statuses = new Map()
+    let statusChanged
+    let attachWorkspace
+    const ctx = {
+      sessions: { list: { getSnapshot: () => ({ byId }), subscribe: () => () => {} } },
+      uiSession: { sessionStatus: { getSnapshot: () => statuses, subscribe(fn) { statusChanged = fn; return () => {} } } },
+      inject(keys, fn) {
+        if (keys.includes('uiWorkspace')) attachWorkspace = fn
+        return () => {}
+      },
+    }
+    const dispose = installNotifySoundEngine(ctx, store, { isUnfocused: () => true })
+    assert.equal(typeof attachWorkspace, 'function')
+    attachWorkspace({ uiWorkspace: { openSession: (id) => opened.push(id) } })
+
+    statuses.set('child', { running: false, pendingInteraction: { kind: 'approval', key: 'k1' } })
+    statusChanged()
+    assert.equal(created.length, 1)
+    created[0].onclick()
+    assert.equal(focused, 1)
+    assert.equal(created[0].closed, true)
+    assert.deepEqual(opened, ['main'])
+
+    const ok = sendDesktopNotification({
+      title: 't',
+      body: 'b',
+      sessionId: 'direct',
+      ctx: { uiWorkspace: { openSession: (id) => opened.push(id) } },
+    })
+    assert.equal(ok, true)
+    created[1].onclick()
+    assert.deepEqual(opened, ['main', 'direct'])
+
+    dispose()
+  } finally {
+    globalThis.Notification = prevNotification
+    globalThis.window = prevWindow
+  }
 })

@@ -102,6 +102,7 @@ import {
 } from './features/prompts/presets-engine.js'
 import { installQuickAttachButton } from './features/composer/quick-attach.js'
 import { installSmartList } from './features/composer/smart-list.js'
+import { installComposerEasterEggs, matchComposerEasterEgg } from './features/composer/easter-eggs.js'
 import { installConnectorMonitor } from './features/connector-monitor.js'
 import { installCacheHitPrecision } from './features/composer/cache-hit.js'
 import { installSessionSearch } from './features/workspace/session-search.js'
@@ -117,6 +118,7 @@ import {
 } from './features/composer/attachment-cards.js'
 import { createSettingsPanel, filterSettingsSearch, SETTINGS_SEARCH_INDEX } from './ui/SettingsApp.js'
 import { extractLocalizedReleaseBody, parseReleaseMarkdown } from './ui/tabs/about/markdown.js'
+import { getDesktopUpdatesBridge, resolveDesktopUpdateButtonState } from './ui/tabs/about/AboutDshTab.js'
 import { normalizeDirPath, getTempDirButtonStates } from './ui/tabs/GeneralTab.js'
 
 /**
@@ -165,6 +167,7 @@ function apply(ctx) {
     const disposePresets = installPromptPresetsEngine(ctx, presetsStore)
     const disposeQuickAttach = installQuickAttachButton(ctx, settingsStore)
     const disposeSmartList = installSmartList(ctx, settingsStore)
+    const disposeEasterEggs = installComposerEasterEggs(ctx, settingsStore)
     const disposeMonitor = installConnectorMonitor(ctx, settingsStore)
     const disposeCacheHit = installCacheHitPrecision(ctx, settingsStore)
     const disposeAttachCards = installClaudeAttachmentCards(ctx, settingsStore)
@@ -175,6 +178,7 @@ function apply(ctx) {
     return () => {
       safeDispose(disposeAttachCards)
       safeDispose(disposeQuickAttach)
+      safeDispose(disposeEasterEggs)
       safeDispose(disposeSmartList)
       safeDispose(disposeMonitor)
       safeDispose(disposeCacheHit)
@@ -340,5 +344,9 @@ exports.formatAttachmentSize = formatAttachmentSize
 exports.installClaudeAttachmentCards = installClaudeAttachmentCards
 exports.extractLocalizedReleaseBody = extractLocalizedReleaseBody
 exports.parseReleaseMarkdown = parseReleaseMarkdown
+exports.getDesktopUpdatesBridge = getDesktopUpdatesBridge
+exports.resolveDesktopUpdateButtonState = resolveDesktopUpdateButtonState
+exports.matchComposerEasterEgg = matchComposerEasterEgg
+exports.installComposerEasterEggs = installComposerEasterEggs
 exports.createHostSyncedStorage = createHostSyncedStorage
 exports.SYNCED_PREF_KEYS = SYNCED_PREF_KEYS

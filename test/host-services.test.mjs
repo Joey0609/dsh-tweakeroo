@@ -955,6 +955,86 @@ test('about-dsh service caches daily GitHub releases, compares semver, parses bi
   }
 })
 
+test('about-dsh desktop (>=0.3) update bridge detection and native button state resolution', () => {
+  const clientMod = loadClientModule()
+  const { getDesktopUpdatesBridge, resolveDesktopUpdateButtonState, t } = clientMod
+
+  // Bridge detection: only protocolVersion === 1 with status/open/subscribe
+  assert.equal(getDesktopUpdatesBridge({}), null)
+  assert.equal(getDesktopUpdatesBridge({ dshDesktop: { protocolVersion: 2, updates: { status() {}, open() {}, subscribe() {} } } }), null)
+  assert.equal(getDesktopUpdatesBridge({ dshDesktop: { protocolVersion: 1, updates: { status() {} } } }), null)
+  const fakeBridge = { status() {}, open() {}, subscribe() {} }
+  assert.equal(getDesktopUpdatesBridge({ dshDesktop: { protocolVersion: 1, updates: fakeBridge } }), fakeBridge)
+
+  // Idle (no update) -> shows "检查更新" and stays clickable
+  const idle = resolveDesktopUpdateButtonState({ presentation: { phase: 'idle' }, failed: false, opening: false }, t)
+  assert.equal(idle.phase, 'idle')
+  assert.equal(idle.label, t('about.checkUpdate'))
+  assert.equal(idle.disabled, false)
+  assert.equal(idle.busy, false)
+  assert.equal(idle.error, false)
+  assert.equal(idle.updateVersion, '')
+
+  // Idle while opening -> shows checking & disabled
+  const idleOpening = resolveDesktopUpdateButtonState({ presentation: { phase: 'idle' }, failed: false, opening: true }, t)
+  assert.equal(idleOpening.label, t('about.desktop.checking'))
+  assert.equal(idleOpening.disabled, true)
+  assert.equal(idleOpening.busy, true)
+
+  // Available -> matches native ("新版本" / "Update") with version detail
+  const avail = resolveDesktopUpdateButtonState({ presentation: { phase: 'available', version: '0.3.1' }, failed: false, opening: false }, t)
+  assert.equal(avail.label, t('about.desktop.available'))
+  assert.equal(avail.disabled, false)
+  assert.equal(avail.busy, false)
+  assert.equal(avail.updateVersion, '0.3.1')
+  assert.ok(avail.detail.includes('0.3.1'))
+
+  // Downloading -> shows percent, busy=true, stays clickable (disabled=false) just like native
+  const dl = resolveDesktopUpdateButtonState({ presentation: { phase: 'downloading', version: '0.3.1', percent: 42.9 }, failed: false, opening: false }, t)
+  assert.equal(dl.label, '42%')
+  assert.equal(dl.busy, true)
+  assert.equal(dl.disabled, false)
+  assert.equal(dl.updateVersion, '0.3.1')
+  assert.ok(dl.detail.includes('42%') && dl.detail.includes('0.3.1'))
+
+  // Verifying & installing -> busy & disabled
+  const verify = resolveDesktopUpdateButtonState({ presentation: { phase: 'verifying', version: '0.3.1' }, failed: false, opening: false }, t)
+  assert.equal(verify.label, t('about.desktop.verifying'))
+  assert.equal(verify.busy, true)
+  assert.equal(verify.disabled, true)
+
+  const inst = resolveDesktopUpdateButtonState({ presentation: { phase: 'installing', version: '0.3.1' }, failed: false, opening: false }, t)
+  assert.equal(inst.label, t('about.desktop.installing'))
+  assert.equal(inst.busy, true)
+  assert.equal(inst.disabled, true)
+
+  // Ready -> "安装并重启" / "Install and Restart", clickable
+  const ready = resolveDesktopUpdateButtonState({ presentation: { phase: 'ready', version: '0.3.1' }, failed: false, opening: false }, t)
+  assert.equal(ready.label, t('about.desktop.ready'))
+  assert.equal(ready.busy, false)
+  assert.equal(ready.disabled, false)
+  assert.equal(ready.updateVersion, '0.3.1')
+
+  // Error -> "重试更新" / "Retry update", error=true, clickable
+  const err = resolveDesktopUpdateButtonState({ presentation: { phase: 'error', failure: 'download-network' }, failed: false, opening: false }, t)
+  assert.equal(err.label, t('about.desktop.retry'))
+  assert.equal(err.error, true)
+  assert.equal(err.disabled, false)
+  assert.equal(err.detail, t('about.desktop.failure.download-network'))
+
+  // Configuration error -> "配置不可用" / "Configuration unavailable", error=true
+  const cfgErr = resolveDesktopUpdateButtonState({ presentation: { phase: 'idle', configurationError: 'format' }, failed: false, opening: false }, t)
+  assert.equal(cfgErr.label, t('about.desktop.unavailable'))
+  assert.equal(cfgErr.error, true)
+  assert.equal(cfgErr.detail, t('about.desktop.config.format'))
+
+  // Bridge IPC failed -> retry
+  const ipcFail = resolveDesktopUpdateButtonState({ presentation: undefined, failed: true, opening: false }, t)
+  assert.equal(ipcFail.label, t('about.desktop.retry'))
+  assert.equal(ipcFail.error, true)
+  assert.equal(ipcFail.disabled, false)
+})
+
 test('host routes enforce JSON content-type, local-only context rules, and default-port Origin matching', async () => {
   const tempDir = mkdtempSync(join(tmpdir(), 'dsh-tweakeroo-router-p0-'))
   const settingsPath = join(tempDir, 'tweakeroo.json')

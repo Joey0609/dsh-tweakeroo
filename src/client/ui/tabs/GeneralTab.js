@@ -336,6 +336,17 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
         }),
         h(Divider),
         h(SettingRow, {
+          title: t('general.easterEggs.title'),
+          demoId: 'easter-eggs',
+          description: t('general.easterEggs.desc'),
+          control: h(ToggleSwitch, {
+            checked: state.composerEasterEggs === true,
+            ariaLabel: t('general.easterEggs.title'),
+            onChange: next => settingsStore.setSetting('composerEasterEggs', next),
+          }),
+        }),
+        h(Divider),
+        h(SettingRow, {
           title: t('general.timeCtx.title'),
           demoId: 'time-context',
           description: t('general.timeCtx.desc'),

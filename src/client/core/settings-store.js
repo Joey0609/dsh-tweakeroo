@@ -35,6 +35,7 @@ const DEFAULT_TWEAKS = Object.freeze({
   tempWorkspaceSession: false,
   quickAttachButton: false,
   smartList: false,
+  composerEasterEggs: false,
   preciseCacheHit: false,
   archiveDelete: false,
   connectorMonitor: false,
@@ -121,6 +122,7 @@ export function parseTweakerooSettings(raw) {
         ? parsed.quickAttachButton
         : DEFAULT_TWEAKS.quickAttachButton,
       smartList: parsed.smartList === true,
+      composerEasterEggs: parsed.composerEasterEggs === true,
       preciseCacheHit: parsed.preciseCacheHit === true,
       archiveDelete: parsed.archiveDelete === true,
       connectorMonitor: parsed.connectorMonitor === true,
