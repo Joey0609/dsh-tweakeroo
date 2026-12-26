@@ -41,7 +41,8 @@ export function StorageFileActions({ ctx, path, folder = false, home = false, R 
       }
       if (action === 'copy') await navigator.clipboard.writeText(path)
       else if (useDesktop) {
-        const desktop = serviceOf(ctx, 'remote')?.desktopFiles
+        // Resolve the optional Cordis namespace directly; nested remote access requires inject.
+        const desktop = serviceOf(ctx, 'remote.desktopFiles')
         if (!desktop?.open) error = 'storage.noDesktop'
         else {
           const result = await desktop.open(action === 'reveal' ? { path, action: 'reveal' } : { path }, controller.signal)

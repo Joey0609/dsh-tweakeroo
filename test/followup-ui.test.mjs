@@ -392,10 +392,27 @@ test('DSH_HOME opens through local storage route without accepting client paths'
   assert.match(JSON.stringify(render()), /重启 DSH/)
 })
 
+// DSH 0.3 exposes each Remote namespace as a separate Cordis service. The
+// nested getter requires injection, whereas an explicit service lookup does not.
+function desktopFilesContext(desktopFiles) {
+  const remote = {
+    get desktopFiles() { throw new Error('cannot get property "desktopFiles" without inject') },
+  }
+  return {
+    reflect: {
+      get(name) {
+        if (name === 'remote') return remote
+        if (name === 'remote.desktopFiles') return desktopFiles
+      },
+    },
+  }
+}
+
 test('storage card opens the scanned directory itself, not its parent', async () => {
   const path = 'F:\\项目 A\\论文'
   const calls = []
-  const ctx = { remote: { desktopFiles: { async open(request) { calls.push(request); return { opened: true } } } } }
+  const desktopFiles = { async open(request) { calls.push(request); return { opened: true } } }
+  const ctx = desktopFilesContext(desktopFiles)
   const R = hooks()
   const render = () => R.render(StorageFileActions, { ctx, path, folder: true })
   const buttons = render().children.filter(c => c.type === 'button')
@@ -405,10 +422,10 @@ test('storage card opens the scanned directory itself, not its parent', async ()
   assert.deepEqual(calls, [{ path }])
   assert.equal(render().children[0].props['data-done'], true)
   assert.doesNotMatch(JSON.stringify(render()), /打开文件夹失败/)
-  ctx.remote.desktopFiles.open = async () => ({ opened: false, ok: true })
+  desktopFiles.open = async () => ({ opened: false, ok: true })
   await buttons[0].props.onClick()
   assert.match(JSON.stringify(render()), /打开文件夹失败/)
-  ctx.remote.desktopFiles.open = async () => ({ ok: true })
+  desktopFiles.open = async () => ({ ok: true })
   await buttons[0].props.onClick()
   assert.equal(render().children[0].props['data-done'], true)
 })
@@ -419,7 +436,8 @@ test('storage actions copy exact paths and use desktop open/reveal only on click
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async text => calls.push(text) } } })
   t.after(() => { if (original) Object.defineProperty(globalThis, 'navigator', original); else delete globalThis.navigator })
-  const ctx = { remote: { desktopFiles: { async open(request, signal) { calls.push(request); assert.ok(signal instanceof AbortSignal); return { opened: true } } } } }
+  const desktopFiles = { async open(request, signal) { calls.push(request); assert.ok(signal instanceof AbortSignal); return { opened: true } } }
+  const ctx = desktopFilesContext(desktopFiles)
   const R = hooks(), render = () => R.render(StorageFileActions, { ctx, path })
   const buttons = render().children.filter(c => c.type === 'button')
   assert.deepEqual(buttons.map(b => b.props['aria-label']), ['复制完整路径', '打开文件', '打开所在文件夹'])
@@ -429,11 +447,33 @@ test('storage actions copy exact paths and use desktop open/reveal only on click
     assert.equal(render().children[i].props['data-done'], true)
   }
   assert.deepEqual(calls, [path, { path }, { path, action: 'reveal' }])
-  ctx.remote.desktopFiles.open = async () => ({ ok: false })
+  desktopFiles.open = async () => ({ ok: false })
   await buttons[1].props.onClick()
   assert.match(JSON.stringify(render()), /打开文件失败/)
   await buttons[0].props.onClick()
   assert.doesNotMatch(JSON.stringify(render()), /打开文件失败/)
+})
+
+test('DSH_HOME desktop fallback resolves the optional namespace when host requests it', async t => {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    calls.push(JSON.parse(init.body))
+    return Response.json({ ok: false, error: 'use_desktop' })
+  })
+  const path = 'C:\\Users\\demo\\.dsh'
+  const ctx = desktopFilesContext({ async open(request) { calls.push(request); return { opened: true } } })
+  const R = hooks(), render = () => R.render(StorageFileActions, { ctx, path, home: true, folder: true })
+  await render().children[0].props.onClick()
+  assert.deepEqual(calls, [{ action: 'open-home' }, { path }])
+  assert.equal(render().children[0].props['data-done'], true)
+})
+
+test('storage actions handle a missing optional desktop namespace without throwing', async () => {
+  const R = hooks(), render = () => R.render(StorageFileActions, {
+    ctx: desktopFilesContext(undefined), path: 'F:\\demo', folder: true,
+  })
+  await render().children[0].props.onClick()
+  assert.match(JSON.stringify(render()), /当前环境不支持打开本机文件/)
 })
 
 test('a stale Host returning an empty 405 shows a restart status and supports retry', async t => {
