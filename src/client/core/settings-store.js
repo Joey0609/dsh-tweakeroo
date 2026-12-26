@@ -2,6 +2,8 @@
 
 import { apiGet, apiPost } from './services.js'
 import { followupOptions } from '../../host/services/followup-options.js'
+import { TWEAK_OPTIONS, readTweakSwitches } from './tweak-options.js'
+import { normalizeWorkspaceAppearanceMap, normalizeWorkspaceEmojiSlots } from '../features/workspace/appearance.js'
 
 export const WORKSPACE_VIEW_STORAGE_KEY = 'dsh.workspace.view.v5'
 export const TWEAKEROO_SETTINGS_STORAGE_KEY = 'dsh-tweakeroo:settings'
@@ -26,6 +28,9 @@ function normalizeSessionSearch(value) {
 }
 
 const DEFAULT_TWEAKS = Object.freeze({
+  ...readTweakSwitches(),
+  workspaceAppearanceMap: Object.freeze({}),
+  workspaceEmojiSlots: Object.freeze([]),
   sessionSearch: Object.freeze(normalizeSessionSearch()),
   workspaceRecentSort: false,
   workspaceRunningFirst: false,
@@ -105,6 +110,9 @@ export function parseTweakerooSettings(raw) {
     if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_TWEAKS }
     const timeContextMode = sanitizeTimeContextMode(parsed)
     return {
+      ...readTweakSwitches(parsed),
+      workspaceAppearanceMap: normalizeWorkspaceAppearanceMap(parsed.workspaceAppearanceMap),
+      workspaceEmojiSlots: normalizeWorkspaceEmojiSlots(parsed.workspaceEmojiSlots),
       workspaceRecentSort: typeof parsed.workspaceRecentSort === 'boolean'
         ? parsed.workspaceRecentSort
         : DEFAULT_TWEAKS.workspaceRecentSort,
@@ -185,6 +193,12 @@ export function createSettingsStore(storage, win, fetchFn) {
       ? partial.timeContextMode
       : (hasRemoveBool ? (partial.removeTimeContext ? 'remove' : 'default') : current.timeContextMode)
     const next = {
+      ...readTweakSwitches(partial, current),
+      workspaceAppearanceMap: partial.workspaceAppearanceMap === undefined ? current.workspaceAppearanceMap
+        : normalizeWorkspaceAppearanceMap(partial.workspaceAppearanceMap),
+      workspaceEmojiSlots: partial.workspaceEmojiSlots === undefined ? current.workspaceEmojiSlots
+        : normalizeWorkspaceEmojiSlots(partial.workspaceEmojiSlots),
+      composerEasterEggs: typeof partial.composerEasterEggs === 'boolean' ? partial.composerEasterEggs : current.composerEasterEggs,
       sessionSearch: partial.sessionSearch ? normalizeSessionSearch(partial.sessionSearch) : current.sessionSearch,
       suggestionOptions: partial.suggestionOptions ? followupOptions(partial.suggestionOptions) : current.suggestionOptions,
       selectionOptions: partial.selectionOptions ? followupOptions(partial.selectionOptions, true) : current.selectionOptions,
@@ -222,6 +236,10 @@ export function createSettingsStore(storage, win, fetchFn) {
     }
     if (
       next.workspaceRecentSort === current.workspaceRecentSort
+      && TWEAK_OPTIONS.every(([key]) => next[key] === current[key])
+      && next.composerEasterEggs === current.composerEasterEggs
+      && JSON.stringify(next.workspaceAppearanceMap) === JSON.stringify(current.workspaceAppearanceMap)
+      && JSON.stringify(next.workspaceEmojiSlots) === JSON.stringify(current.workspaceEmojiSlots)
       && next.workspaceRunningFirst === current.workspaceRunningFirst
       && JSON.stringify(next.sessionSearch) === JSON.stringify(current.sessionSearch)
       && next.workspacePinButton === current.workspacePinButton
@@ -270,6 +288,10 @@ export function createSettingsStore(storage, win, fetchFn) {
   }
 
   function setSetting(key, value) {
+    if (key === 'workspaceAppearanceMap' || key === 'workspaceEmojiSlots' || TWEAK_OPTIONS.some(([name]) => key === name)) {
+      applyPartial({ [key]: value })
+      return
+    }
     if (key === 'suggestionOptions' || key === 'selectionOptions' || key === 'sessionSearch') {
       applyPartial({ [key]: { ...current[key], ...value } })
       return
@@ -331,6 +353,8 @@ export function createSettingsStore(storage, win, fetchFn) {
       return () => { listeners.delete(fn) }
     },
     setSetting,
+    // Save both halves of a picker action in one snapshot for other clients.
+    setWorkspaceAppearance: (workspaceAppearanceMap, workspaceEmojiSlots) => applyPartial({ workspaceAppearanceMap, workspaceEmojiSlots }),
     syncFromHost,
     dispose: () => {
       disposed = true

@@ -2,6 +2,10 @@
 
 The following materials are included or adapted in this distribution. The MIT permission notice and disclaimer below apply to each entry.
 
+- [dsh-prompt-stash@0.3.2](https://github.com/Wine-Red/dsh-prompt-stash/tree/23e587ae2824eca8ffed7804ee012da7a4a4354e) — per-session draft stash and restore behavior.
+  Copyright (c) 2026 dsh-prompt-stash contributors
+- [dsh-workspace-style@0.1.0](https://github.com/moonmoonCL/dsh-workspace-style/tree/198dc67da7e6533d488429197a2877d68b886cdb) — sidebar folder selector and icon mask approach.
+  Copyright (c) 2026 moonmoonCL
 - [dsh-smooth-stream@0.8.0](https://unpkg.com/dsh-smooth-stream@0.8.0/LICENSE) — assistant-step takeover and restoration logic.
   Copyright (c) 2026 Laplace-bit
 - [dsh-codex-effort-slider@2.0.4](https://unpkg.com/dsh-codex-effort-slider@2.0.4/LICENSE) — starfield calculations and animations.

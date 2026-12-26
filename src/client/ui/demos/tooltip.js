@@ -38,23 +38,35 @@ export function createFeatureDemoButton(R) {
       if (!open) return
       const button = triggerRef.current
       const panel = popoverRef.current
-      const content = stageRef.current.parentElement
+      const viewport = stageRef.current
+      const content = viewport.parentElement
       const arrow = panel.firstElementChild
       const doc = button.ownerDocument
       const win = doc.defaultView
       const close = () => setOpen(false)
+      let placed = false
       const position = () => {
+        // Read the complete geometry together, before changing any styles.
         const anchor = button.getBoundingClientRect()
         const { left, top, pointer, up, maxHeight } = featureDemoPlacement(
           anchor, panel.offsetWidth, content.scrollHeight + 2, doc.documentElement.clientWidth, win.innerHeight,
         )
+        const animate = !placed && !win.matchMedia?.('(prefers-reduced-motion: reduce)').matches
         content.style.maxHeight = `${Math.max(0, maxHeight - 2)}px`
         panel.style.left = `${left}px`
         panel.style.top = `${top}px`
         arrow.style.left = `${pointer - 1}px`
         arrow.style.top = up ? '100%' : '0'
         arrow.style.transform = `translate(-50%, -50%) rotate(${up ? 135 : -45}deg)`
+        if (placed) return
+        placed = true
+        panel.style.opacity = '1'
+        if (animate) {
+          panel.animate?.([{ opacity: 0, transform: 'scale(.98)' }, { opacity: 1, transform: 'scale(1)' }],
+            { duration: 150, easing: 'ease-out' })
+        }
       }
+      const onViewportChange = event => { if (placed && event.target !== content) position() }
       const outside = (event) => !button.contains(event.target) && !panel.contains(event.target)
       const onClick = (event) => {
         if (!outside(event)) return
@@ -72,38 +84,36 @@ export function createFeatureDemoButton(R) {
           button.focus({ preventScroll: true })
         } else if (event.key === 'Tab') {
           close()
-        } else if (event.target === button && content.scrollHeight > content.clientHeight &&
-          (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+        } else if (event.target === button && (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
+          content.scrollHeight > content.clientHeight) {
           event.preventDefault()
           content.scrollTop += event.key === 'ArrowDown' ? 40 : -40
         }
       }
 
-      // The top layer escapes the settings cards' overflow and stacking contexts.
-      panel.showPopover?.()
-      position()
-      const unmount = mountFeatureDemo(stageRef.current, id, english)
-      if (!win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        panel.animate?.([{ opacity: 0, transform: 'scale(.98)' }, { opacity: 1, transform: 'scale(1)' }],
-          { duration: 150, easing: 'ease-out' })
+      // Initial ResizeObserver delivery runs after layout and before paint. Observe
+      // the natural description size, not the panel height we clamp in position().
+      if (!win.ResizeObserver) panel.showPopover?.() // Legacy sizing needs a visible container.
+      const unmount = mountFeatureDemo(viewport, id, english, { position, targets: [button, content.lastElementChild] })
+      try {
+        if (win.ResizeObserver) panel.showPopover?.()
+      } catch (error) {
+        unmount()
+        throw error
       }
       const visibility = new win.IntersectionObserver(([entry]) => {
         if (!entry.isIntersecting) close()
       })
       visibility.observe(button)
-      const resize = new win.ResizeObserver(position)
-      resize.observe(panel)
-      resize.observe(button)
-      win.addEventListener('scroll', position, true)
-      win.addEventListener('resize', position)
+      win.addEventListener('scroll', onViewportChange, true)
+      if (win.ResizeObserver) win.addEventListener('resize', onViewportChange)
       win.addEventListener('click', onClick, true)
       win.addEventListener('keydown', onKey, true)
       return () => {
-        win.removeEventListener('scroll', position, true)
-        win.removeEventListener('resize', position)
+        win.removeEventListener('scroll', onViewportChange, true)
+        win.removeEventListener('resize', onViewportChange)
         win.removeEventListener('click', onClick, true)
         win.removeEventListener('keydown', onKey, true)
-        resize.disconnect()
         visibility.disconnect()
         unmount()
         panel.hidePopover?.()
@@ -134,8 +144,8 @@ export function createFeatureDemoButton(R) {
       open && h('span', {
         ref: popoverRef, id: tooltipId, popover: 'manual', role: 'tooltip', 'data-tweakeroo-popover': id,
         style: {
-          position: 'fixed', inset: 'auto', margin: 0, padding: 0, overflow: 'visible', zIndex: 1000,
-          width: 'min(382px, 100vw - 20px)', boxSizing: 'border-box', borderRadius: 12,
+          position: 'fixed', inset: 'auto', margin: 0, padding: 0, overflow: 'visible', zIndex: 1000, opacity: 0,
+          width: 'min(382px, 100% - 20px)', boxSizing: 'border-box', borderRadius: 12,
           background: demoSurface, border: demoBorder, color: 'var(--dsw-alias-label-primary, CanvasText)',
           boxShadow: '0 6px 24px rgba(0,0,0,.16)',
         },

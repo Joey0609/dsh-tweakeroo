@@ -201,6 +201,9 @@
 | **工作区按最新会话排序** | 基础微调 | 按最新活跃会话时间给工作区排序，空工作区自动沉底。切回手动排序不受影响。 | 关闭 |
 | **运行中的工作区优先** | 基础微调 | 把有会话正在运行的工作区排到前面（手动置顶的除外），跑完自动归位。 | 关闭 |
 | **工作区文件夹置顶按钮** | 基础微调 | 悬停工作区行或打开右键菜单，点击图钉就能把常用工作区固定在顶部。 | 关闭 |
+| **工作区背景颜色** | 基础微调 | 右键打开「工作区外观」或 Alt + 单击工作区行，统一设置工作区标题、所属会话和展开/收起行的背景颜色。 | 关闭 |
+| **工作区自定义图标** | 基础微调 | Alt + 单击工作区，选择 24 个矢量图标或 8 个预设 Emoji。最后一行有 8 个「＋」，可分别保存自定义 Emoji，供各工作区选用。再次点击选中的 Emoji 可修改或清空该格。 | 关闭 |
+| **查看消息的准确发送时间** | 基础微调 | 点击消息旁的时间，查看发送日期和精确到秒的本地时间。再次点击恢复原样。 | 关闭 |
 | **无预设工作区启动对话** | 基础微调 | 在工作区菜单里新增「不在工作区中工作」，用临时目录直接开聊，省去新建项目的麻烦。 | 关闭 |
 | **增强会话搜索** | 基础微调 | 点放大镜或按 `Ctrl+K` 搜索所有历史会话，支持按「我的消息 / AI / 图片文件名」筛选，点开直达原文。 | 关闭 |
 | **会话内快速搜索** | 基础微调 | 按 `Ctrl+F` / `⌘F` 在当前对话里查文字，`Enter` / `Shift+Enter` 跳转，`Esc` 关闭。 | 关闭 |
@@ -211,6 +214,8 @@
 
 | 功能 | 设置位置 | 使用说明 | 默认状态 |
 | --- | --- | --- | --- |
+| **提示词暂存** | 基础微调 | `Ctrl/Cmd+S` 暂存或恢复纯文本，每个会话在本地最多保留 10 条。含附件或粘贴卡片时不清空草稿。与独立暂存插件同时使用时请只启用一套快捷键。 | 关闭 |
+| **拖拽调整输入框高度** | 基础微调 | 点击输入框右上角的展开按钮，再上下拖动顶部横条调整高度。 | 关闭 |
 | **智能列表续写** | 基础微调 | 换行时自动续写编号或项目符号。 | 关闭 |
 | **交换发送和换行快捷键** | 基础微调 | 改成 `Enter` 换行、`Shift+Enter` 发送。 | 关闭 |
 | **输入框回形针上传按钮** | 基础微调 | 在输入框工具栏放一个回形针按钮，一键唤起文件上传。 | 关闭 |
@@ -311,6 +316,7 @@ npm run upstreams:check # 在源码仓库中检查复用来源与本机目录的
 
 随包分发的代码、模板与图形的具体来源及 MIT 许可见 [第三方声明](./THIRD_PARTY_NOTICES.md)。源码仓库的 `upstreams.json` 仅用于追踪这些来源，不随 npm 包发布。
 
+- [dsh-prompt-stash](https://github.com/Wine-Red/dsh-prompt-stash) 的分会话暂存栈与恢复操作；[dsh-workspace-style](https://github.com/moonmoonCL/dsh-workspace-style) 的工作区图标定位与蒙版方案。
 - [dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的流式组件接管与恢复逻辑；[dsh-codex-effort-slider](https://github.com/Microqian2th/dsh-codex-effort-slider) 的星空动效。
 - [dsh-prompt](https://github.com/FeatherHunter/dsh-prompt) 的预设模板；[dsh-about](https://github.com/YannZhou/dsh-about) 的鲸鱼图标路径和版本识别逻辑。
 - [dsh-file-upload](https://github.com/HongMing-Huang/dsh-file-upload) 的附件类型配色映射和大小格式；[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的文件图标路径用于离线演示。

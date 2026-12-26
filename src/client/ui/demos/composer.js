@@ -2,7 +2,7 @@ import { resolveAttachmentBadge } from '../../features/composer/attachment-cards
 import { formatFieldPlaceholder } from '../../features/composer/paste-dock.js'
 import { LOCALE_EN } from '../../locales/en.js'
 import { LOCALE_ZH } from '../../locales/zh.js'
-import { demoPointer } from './shared.js'
+import { demoPointer, setDemoText } from './shared.js'
 
 function composerDemoPart(parent, css, text = '') {
   const node = parent.ownerDocument.createElement('div')
@@ -206,9 +206,9 @@ function composerDemoModelGroups(stage, en) {
     g1Caret.style.transform = `rotate(${90 * open}deg)`
     g1Items.style.maxHeight = `${Math.round(28 * open)}px`
     g1Items.style.opacity = String(open)
-    g1Star.textContent = starred ? '★' : '☆'
+    setDemoText(g1Star, starred ? '★' : '☆')
     g1Star.style.color = starred ? '#f59e0b' : 'var(--dsw-alias-label-tertiary,inherit)'
-    favCount.textContent = starred ? '2' : '1'
+    setDemoText(favCount, starred ? '2' : '1')
     favWrap.style.opacity = starred ? '1' : '0.92'
     const moveToHead = composerDemoEase(p, 0.08, 0.22)
     const moveToStar = composerDemoEase(p, 0.44, 0.58)

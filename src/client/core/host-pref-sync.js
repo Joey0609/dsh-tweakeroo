@@ -3,6 +3,7 @@
 // tweak switches, pinned workspaces, custom prompt presets, and sound/UI settings.
 
 import { apiGet, apiPost } from './services.js'
+import { TWEAK_OPTIONS } from './tweak-options.js'
 
 export const HOST_PREFS_ROUTE = '/plugins/tweakeroo/settings'
 
@@ -37,6 +38,10 @@ function isAllDefaultPrefSnapshot(key, rawValue) {
         && parsed.tempWorkspaceSession !== true
         && parsed.quickAttachButton !== true
         && parsed.smartList !== true
+        && parsed.composerEasterEggs !== true
+        && TWEAK_OPTIONS.every(([key]) => parsed[key] !== true)
+        && !Object.keys(parsed.workspaceAppearanceMap || {}).length
+        && !(Array.isArray(parsed.workspaceEmojiSlots) && parsed.workspaceEmojiSlots.some(Boolean))
         && parsed.preciseCacheHit !== true
         && parsed.archiveDelete !== true
         && parsed.connectorMonitor !== true

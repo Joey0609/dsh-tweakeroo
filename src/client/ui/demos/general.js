@@ -1,6 +1,9 @@
 import { QUICK_ATTACH_ICON_PATH } from '../../features/composer/quick-attach.js'
+import { workspaceSwatches, workspaceGlyphs, workspaceEmojiChoices, workspaceEmojiSlotCount, workspaceEmojiAddPath } from '../../features/workspace/appearance.js'
+import { composerTogglePath } from '../../features/composer/composer-tools.js'
+import { stashArchivePath, stashTrashPath } from '../../features/composer/prompt-stash.js'
 import { composerDemoCards, composerDemoGlyph } from './composer.js'
-import { demoPointer } from './shared.js'
+import { demoPointer, setDemoText } from './shared.js'
 
 // Miniatures use only fixed sample data. Playback never mounts the live feature,
 // opens a picker, reads a draft, calls a model or touches the filesystem.
@@ -16,6 +19,9 @@ export function createGeneralScene(stage, id, en) {
   const pointer = demoPointer(stage)
   const root = add(stage, 'position:absolute;inset:0;white-space:nowrap;')
   const scenes = {
+    'workspace-colors': appearancePreview, 'workspace-icons': appearancePreview,
+    'prompt-stash': draftPreview, 'composer-fullscreen': draftPreview,
+    'message-timestamp': timingPreview,
     'enter-newline': enterNewline,
     'cache-hit': cacheHit,
     'archive-delete': archiveDeletePreview,
@@ -26,7 +32,13 @@ export function createGeneralScene(stage, id, en) {
     'selection-followup': selection, instructions, 'archive-cleaner': archive, 'smart-list': smartList,
     'taskbar-badge': taskbarBadge,
   }
-  return { seek: scenes[id]() }
+  const scene = scenes[id]
+  const seek = scene()
+  seek(0)
+  if (scene === appearancePreview || scene === draftPreview) {
+    return { seek, duration: 4400, still: scene === appearancePreview ? .9 : .6 }
+  }
+  return { seek }
 
   function add(parent, css, text = '') {
     const node = stage.ownerDocument.createElement('div')
@@ -57,6 +69,167 @@ export function createGeneralScene(stage, id, en) {
     return index => { pill.style.transform = `translateX(${index * width}px)` }
   }
 
+  function appearancePreview() {
+    const colors = id === 'workspace-colors'
+    const folder = 'M2 7V5h7l3 3h9v3M2 7v12h17l3-8H5L2 19'
+    const list = at(root, 32, 8, 'width:296px')
+    const group = add(list, 'border-radius:9px;overflow:hidden')
+    const row = 'display:flex;align-items:center;gap:7px;height:32px;padding:0 11px;border-radius:8px;'
+    const title = add(group, row)
+    const mark = add(title, `${center}width:16px;height:20px;font-size:15px`)
+    const plain = add(mark, `grid-area:1/1;${muted}`)
+    composerDemoGlyph(plain, 16, 24, 1.6, folder)
+    const emoji = !colors && add(mark, 'grid-area:1/1', workspaceEmojiChoices[1])
+    add(title, '', 'Projects')
+    const sessions = en ? ['Review sidebar changes', 'Update the README'] : ['检查侧边栏改动', '更新 README 文档']
+    sessions.forEach((text, i) => {
+      const line = add(group, `${row}padding-left:34px;margin-top:2px;${i ? '' : 'background:var(--dsw-alias-interactive-bg-hover,#8882)'}`)
+      add(line, '', text)
+      add(line, `margin-left:auto;${muted}`, (en ? ['2m','2d'] : ['2 分钟','2 天'])[i])
+    })
+    add(group, `${row}${muted}padding-left:34px;height:27px`, en ? 'Show 31 more sessions' : '展开其余 31 个会话')
+    const next = add(list, `${row}margin-top:3px`)
+    composerDemoGlyph(add(next, muted), 16, 24, 1.6, folder)
+    add(next, '', 'Firmware')
+    const alt = at(root, 158, 13, `${popup}font-size:11px;padding:1px 7px;border-radius:5px`, 'Alt')
+    const overlay = add(root, 'position:absolute;inset:0;background:#0003')
+    const panelTop = colors ? 27 : 25
+    const panel = at(overlay, 52, panelTop, `${popup}width:256px;padding:6px 11px;font-size:12px`)
+    const header = 'display:flex;align-items:center;justify-content:space-between;height:20px;'
+    const head = add(panel, header)
+    add(head, 'font-weight:600', en ? 'Workspace appearance' : '工作区外观')
+    const done = add(head, '', en ? 'Done' : '完成')
+    const section = add(panel, header)
+    add(section, 'font-weight:600', colors ? (en ? 'Background color' : '背景颜色') : (en ? 'Icon' : '图标'))
+    add(section, muted, en ? 'Reset' : '恢复默认')
+    const grid = add(panel, `display:grid;grid-template-columns:repeat(8,1fr);grid-auto-rows:${colors ? 33 : 25}px;place-items:center;`)
+    let chosen
+    if (colors) {
+      for (const [color] of workspaceSwatches) {
+        const swatch = add(grid, `width:18px;height:18px;border-radius:50%;background:${color};color:${color};outline-offset:2px`)
+        if (color === workspaceSwatches[1][0]) chosen = swatch
+      }
+      const wheel = add(grid, `${center}width:18px;height:18px;border-radius:50%;background:conic-gradient(#ef6268,#f5b341,#91cc65,#25bdab,#52a0fa,#9766ec,#e85bac,#ef6268)`)
+      add(wheel, `${surface}width:8px;height:8px;border-radius:50%`)
+    } else {
+      for (const [, , path] of Object.values(workspaceGlyphs).slice(0, 8)) composerDemoGlyph(grid, 15, 24, 2, path)
+      const tile = `${center}width:24px;height:22px;border-radius:5px;font-size:15px;`
+      workspaceEmojiChoices.forEach((value, index) => {
+        const cell = add(grid, tile, value)
+        if (index === 1) chosen = cell
+      })
+      for (let i = 0; i < workspaceEmojiSlotCount; i++) {
+        composerDemoGlyph(add(grid, `${tile}background:color-mix(in srgb,currentColor 6%,transparent)`), 16, 24, 2, workspaceEmojiAddPath)
+      }
+    }
+    return p => {
+      const show = ease(p,.16,.23) - ease(p,.67,.74)
+      const chosenAmount = ease(p,.43,.48)
+      const pick = ease(p,.25,.42), finish = ease(p,.5,.65)
+      const y = panelTop + (colors ? 64 : 84)
+      alt.style.opacity = String(ease(p,.01,.09) - ease(p,.16,.2))
+      overlay.style.opacity = String(show)
+      panel.style.transform = `scale(${.96 + show * .04})`
+      chosen.style.outline = p >= .43 ? '1.5px solid currentColor' : 'none'
+      done.style.color = p > .6 ? accent : ''
+      if (colors) group.style.background = `color-mix(in srgb,${workspaceSwatches[1][0]} ${12 * chosenAmount}%,transparent)`
+      else { emoji.style.opacity = String(chosenAmount); plain.style.opacity = String(1 - chosenAmount) }
+      pointer(128 - 34 * ease(p,0,.14) + 14 * pick + 175 * finish, 25 + (y-25)*pick + (panelTop+16-y)*finish,
+        press(p,.16)+press(p,.43)+press(p,.67), ease(p,0,.06)-ease(p,.68,.76))
+    }
+  }
+
+  function draftPreview() {
+    const text = en ? 'Review changes and run tests' : '检查改动并运行测试'
+    const stash = id === 'prompt-stash'
+    const field = add(root, `position:absolute;z-index:1;left:9px;bottom:8px;width:342px;height:78px;${popup}border-radius:19px;overflow:hidden`)
+    const editor = add(field, 'position:absolute;inset:10px 40px 39px 14px;overflow:hidden;line-height:19px;white-space:pre-line')
+    const line = add(editor, '', text)
+    const toolbar = add(field, 'position:absolute;display:flex;align-items:center;gap:8px;bottom:7px;left:12px;right:9px;height:26px;font-size:12px')
+    composerDemoGlyph(toolbar, 16, 24, 1.8, 'M4 12h16M12 4v16')
+    const permission = add(toolbar, 'display:flex;align-items:center;gap:4px', en ? 'Full access' : '完全权限')
+    composerDemoGlyph(permission, 12, 24, 2, 'M5 9l7 7 7-7')
+    const pill = stash && add(toolbar, 'display:flex;align-items:center;gap:4px;padding:4px 9px;border-radius:16px;background:var(--dsw-specific-selector,#8882)')
+    const model = add(toolbar, 'display:flex;align-items:center;gap:4px;margin-left:auto;font-size:11px', 'V4-Flash Max')
+    composerDemoGlyph(model, 12, 24, 2, 'M5 9l7 7 7-7')
+    const send = add(toolbar, `${center}width:24px;height:24px;border-radius:50%;color:white;background:${accent}`)
+    composerDemoGlyph(send, 16, 24, 2, 'M12 20V4M5 11l7-7 7 7')
+    if (stash) {
+      composerDemoGlyph(pill, 15, 24, 1.6, stashArchivePath)
+      const action = add(pill, '')
+      const saved = at(root, 24, 26, `${box}background:var(--dsw-specific-menu,Canvas);width:312px;height:76px;border-radius:12px 12px 0 0;font-size:12px`)
+      const row = 'display:flex;align-items:center;gap:7px;padding:0 10px;'
+      const heading = add(saved, `${row}height:32px;border-bottom:1px solid var(--dsw-alias-border-l1,#8883)`)
+      composerDemoGlyph(heading, 16, 24, 1.6, stashArchivePath)
+      add(heading, 'font-weight:600', en ? '1 stashed prompt' : '已暂存 1 条提示词')
+      add(heading, `margin-left:auto;${muted}`, en ? 'Clear' : '清空')
+      composerDemoGlyph(heading, 14, 24, 1.6, 'M6 15l6-6 6 6')
+      const entry = add(saved, `${row}height:34px;padding-left:6px`)
+      add(entry, `width:2px;height:16px;border-radius:2px;background:${accent}`)
+      add(entry, `${muted}min-width:48px`, en ? 'Just now' : '刚刚')
+      add(entry, 'flex:1', text)
+      composerDemoGlyph(entry, 15, 24, 1.6, stashTrashPath)
+      let last
+      return p => {
+        const held = p >= .22 && p < .76
+        const a = ease(p,.22,.29)-ease(p,.76,.83)
+        if (held !== last) {
+          last = held
+          action.textContent = held ? (en ? 'Restore' : '恢复') : (en ? 'Stash' : '暂存')
+          line.textContent = held ? (en ? 'Message' : '输入消息') : text
+          line.style.opacity = held ? '.48' : '1'
+          send.style.background = held ? '#8886' : accent
+        }
+        saved.style.transform = `translateY(${(1-a)*78}px)`
+        saved.style.opacity = String(a)
+        const x = en ? 156 : 141
+        pointer(x+62*(1-ease(p,.02,.2))+55*(ease(p,.29,.42)-ease(p,.61,.75)),151-25*(1-ease(p,.02,.2))-24*(ease(p,.29,.42)-ease(p,.61,.75)),
+          press(p,.22)+press(p,.76),ease(p,0,.08)-ease(p,.77,.88))
+      }
+    }
+    add(editor, '', en ? '1. Check the diff\n2. Run the test suite\n3. Summarize failures' : '1. 核对修改内容\n2. 运行完整测试\n3. 汇总失败原因')
+    const control = at(field, 305, 5, `${center}${muted}height:28px;width:28px;border-radius:50%`)
+    const grip = at(field, 153, 5, 'width:36px;height:4px;border-radius:4px')
+    const marks = [false,true].map(expanded => {
+      const mark = add(control, 'grid-area:1/1')
+      composerDemoGlyph(mark,16,16,1.5,composerTogglePath(expanded))
+      return mark
+    })
+    return p => {
+      const a = ease(p,.17,.23)-ease(p,.81,.87)
+      const grab = ease(p,.28,.41)
+      const height = 70 + a*(60 + 27*ease(p,.42,.57) - 72*ease(p,.67,.81))
+      field.style.height = `${height}px`
+      grip.style.opacity = String(a)
+      grip.style.background = p >= .4 && p < .81 ? accent : '#8887'
+      marks[0].style.opacity = String(1-a)
+      marks[1].style.opacity = String(a)
+      const approach = ease(p,0,.16)
+      control.style.background = approach > .92 && grab < .1 ? '#8882' : 'transparent'
+      pointer(262+66*approach-148*grab, 172-height+39-20*approach-12*grab,
+        press(p,.17)+ease(p,.4,.43)-ease(p,.81,.84),ease(p,0,.08)-ease(p,.82,.9))
+    }
+  }
+
+  function timingPreview() {
+    at(root, 142, 22, `background:${tint};border-radius:14px;padding:10px 16px;width:190px`, en ? 'Run the test suite' : '运行全部测试')
+    // Keep both labels laid out at the same right edge throughout the loop.
+    const clock = `${muted}width:194px;text-align:right;font-variant-numeric:tabular-nums`
+    const brief = at(root, 130, 70, clock, '22:06')
+    const full = at(root, 130, 70, clock, '2026-10-12 22:06:18')
+    const answer = at(root, 26, 100, 'font-weight:500', en ? 'All tests passed' : '测试全部通过')
+    return p => {
+      const tap = press(p, .23) + press(p, .76)
+      const expanded = p >= .23 && p < .82
+      const a = ease(p, .23, .31) - ease(p, .76, .82)
+      pointer(314, 84, tap, ease(p, 0, .15) - ease(p, .8, .9))
+      brief.style.opacity = expanded ? '0' : String(1 - .4 * tap)
+      full.style.opacity = expanded ? String(1 - .4 * tap) : '0'
+      full.style.clipPath = `inset(0 0 0 ${155 * (1 - a)}px)`
+      reveal(answer, ease(p, .24, .48))
+    }
+  }
+
   function enterNewline() {
     const draft = at(root, 20, 20, `${box}width:320px;padding:12px 16px;font-size:14px;line-height:25px`)
     add(draft, '', en ? 'Check the changes' : '检查改动')
@@ -66,8 +239,8 @@ export function createGeneralScene(stage, id, en) {
     return p => {
       const sent = ease(p, .72, .85)
       const down = press(p, .18) + press(p, .72)
-      next.textContent = text.slice(0, Math.floor(text.length * ease(p, .24, .55))) + (p >= .18 && p < .72 ? '▏' : '')
-      key.textContent = p < .58 ? 'Enter' : 'Shift + Enter'
+      setDemoText(next, text.slice(0, Math.floor(text.length * ease(p, .24, .55))) + (p >= .18 && p < .72 ? '▏' : ''))
+      setDemoText(key, p < .58 ? 'Enter' : 'Shift + Enter')
       key.style.transform = `translateX(-50%) scale(${1 - .08 * down})`
       draft.style.transform = `translateY(${-8 * sent}px)`
       draft.style.background = sent > .5 ? tint : 'var(--dsw-alias-bg-layer-2,Canvas)'
@@ -81,7 +254,7 @@ export function createGeneralScene(stage, id, en) {
     const value = add(pill, 'font-size:19px;font-weight:600;font-variant-numeric:tabular-nums')
     return p => {
       const progress = ease(p, .28, .48)
-      value.textContent = progress < .5 ? '96%' : '96.35%'
+      setDemoText(value, progress < .5 ? '96%' : '96.35%')
       value.style.transform = `scale(${1 + .08 * Math.sin(progress * Math.PI)})`
       value.style.color = progress < .5 ? 'inherit' : accent
     }
@@ -109,8 +282,8 @@ export function createGeneralScene(stage, id, en) {
       reveal(bar, ease(p, 0, .14))
       const ready = p >= .34
       const index = p < .64 ? 0 : 1
-      query.textContent = term.slice(0, Math.floor(ease(p, .14, .34) * term.length))
-      count.textContent = ready ? `${index + 1}/2` : '0/0'
+      setDemoText(query, term.slice(0, Math.floor(ease(p, .14, .34) * term.length)))
+      setDemoText(count, ready ? `${index + 1}/2` : '0/0')
       hits.forEach((hit, i) => {
         hit.style.background = !ready ? 'transparent' : i === index ? accent : 'color-mix(in srgb,orange 35%,transparent)'
         hit.style.color = ready && i === index ? 'white' : 'inherit'
@@ -300,7 +473,7 @@ export function createGeneralScene(stage, id, en) {
     const rows = labels.map(label => add(menu, 'padding:5px 12px;border-radius:7px;', label))
     const current = at(root, 86, 125, `${box}${center}width:188px;height:36px;`)
     return p => {
-      current.textContent = labels[p < .55 ? 1 : 2] + '  ▾'
+      setDemoText(current, labels[p < .55 ? 1 : 2] + '  ▾')
       rows[2].style.background = p > .35 ? tint : ''
       pointer(222, 147 - 58 * ease(p, .15, .45), press(p, .53), 1 - ease(p, .56, .7))
       reveal(menu, ease(p, .05, .2) - ease(p, .55, .65))
@@ -429,7 +602,7 @@ export function createGeneralScene(stage, id, en) {
       if (p < .14) {
         badge.style.opacity = '0'
         badge.style.transform = 'scale(0.3)'
-        badge.textContent = '1'
+        setDemoText(badge, '1')
         pulse.style.opacity = '0'
         pulse.style.transform = 'scale(0.8)'
         return

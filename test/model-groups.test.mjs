@@ -716,9 +716,9 @@ test('installModelGroupsEngine detects DSH 0.3 <div data-document-portal><div da
   const prevMO = globalThis.MutationObserver
   const observers = []
   globalThis.MutationObserver = class FakeMO {
-    constructor(cb) { this.cb = cb; this.target = null; observers.push(this) }
-    observe(target) { this.target = target }
-    disconnect() { this.target = null }
+    constructor(cb) { this.cb = cb; this.target = null; this.targets = new Set(); observers.push(this) }
+    observe(target) { this.target = target; this.targets.add(target) }
+    disconnect() { this.target = null; this.targets.clear() }
     takeRecords() { return [] }
     trigger() { if (this.target) this.cb([], this) }
   }
@@ -728,6 +728,16 @@ test('installModelGroupsEngine detects DSH 0.3 <div data-document-portal><div da
     // Step 1: DSH 0.3 DocumentPortal mounts <div data-document-portal> containing root pane MenuSurface
     const portalLayer = doc.createElement('div')
     portalLayer.setAttribute('data-document-portal', '')
+    doc.body.appendChild(portalLayer)
+    observers.find(o => o.target === doc.body).trigger()
+    const portalObserver = observers.find(o => o.target === portalLayer)
+    assert.ok(portalObserver)
+    const original = doc.querySelectorAll.bind(doc)
+    let scans = 0
+    doc.querySelectorAll = selector => { scans++; return original(selector) }
+    portalObserver.cb([{ type:'childList', addedNodes:[doc.createTextNode('unrelated')] }])
+    await Promise.resolve()
+    assert.equal(scans, 0, 'text changes in other popovers must not rescan the document')
     const surface = doc.createElement('div')
     surface.setAttribute('data-model-menu', '')
     surface.setAttribute('id', 'r9-menu')
@@ -737,7 +747,6 @@ test('installModelGroupsEngine detects DSH 0.3 <div data-document-portal><div da
     modelCell.textContent = '模型'
     surface.appendChild(modelCell)
     portalLayer.appendChild(surface)
-    doc.body.appendChild(portalLayer)
 
     // Body observer fires when portal layer appends to body
     observers.filter((o) => o.target === doc.body).forEach((o) => o.trigger())
@@ -763,6 +772,19 @@ test('installModelGroupsEngine detects DSH 0.3 <div data-document-portal><div da
     const sections = built.groupsEl.children.filter((c) => c.hasAttribute('data-menu-group'))
     assert.equal(sections[0].getAttribute('data-dsh-mg-collapsed'), '1')
     assert.equal(sections[2].getAttribute('data-dsh-mg-expanded'), '1')
+    assert.ok(menuObs.targets.has(portalLayer))
+    assert.equal(built.groupsEl._bubbleListeners.get('scroll').size, 1)
+    const priorScans = scans
+    menuObs.cb([{ type:'childList', target:portalLayer, addedNodes:[] }])
+    await Promise.resolve()
+    assert.equal(scans, priorScans, 'ignore unrelated portal siblings')
+    // Escape closes the menu without a body mutation or an outside click.
+    surface.remove()
+    menuObs.cb([{ type:'childList', target:portalLayer, removedNodes:[surface] }])
+    await Promise.resolve()
+    assert.equal(menuObs.targets.size, 0)
+    assert.equal(built.groupsEl._bubbleListeners.get('scroll').size, 0)
+    assert.equal(built.searchInput._bubbleListeners.get('input').size, 0)
   } finally {
     dispose()
     store.dispose()

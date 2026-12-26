@@ -50,7 +50,7 @@ function effortDemoSeek(root, en) {
     near += rate * 1000 / 60
     far += farRate * 1000 / 60
   }
-  let animations, previousKey
+  let animations = [], previousKey
   return (p) => {
     const clampedP = Math.max(0, Math.min(1, p))
     const frame = Math.round(clampedP * 300)
@@ -70,7 +70,8 @@ function effortDemoSeek(root, en) {
       )
       previousKey = key
     }
-    if (!animations?.length) {
+    // CSS starts paused at zero. Wait for playback before querying live animations.
+    if (frame > 0 && !animations.length) {
       animations = widget.getAnimations({ subtree: true }).filter(a => a.animationName).map(anim => {
         const target = anim.effect.target
         const clock = target.classList.contains('tces-star') ? 'near' : target.classList.contains('tces-far-star') ? 'far' : 'ms'

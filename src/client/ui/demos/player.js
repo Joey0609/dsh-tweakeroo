@@ -8,6 +8,11 @@ import { createGeneralScene } from './general.js'
 const DEMO_LOOP_MS = 2500
 
 export const FEATURE_SCENES = Object.freeze({
+  'workspace-colors': createGeneralScene,
+  'workspace-icons': createGeneralScene,
+  'prompt-stash': createGeneralScene,
+  'composer-fullscreen': createGeneralScene,
+  'message-timestamp': createGeneralScene,
   'effort-slider': createEffectsScene,
   'model-groups': createComposerScene,
   'smooth-stream': createEffectsScene,
@@ -40,53 +45,74 @@ export const FEATURE_SCENES = Object.freeze({
 
 // A fixed logical viewport keeps the aspect ratio even on a narrow screen.
 // Scene creation and all timers are deferred until a preview is actually open.
-export function mountFeatureDemo(container, id, english) {
+export function mountFeatureDemo(container, id, english, { position, targets = [] } = {}) {
   if (!Object.hasOwn(FEATURE_SCENES, id)) return () => {}
   const doc = container.ownerDocument
   const win = doc.defaultView
   const stage = doc.createElement('div')
-  stage.style.cssText = 'position:absolute;inset:0 auto auto 0;width:360px;height:180px;transform-origin:0 0;overflow:hidden;pointer-events:none;user-select:none;isolation:isolate;font-size:13px;font-weight:400;line-height:1.5;text-align:left'
+  stage.style.cssText = 'position:absolute;inset:0 auto auto 0;width:360px;height:180px;transform-origin:0 0;overflow:hidden;pointer-events:none;user-select:none;contain:strict;font-size:13px;font-weight:400;line-height:1.5;text-align:left'
   stage.setAttribute('aria-hidden', 'true')
   stage.setAttribute('inert', '')
-  container.appendChild(stage)
-  const resize = () => { stage.style.transform = `scale(${container.clientWidth / 360})` }
-  resize()
-  let scene
-  try {
-    scene = FEATURE_SCENES[id](stage, id, english)
-    scene.seek(0)
-  } catch (error) {
-    scene?.destroy?.()
-    stage.remove()
-    throw error
-  }
-  const observer = win.ResizeObserver ? new win.ResizeObserver(resize) : null
-  observer?.observe(container)
-  if (!observer) win.addEventListener('resize', resize)
+  // Assemble frame zero off-document. Keep frame mutations out of page observers;
+  // the sidebar scenes alone need <use> references to the document's icon sprite.
+  const create = FEATURE_SCENES[id]
+  const root = create === createWorkspaceScene ? stage : stage.attachShadow?.({ mode: 'open' }) ?? stage
+  const scene = create(root, id, english)
+  const duration = scene.duration ?? DEMO_LOOP_MS
   const motion = win.matchMedia?.('(prefers-reduced-motion: reduce)')
+  let ready = false
   let lastTime = null
   let elapsed = 0
+  let rendered = 0
   let handle = null
   let disposed = false
+  const draw = progress => {
+    if (progress === rendered) return
+    scene.seek(progress)
+    rendered = progress
+  }
   const frame = (now) => {
     handle = null
     if (disposed || doc.hidden) return
     if (lastTime !== null) elapsed += now - lastTime
     lastTime = now
     const once = motion?.matches
-    const progress = (once ? Math.min(elapsed, DEMO_LOOP_MS) : elapsed % DEMO_LOOP_MS) / DEMO_LOOP_MS
-    scene.seek(progress)
-    if (!once || elapsed < DEMO_LOOP_MS) handle = win.requestAnimationFrame(frame)
+    draw((once ? Math.min(elapsed, duration) : elapsed % duration) / duration)
+    if (!once || elapsed < duration) handle = win.requestAnimationFrame(frame)
   }
   const sync = () => {
     lastTime = null
     if (handle !== null) win.cancelAnimationFrame(handle)
     handle = null
-    if (!doc.hidden && !disposed) handle = win.requestAnimationFrame(frame)
+    if (!ready || doc.hidden || disposed) return
+    if (motion?.matches && scene.still != null) return draw(scene.still)
+    handle = win.requestAnimationFrame(frame)
   }
+  // One pre-paint pass positions and scales the popup. Don't charge opening
+  // layout to the playback clock, or the first visible motion can jump ahead.
+  const layout = width => {
+    if (disposed || (!ready && !width)) return
+    position?.()
+    if (width != null) stage.style.transform = width === 360 ? '' : `scale(${width / 360})`
+    if (!ready) {
+      ready = true
+      sync()
+    }
+  }
+  const observer = win.ResizeObserver ? new win.ResizeObserver(entries => {
+    layout(entries.find(entry => entry.target === container)?.contentRect.width)
+  }) : null
+  const resize = () => layout(container.clientWidth)
+  if (observer) {
+    observer.observe(container)
+    for (const target of targets) observer.observe(target)
+  } else {
+    resize()
+    win.addEventListener('resize', resize)
+  }
+  container.appendChild(stage)
   doc.addEventListener('visibilitychange', sync)
   motion?.addEventListener?.('change', sync)
-  sync()
   return () => {
     if (disposed) return
     disposed = true
@@ -95,7 +121,7 @@ export function mountFeatureDemo(container, id, english) {
     if (!observer) win.removeEventListener('resize', resize)
     motion?.removeEventListener?.('change', sync)
     doc.removeEventListener('visibilitychange', sync)
-    scene.destroy?.()
     stage.remove()
+    scene.destroy?.()
   }
 }

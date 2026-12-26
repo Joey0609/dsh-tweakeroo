@@ -1,3 +1,8 @@
+// Assigning even an identical textContent replaces the text node in Chromium.
+export function setDemoText(node, value) {
+  if (node.textContent !== value) node.textContent = value
+}
+
 // Deliberately local to the preview. The pointer never dispatches input.
 export function demoPointer(root) {
   const pointer = root.ownerDocument.createElement('div')

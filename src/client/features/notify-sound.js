@@ -421,6 +421,13 @@ export function sendDesktopNotification({ title, body, sessionId, ctx, uiWorkspa
     n.onerror = release
     n.onclick = () => {
       release()
+      // Renderer focus alone cannot restore a minimized or tray-hidden BrowserWindow.
+      // Launch in parallel: session navigation must not depend on Host availability.
+      if (supportsTaskbarFlash()) {
+        void apiPost('/plugins/tweakeroo/notification-activate', {}).then(result => {
+          if (!result?.ok) console.warn('[tweakeroo] Desktop activation endpoint unavailable; restart Desktop after updating.')
+        })
+      }
       try { window.focus?.() } catch { /* ignore */ }
       if (typeof onClick === 'function') {
         try { onClick(sessionId) } catch { /* ignore */ }

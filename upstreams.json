@@ -3,6 +3,20 @@
   "description": "Development inventory of redistributed or adapted implementation, templates and assets. Design-only references belong in README.md. License notices ship in THIRD_PARTY_NOTICES.md.",
   "upstreams": [
     {
+      "name": "dsh-prompt-stash", "owner": "Wine-Red",
+      "repo": "https://github.com/Wine-Red/dsh-prompt-stash", "npm": "dsh-prompt-stash",
+      "trackedVersion": "0.3.2", "commit": "23e587ae2824eca8ffed7804ee012da7a4a4354e", "license": "MIT",
+      "localFiles": ["src/client/features/composer/prompt-stash.js"],
+      "featuresAdopted": ["Session-scoped local draft stack, shortcut rotation and restore"]
+    },
+    {
+      "name": "dsh-workspace-style", "owner": "moonmoonCL",
+      "repo": "https://github.com/moonmoonCL/dsh-workspace-style", "npm": "dsh-workspace-style",
+      "trackedVersion": "0.1.0", "commit": "198dc67da7e6533d488429197a2877d68b886cdb", "license": "MIT",
+      "localFiles": ["src/client/features/workspace/appearance.js"],
+      "featuresAdopted": ["Workspace row selector and folder mask pattern with original icon artwork"]
+    },
+    {
       "name": "dsh-smooth-stream",
       "owner": "Laplace-bit",
       "repo": "https://github.com/Laplace-bit/dsh-smooth-stream",

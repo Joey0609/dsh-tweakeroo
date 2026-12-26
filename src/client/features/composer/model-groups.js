@@ -1016,8 +1016,6 @@ export function installModelGroupsEngine(ctx, modelGroupsStore, docOverride) {
       if (countEl.textContent !== countText) countEl.textContent = countText
     }
     bindHeaderEvents(header, () => ({ groupId: FAVORITES_GROUP_ID, expanded, isSearching }))
-    updateFavSticky(groupsEl)
-
     // Rebuild favorite rows only when the signature changes to avoid flicker.
     const unstarLabel = t('modelGroups.starRemove')
     const signature = `${unstarLabel}\n` + favEntries.map((e) => `${e.key}|${e.selected ? 1 : 0}|${e.disabled ? 1 : 0}|${e.providerName}|${e.displayText}`).join('\n')
@@ -1243,9 +1241,24 @@ export function installModelGroupsEngine(ctx, modelGroupsStore, docOverride) {
     attachMenuInteractions(menuEl)
     attachSearchInput(menuEl)
     if (typeof MutationObserver === 'function') {
-      menuObserver = new MutationObserver(() => {
-        if (!disposed && !syncing) scheduleSync()
+      const portal = menuEl.parentElement?.hasAttribute?.('data-document-portal') ? menuEl.parentElement : null
+      menuObserver = new MutationObserver(records => {
+        if (disposed || syncing) return
+        if (!menuEl.isConnected) return scanBodyForMenus()
+        if (portal && records.length && records.every(record => record.target === portal)) return
+        // A shared portal can also contain unrelated popovers and streaming text.
+        if (menuEl.hasAttribute('data-document-portal') && records.length && !activeGroupsEl) {
+          const selector = '[data-model-menu], [data-menu-group], [data-model-id], [role="menu"]'
+          const relevant = records.some(record => record.type === 'attributes'
+            ? record.target.matches(selector)
+            : Array.from(record.addedNodes).some(node => node.nodeType === 1 &&
+              (node.matches(selector) || node.querySelector(selector))))
+          if (!relevant) return
+        }
+        scheduleSync()
       })
+      // Escape can remove the surface while leaving the shared portal mounted.
+      if (portal) menuObserver.observe(portal, { childList: true })
       menuObserver.observe(menuEl, {
         childList: true,
         subtree: true,
@@ -1255,7 +1268,7 @@ export function installModelGroupsEngine(ctx, modelGroupsStore, docOverride) {
     }
   }
 
-  function syncNow() {
+  function syncNow(knownGroups) {
     syncScheduled = false
     if (disposed) return
     const cfg = modelGroupsStore.getSnapshot()
@@ -1265,9 +1278,12 @@ export function installModelGroupsEngine(ctx, modelGroupsStore, docOverride) {
       detachObservedMenu()
     }
 
-    const groupsEl = mgFindModelGroupsContainer(doc)
+    const scope = observedMenuEl?.hasAttribute('data-model-menu') ? observedMenuEl : doc
+    const groupsEl = knownGroups || mgFindModelGroupsContainer(scope)
     if (!groupsEl) {
       if (activeGroupsEl) {
+        attachGroupsScroll(null)
+        attachSearchInput(null)
         activeGroupsEl = null
         kbIndex = -1
         sessionExpanded.clear()
@@ -1279,6 +1295,7 @@ export function installModelGroupsEngine(ctx, modelGroupsStore, docOverride) {
     }
 
     const menuEl = mgFindMenuSurfaceFor(groupsEl)
+    if (menuEl) observeMenuSurface(menuEl)
     const isFreshOpen = activeGroupsEl !== groupsEl
     if (isFreshOpen) {
       sessionExpanded.clear()
@@ -1288,10 +1305,7 @@ export function installModelGroupsEngine(ctx, modelGroupsStore, docOverride) {
       lastSearchQuery = ''
       activeGroupsEl = groupsEl
     }
-    if (menuEl) {
-      observeMenuSurface(menuEl)
-      attachSearchInput(menuEl)
-    }
+    if (menuEl) attachSearchInput(menuEl)
     attachGroupsScroll(groupsEl)
 
     const query = mgReadSearchQuery(menuEl)
@@ -1375,6 +1389,8 @@ export function installModelGroupsEngine(ctx, modelGroupsStore, docOverride) {
           activeBtn.scrollIntoView?.({ block: 'nearest' })
         }
       }
+      // Read scrollTop once the rows and initial scrolling have settled.
+      updateFavSticky(groupsEl)
     } finally {
       // Drain mutation records created by our own DOM updates so we never self-trigger.
       menuObserver?.takeRecords?.()
@@ -1385,11 +1401,9 @@ export function installModelGroupsEngine(ctx, modelGroupsStore, docOverride) {
   function scheduleSync() {
     if (disposed || syncScheduled || modelGroupsStore.getSnapshot().enabled !== true) return
     syncScheduled = true
-    if (typeof queueMicrotask === 'function') {
-      queueMicrotask(syncNow)
-    } else {
-      Promise.resolve().then(syncNow)
-    }
+    const flush = () => { if (syncScheduled) syncNow() }
+    if (typeof queueMicrotask === 'function') queueMicrotask(flush)
+    else Promise.resolve().then(flush)
   }
 
   function clearScanTimer() {
@@ -1407,12 +1421,16 @@ export function installModelGroupsEngine(ctx, modelGroupsStore, docOverride) {
       scanTimer = null
       if (!disposed && modelGroupsStore.getSnapshot().enabled === true) {
         scanBodyForMenus()
-        syncNow()
       }
     }, 40)
   }
 
-  function onDocInteraction() {
+  function onDocInteraction(event) {
+    if (menuObserver && observedMenuEl?.isConnected && observedMenuEl.contains?.(event.target)) return
+    if (event.type === 'keydown' && !event.ctrlKey && !event.metaKey && !event.altKey &&
+        !['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) return
+    if (event.type === 'keydown' && event.target?.closest?.('input, textarea, [contenteditable="true"]') &&
+        !event.ctrlKey && !event.metaKey && !event.altKey) return
     scheduleScan()
   }
 
@@ -1456,7 +1474,7 @@ export function installModelGroupsEngine(ctx, modelGroupsStore, docOverride) {
     }
     const groupsEl = mgFindModelGroupsContainer(doc)
     if (groupsEl) {
-      scheduleSync()
+      syncNow(groupsEl)
       return
     }
     const hasStrongObserved = Boolean(
@@ -1506,16 +1524,10 @@ export function installModelGroupsEngine(ctx, modelGroupsStore, docOverride) {
       docListenersBound = true
     }
     if (!bodyObserver && typeof MutationObserver === 'function' && doc.body) {
-      bodyObserver = new MutationObserver(() => {
-        if (!disposed) {
-          scanBodyForMenus()
-          scheduleSync()
-        }
-      })
+      bodyObserver = new MutationObserver(scanBodyForMenus)
       bodyObserver.observe(doc.body, { childList: true })
     }
     scanBodyForMenus()
-    syncNow()
   }
 
   const unsubStore = modelGroupsStore.subscribe(() => {

@@ -11,6 +11,7 @@ import { createPromptPolishCard } from '../cards/PromptPolishCard.js'
 import { createPromptPresetsCard } from '../cards/PromptPresetsCard.js'
 import { createFollowupCard } from '../cards/FollowupCard.js'
 import { createSessionSearchCard } from '../cards/SessionSearchCard.js'
+import { TWEAK_OPTIONS } from '../../core/tweak-options.js'
 import { createEffortShapeSlider } from '../primitives/EffortShapeSlider.js'
 import { InstructionsTab } from './InstructionsTab.js'
 import { skipFullAccess, subscribeFullAccess, setSkipFullAccess } from '../../features/composer/full-access.js'
@@ -247,6 +248,16 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
           }),
         }),
         h(Divider),
+        ...TWEAK_OPTIONS.flatMap(([key, demoId]) => [
+          h(SettingRow, {
+            key, demoId, title: t(`general.${key}.title`), description: t(`general.${key}.desc`),
+            control: h(ToggleSwitch, {
+              checked: state[key] === true, ariaLabel: t(`general.${key}.title`),
+              onChange: (next) => settingsStore.setSetting(key, next),
+            }),
+          }),
+          h(Divider, { key: `${key}-divider` }),
+        ]),
         h(SettingRow, {
           title: t('general.quickAttach.title'),
           demoId: 'quick-attach',

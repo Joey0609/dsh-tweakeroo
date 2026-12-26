@@ -4,14 +4,15 @@ import { createFakeReact } from './helpers.mjs'
 import { createBasicPrimitives } from '../src/client/ui/primitives/controls.js'
 import { createGeneralTab } from '../src/client/ui/tabs/GeneralTab.js'
 import { SETTINGS_SEARCH_INDEX, filterSettingsSearch } from '../src/client/ui/SettingsApp.js'
-import { featureDemoPlacement } from '../src/client/ui/demos/tooltip.js'
+import { createFeatureDemoButton, featureDemoPlacement } from '../src/client/ui/demos/tooltip.js'
 import { FEATURE_SCENES, mountFeatureDemo } from '../src/client/ui/demos/player.js'
 import { WORKSPACE_PIN_IDLE, WORKSPACE_PIN_HOVER, workspacePinSvg } from '../src/client/features/workspace/pin-ui.js'
+import { workspaceEmojiAddPath, workspaceEmojiChoices } from '../src/client/features/workspace/appearance.js'
 import { bindLocale, t } from '../src/client/core/i18n.js'
 
 test('every General root has one demo in both languages; child rows have none', () => {
   const expected = SETTINGS_SEARCH_INDEX.filter(item => item.tab === 'general' && !item.group).map(item => item.id).sort()
-  assert.equal(expected.length, 27)
+  assert.equal(expected.length, 32)
   assert.deepEqual(Object.keys(FEATURE_SCENES).sort(), [...expected, 'taskbar-badge'].sort())
   const R = { ...createFakeReact(), useId: () => 'demo-id', useLayoutEffect() {} }
   const ui = createBasicPrimitives(R)
@@ -86,6 +87,7 @@ function makeDemoHost() {
   const doc = new EventTarget()
   const motion = Object.assign(new EventTarget(), { matches: false })
   let tick = null
+  let writes = 0
   doc.defaultView = Object.assign(new EventTarget(), {
     requestAnimationFrame(fn) { assert.equal(tick, null); tick = fn; return 1 },
     cancelAnimationFrame() { tick = null },
@@ -93,6 +95,8 @@ function makeDemoHost() {
   })
   doc.createElement = doc.createElementNS = () => ({
     style: {}, ownerDocument: doc, children: [], setAttribute() {},
+    get textContent() { return this.text ?? '' },
+    set textContent(value) { this.text = value; writes++ },
     appendChild(el) { this.children.push(el); el.parent = this; return el },
     append(...nodes) { nodes.forEach(node => this.appendChild(node)) },
     replaceChildren(...nodes) { this.children = []; this.append(...nodes) },
@@ -102,12 +106,103 @@ function makeDemoHost() {
   const host = doc.createElement()
   host.clientWidth = 270
   const step = time => { const cb = tick; tick = null; cb(time) }
-  return { doc, host, step, motion, pending: () => tick }
+  return { doc, host, step, motion, pending: () => tick, textWrites: () => writes }
 }
+
+test('demo opens with a complete stage and no synchronous geometry reads; first layout positions and scales it', () => {
+  const { doc, host, step, pending } = makeDemoHost()
+  const win = doc.defaultView
+  const observers = new Map()
+  win.ResizeObserver = win.IntersectionObserver = class {
+    constructor(fn) { this.fn = fn }
+    observe(node) { observers.set(node, this.fn) }
+    disconnect() { for (const [node, fn] of observers) if (fn === this.fn) observers.delete(node) }
+  }
+  doc.documentElement = { clientWidth: 312 }
+  win.innerHeight = 700
+  let effect, animations = 0, measures = 0
+  const R = { ...createFakeReact(), useId: () => 'preview', useState: () => [true, () => {}], useLayoutEffect(fn) { effect = fn } }
+  const [trigger, tip] = createFeatureDemoButton(R)({ id: 'message-timestamp', title: 'Time', description: 'Time' }).children
+  const button = trigger.props.ref.current = doc.createElement()
+  button.getBoundingClientRect = () => { measures++; return { left: 92, top: 310, bottom: 334, width: 24 } }
+  const panel = tip.props.ref.current = doc.createElement()
+  const content = host.parentElement = doc.createElement()
+  const description = content.lastElementChild = doc.createElement()
+  tip.children[1].children[0].props.ref.current = host
+  panel.append(doc.createElement(), content)
+  panel.offsetWidth = 292
+  content.scrollHeight = 210
+  panel.style = { ...tip.props.style }
+  Object.defineProperty(host, 'clientWidth', { get() { assert.fail('use the observed viewport width') } })
+  const create = doc.createElement
+  doc.createElement = () => Object.assign(create(), { attachShadow() { return this.shadowRoot = create() } })
+  let shown = false
+  panel.showPopover = () => {
+    assert.equal(host.children.length, 1)
+    assert.equal(host.firstElementChild.shadowRoot.children[1].children[1].textContent, '22:06')
+    shown = true
+  }
+  panel.animate = () => { animations++ }
+  const stop = effect()
+  assert.ok(shown)
+  assert.equal(measures, 0)
+  assert.equal(animations, 0)
+  win.dispatchEvent(new Event('resize'))
+  observers.get(host)([{ target: host, contentRect: { width: 0 } }])
+  assert.equal(measures, 0)
+  assert.equal(pending(), null, 'opening layout must not advance the clock')
+  assert.equal(observers.get(description), observers.get(host))
+  observers.get(host)([{ target: description, contentRect: { width: 262 } }, { target: host, contentRect: { width: 270 } }])
+  const pointer = host.firstElementChild.shadowRoot.firstElementChild
+  const initial = pointer.style
+  pointer.style = new Proxy(initial, { set() { assert.fail('do not redraw frame zero') } })
+  step(100)
+  pointer.style = initial
+  assert.equal(measures, 1)
+  assert.equal(panel.style.top, '88px')
+  assert.equal(panel.style.opacity, '1')
+  assert.equal(host.firstElementChild.style.transform, 'scale(0.75)')
+  observers.get(description)([{ target: description, contentRect: { width: 262 } }])
+  assert.equal(host.firstElementChild.style.transform, 'scale(0.75)')
+  observers.get(host)([{ target: host, contentRect: { width: 360 } }])
+  assert.equal(host.firstElementChild.style.transform, '')
+  assert.equal(animations, 1)
+  stop()
+  assert.equal(observers.size, 0)
+  assert.equal(pending(), null)
+  assert.equal(host.children.length, 0)
+
+  const closeEarly = effect()
+  const onLayout = observers.get(host)
+  closeEarly()
+  onLayout([{ target: host, contentRect: { width: 270 } }])
+  assert.equal(pending(), null, 'closing before layout cannot restart the clock')
+  assert.equal(animations, 1)
+  panel.showPopover = () => { throw new Error('closed while opening') }
+  assert.throws(effect, /closed while opening/)
+  assert.equal(observers.size, 0)
+  assert.equal(host.children.length, 0)
+})
+
+test('a full 60 Hz loop never replaces the clock text, and other labels only change at transitions', () => {
+  for (const [id, expected] of [['message-timestamp', 0], ['cache-hit', 2], ['full-access', 2], ['model-groups', 4], ['session-find', 6], ['taskbar-badge', 2]]) {
+    const { host, step, textWrites } = makeDemoHost()
+    const stop = mountFeatureDemo(host, id, false)
+    const initial = textWrites()
+    for (let frame = 0; frame <= 150; frame++) step(frame * 1000 / 60)
+    assert.equal(textWrites() - initial, expected, id)
+    stop()
+  }
+})
 
 test('new General scenes animate offline, rewind cleanly and leave a legible reduced-motion result', t => {
   t.mock.method(globalThis, 'fetch', () => assert.fail('offline preview must not access the network'))
   const cases = [
+    ['workspace-colors', '展开其余 31 个会话', 'Show 31 more sessions', .9],
+    ['workspace-icons', '💼', '💼', .9],
+    ['prompt-stash', '已暂存 1 条提示词', '1 stashed prompt', .6],
+    ['composer-fullscreen', '3. 汇总失败原因', '3. Summarize failures', .6],
+    ['message-timestamp', '22:06', '22:06'],
     ['quick-attach', '销售数据.csv', 'Sales.csv'],
     ['smart-list', '运行测试', 'Run tests'],
     ['cache-hit', '96.35%', '96.35%'],
@@ -126,10 +221,22 @@ test('new General scenes animate offline, rewind cleanly and leave a legible red
   ]
   function visible(node) {
     if (node.style.opacity === '0') return ''
-    return [node.style.opacity, node.style.transform, node.textContent, ...node.children.map(visible)].join(' ')
+    return [node.style.opacity, node.style.transform, node.style.background, node.style.height, node.textContent, ...node.children.map(visible)].join(' ')
   }
-  for (const [id, zh, en] of cases) for (const english of [false, true]) {
+  for (const [id, zh, en, still] of cases) for (const english of [false, true]) {
+    const duration = still ? 4400 : 2500
     const { host, step, motion, pending } = makeDemoHost()
+    const plusPaths = []
+    if (id === 'workspace-icons') {
+      const create = host.ownerDocument.createElementNS
+      host.ownerDocument.createElementNS = (ns, tag) => {
+        const el = create(ns, tag)
+        if (tag === 'path') el.setAttribute = (key, value) => {
+          if (key === 'd' && value === workspaceEmojiAddPath) plusPaths.push(el)
+        }
+        return el
+      }
+    }
     const stop = mountFeatureDemo(host, id, english)
     step(0)
     const before = visible(host)
@@ -137,18 +244,34 @@ test('new General scenes animate offline, rewind cleanly and leave a legible red
       assert.ok(before.includes(english ? 'Unarchive' : '取消归档'))
       assert.ok(!before.includes(english ? en : zh))
     }
-    step(1250)
+    step(duration / 2)
+    if (id === 'workspace-colors') assert.ok(visible(host).includes(english ? 'Background color' : '背景颜色'))
+    if (id === 'workspace-icons') {
+      const grid = plusPaths[0].parent.parent.parent
+      assert.equal(plusPaths.length, 8)
+      assert.deepEqual(grid.children.slice(-16, -8).map(el => el.textContent), workspaceEmojiChoices)
+      plusPaths.forEach((path, i) => assert.equal(grid.children.at(i - 8), path.parent.parent))
+      assert.doesNotMatch(visible(host), /Custom emoji|自定义 Emoji/)
+    }
+    if (id === 'message-timestamp') assert.ok(visible(host).includes('22:06:18'))
     assert.notEqual(visible(host), before, id)
-    step(2250)
+    step(duration * (still ?? .9))
     const result = visible(host)
+    if (id === 'message-timestamp') assert.ok(!result.includes('22:06:18'))
     assert.ok(result.includes(english ? en : zh), `${id}: ${result}`)
     assert.notEqual(result, before, id)
-    step(2500)
+    if (id === 'prompt-stash') {
+      assert.ok(result.includes(english ? 'Restore' : '恢复'))
+      step(duration * .95)
+      assert.ok(visible(host).includes(english ? 'Review changes and run tests' : '检查改动并运行测试'))
+    }
+    step(duration)
     assert.equal(visible(host), before, id)
     stop()
     motion.matches = true
     const finish = mountFeatureDemo(host, id, english)
-    step(0); step(2500)
+    if (still != null) assert.equal(pending(), null, 'static previews do not need an animation frame')
+    else { step(0); step(duration) }
     assert.equal(visible(host), result, id)
     assert.equal(pending(), null)
     finish()

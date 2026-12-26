@@ -109,6 +109,40 @@ test('sortWorkspacesByRecency preserves original order in manual mode and suppor
   assert.deepEqual(treeSorted.map(w => w.workspaceId), ['ws-parent', 'ws-child', 'ws-other'])
 })
 
+test('workspace tree index respects path boundaries, root, moved folders and repeated reads', () => {
+  const view = { groupBy: 'workspace-tree', orderBy: 'updated' }
+  const settings = { workspaceRecentSort: true }
+  const items = [makeWorkspace('other', 'C:/app', ['a']), makeWorkspace('root', 'C:\\apps\\', []),
+    makeWorkspace('child', 'C:/apps/sub', ['b']), makeWorkspace('posix', '/', [])]
+  let reads = 0
+  const raw = { items }
+  const sessions = { byId: { a: makeSession('a', 100), b: makeSession('b', 200) } }
+  const subscribe = () => () => {}
+  const list = { getSnapshot: () => raw, subscribe }
+  let notify
+  const stop = installWorkspaceRecencySort({ workspaces: { list }, sessions: { list: {
+    getSnapshot: () => sessions, subscribe(fn) { notify = fn; return () => {} },
+  } } }, { getSnapshot: () => settings, subscribe }, null, { localStorage: { getItem: () => JSON.stringify(view) } })
+  const order = () => list.getSnapshot().items.map(x => x.workspaceId)
+  try {
+    Object.defineProperty(items[0], 'sessionIds', { get() { reads++; return ['a'] } })
+    assert.deepEqual(order(), ['root', 'child', 'other', 'posix'])
+    const before = reads
+    order()
+    assert.equal(reads, before)
+    const previous = list.getSnapshot()
+    sessions.byId.b.updatedAt = 201
+    notify()
+    assert.equal(list.getSnapshot(), previous, 'unchanged order should reuse its snapshot after a session update')
+    sessions.byId.a.updatedAt = 300
+    notify()
+    assert.deepEqual(order(), ['other', 'root', 'child', 'posix'])
+    items[2].path = '/moved/sub'
+    notify()
+    assert.deepEqual(order(), ['other', 'child', 'posix', 'root'])
+  } finally { stop() }
+})
+
 test('running priority follows explicit pins, preserves group order and restores after the last run', async () => {
   const ids = ['idle', 'old', 'new', 'pin']
   const raw = { items: ids.map(id => makeWorkspace(id, `/${id}`, id === 'old' ? [id, 'extra'] : [id])) }

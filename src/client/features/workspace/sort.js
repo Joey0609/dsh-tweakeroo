@@ -41,22 +41,42 @@ function normalizeFolderPath(folderPath) {
   return (isWindows ? folderPath.replaceAll('\\', '/') : folderPath).replace(/\/+$/, '')
 }
 
-function owningParentFolder(path, parents) {
-  const child = normalizeFolderPath(path)
-  if (child === '') return undefined
-  let owner
-  let bestLength = -1
-  for (const parent of parents) {
-    const root = normalizeFolderPath(parent)
-    if (root.length > bestLength && child !== root && child.startsWith(`${root}/`)) {
-      owner = parent
-      bestLength = root.length
+function workspaceParentIndex(items, cache) {
+  if (cache?.ids?.length === items.length && items.every((item, i) =>
+    item.workspaceId === cache.ids[i] && item.path === cache.paths[i])) return cache.parents
+
+  // Keep the first spelling for equivalent paths and the last id for exact duplicates.
+  const byPath = new Map()
+  const keys = items.map(item => {
+    const key = normalizeFolderPath(item.path)
+    if (item.path && typeof item.path === 'string') {
+      const previous = byPath.get(key)
+      if (!previous || previous.path === item.path) byPath.set(key, item)
+    }
+    return key
+  })
+  const parents = new Map()
+  for (let n = 0; n < items.length; n++) {
+    const key = keys[n]
+    // Search only actual ancestor boundaries, nearest first (including POSIX root).
+    for (let i = key.lastIndexOf('/'); i >= 0; i = i ? key.lastIndexOf('/', i - 1) : -1) {
+      const parent = byPath.get(key.slice(0, i))
+      if (parent) {
+        parents.set(items[n].workspaceId, parent.workspaceId)
+        break
+      }
     }
   }
-  return owner
+  // Keep only references to existing strings, not normalized paths or session lists.
+  if (cache) {
+    cache.ids = items.map(item => item.workspaceId)
+    cache.paths = items.map(item => item.path)
+    cache.parents = parents
+  }
+  return parents
 }
 
-export function sortWorkspacesByRecency(items, sessionList, archivedSessionIds, viewState, settings = { workspaceRecentSort: true }) {
+export function sortWorkspacesByRecency(items, sessionList, archivedSessionIds, viewState, settings = { workspaceRecentSort: true }, treeCache) {
   if (!Array.isArray(items) || items.length <= 1) return items
   const recent = settings.workspaceRecentSort === true && viewState?.orderBy === 'updated'
   const runningFirst = settings.workspaceRunningFirst === true
@@ -91,26 +111,14 @@ export function sortWorkspacesByRecency(items, sessionList, archivedSessionIds, 
 
   if (!recent && running.size === 0) return items
   if (viewState.groupBy === 'workspace-tree') {
-    const idByPath = new Map()
-    for (const workspace of items) {
-      if (typeof workspace?.path === 'string' && workspace.path !== '') {
-        idByPath.set(workspace.path, workspace.workspaceId)
-      }
-    }
-    const paths = [...idByPath.keys()]
-    const parentById = new Map()
-    for (const workspace of items) {
-      const parentPath = owningParentFolder(workspace.path, paths)
-      if (parentPath !== undefined) {
-        parentById.set(workspace.workspaceId, idByPath.get(parentPath))
-      }
-    }
+    const parentById = workspaceParentIndex(items, treeCache)
     for (const workspace of items) {
       const ownRank = rankByWorkspaceId.get(workspace.workspaceId) ?? Number.NEGATIVE_INFINITY
       const active = running.has(workspace.workspaceId)
       if (!active && !Number.isFinite(ownRank)) continue
-      const visited = new Set([workspace.workspaceId])
       let parentId = parentById.get(workspace.workspaceId)
+      if (parentId === undefined) continue
+      const visited = new Set([workspace.workspaceId])
       while (parentId !== undefined && !visited.has(parentId)) {
         visited.add(parentId)
         if (active) running.add(parentId)
@@ -173,9 +181,10 @@ export function applyPinnedWorkspaceOrder(items, pinnedWorkspaceIds) {
   return changed ? combined : items
 }
 
-function orderKeyOf(items) {
-  if (!Array.isArray(items) || items.length === 0) return ''
-  return items.map(item => item?.workspaceId ?? '').join('\u0000')
+function workspaceOrderIds(items, previous) {
+  if (!Array.isArray(items) || !items.length) return null
+  if (previous?.length === items.length && items.every((item, i) => item?.workspaceId === previous[i])) return previous
+  return items.map(item => item?.workspaceId)
 }
 
 export function installWorkspaceRecencySort(ctx, settingsStore, pinnedStore, env = {}) {
@@ -224,47 +233,61 @@ export function installWorkspaceRecencySort(ctx, settingsStore, pinnedStore, env
     let patchDisposed = false
 
     let cachedRawSnapshot = null
-    let cachedOrderKey = ''
+    let cachedOrderIds = null
     let cachedResultSnapshot = null
+    let treeCache = null
+    let lastInputs = null
 
     function computeSnapshot() {
       const raw = originalGetSnapshot()
       if (!raw || !Array.isArray(raw.items) || raw.items.length <= 1) {
+        lastInputs = null
+        treeCache = null
         cachedRawSnapshot = raw
-        cachedOrderKey = orderKeyOf(raw?.items)
+        cachedOrderIds = workspaceOrderIds(raw?.items, cachedOrderIds)
         cachedResultSnapshot = raw
         return raw
       }
 
       const s = settingsStore.getSnapshot()
+      const sort = s.workspaceRunningFirst || (s.workspaceRecentSort && currentViewState.orderBy === 'updated')
+      const sessionsNow = sort ? sessionList.getSnapshot() : null
+      const pins = s.workspacePinButton === true && pinnedStore ? pinnedStore.getSnapshot() : null
+      // React can read the same external store many times in one commit.
+      if (raw === cachedRawSnapshot && lastInputs && lastInputs.sessions === sessionsNow &&
+          lastInputs.pins === pins && lastInputs.settings === s && lastInputs.view === currentViewState) {
+        return cachedResultSnapshot
+      }
       let orderedItems = raw.items
-      if (s.workspaceRunningFirst || (s.workspaceRecentSort && currentViewState.orderBy === 'updated')) {
+      if (sort && currentViewState.groupBy === 'workspace-tree') treeCache ??= {}
+      else treeCache = null
+      if (sort) {
         orderedItems = sortWorkspacesByRecency(
           orderedItems,
-          sessionList.getSnapshot(),
+          sessionsNow,
           raw.archivedSessionIds,
           currentViewState,
           s,
+          treeCache,
         )
       }
-      if (s.workspacePinButton === true && pinnedStore) {
-        orderedItems = applyPinnedWorkspaceOrder(orderedItems, pinnedStore.getSnapshot())
-      }
+      if (pins) orderedItems = applyPinnedWorkspaceOrder(orderedItems, pins)
 
-      const nextOrderKey = orderKeyOf(orderedItems)
+      const nextOrderIds = workspaceOrderIds(orderedItems, cachedOrderIds)
+      lastInputs = { sessions: sessionsNow, pins, settings: s, view: currentViewState }
       if (orderedItems === raw.items) {
         cachedRawSnapshot = raw
-        cachedOrderKey = nextOrderKey
+        cachedOrderIds = nextOrderIds
         cachedResultSnapshot = raw
         return raw
       }
-      if (cachedRawSnapshot === raw && cachedOrderKey === nextOrderKey && cachedResultSnapshot !== null) {
+      if (cachedRawSnapshot === raw && cachedOrderIds === nextOrderIds && cachedResultSnapshot !== null) {
         return cachedResultSnapshot
       }
 
       const nextSnapshot = { ...raw, items: orderedItems }
       cachedRawSnapshot = raw
-      cachedOrderKey = nextOrderKey
+      cachedOrderIds = nextOrderIds
       cachedResultSnapshot = nextSnapshot
       return nextSnapshot
     }
@@ -302,22 +325,24 @@ export function installWorkspaceRecencySort(ctx, settingsStore, pinnedStore, env
     }
 
     const unsubSessions = sessionList.subscribe(() => {
+      lastInputs = null
       const s = settingsStore.getSnapshot()
       if (patchDisposed || (!s.workspaceRunningFirst && !(s.workspaceRecentSort && currentViewState.orderBy === 'updated'))) return
       if (sessionTimer !== null) return
       sessionTimer = setTimeout(() => {
         sessionTimer = null
         if (patchDisposed) return
-        const prevKey = cachedOrderKey
+        const prevOrder = cachedOrderIds
         const prevResult = cachedResultSnapshot
         const next = computeSnapshot()
-        if (next !== prevResult || cachedOrderKey !== prevKey) {
+        if (next !== prevResult || cachedOrderIds !== prevOrder) {
           scheduleNotify()
         }
       }, 400)
     })
 
     const unsubPinned = pinnedStore ? pinnedStore.subscribe(() => {
+      lastInputs = null
       if (patchDisposed || settingsStore.getSnapshot().workspacePinButton !== true) return
       scheduleNotify()
     }) : () => {}
@@ -372,6 +397,7 @@ export function installWorkspaceRecencySort(ctx, settingsStore, pinnedStore, env
       dispose() {
         if (patchDisposed) return
         patchDisposed = true
+        cachedRawSnapshot = cachedResultSnapshot = lastInputs = treeCache = cachedOrderIds = null
         if (notifyTimer !== null) { clearTimeout(notifyTimer); notifyTimer = null }
         if (sessionTimer !== null) { clearTimeout(sessionTimer); sessionTimer = null }
         unsubSessions()

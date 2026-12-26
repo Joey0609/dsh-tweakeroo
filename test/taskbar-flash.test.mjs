@@ -2,6 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createNotifySoundStore, installNotifySoundEngine, sendDesktopNotification, supportsTaskbarFlash } from '../src/client/features/notify-sound.js'
 import { flashScript } from '../src/host/services/taskbar-flash.js'
+import { EventEmitter } from 'node:events'
+import { createDesktopActivator } from '../src/host/services/desktop-activate.js'
+import { registerHttpRoutes } from '../src/host/core/http-router.js'
 
 test('taskbar flashes independently, only on background event transitions', () => {
   const store = createNotifySoundStore()
@@ -147,4 +150,78 @@ test('clicking a notification focuses the window and opens the main session via 
     globalThis.Notification = prevNotification
     globalThis.window = prevWindow
   }
+})
+
+test('Windows toast click requests native activation even when renderer focus fails; preview has no session', async () => {
+  const prevWindow = globalThis.window, prevNotification = globalThis.Notification
+  const calls = [], opened = []
+  let toast
+  globalThis.Notification = class {
+    static permission = 'granted'
+    constructor() { toast = this }
+    close() { this.closed = true }
+  }
+  globalThis.window = {
+    __DSH_HOST_PATHS__: {}, navigator: { platform: 'Win32' }, location: { origin: 'dsh-app://app' },
+    focus() { throw new Error('minimized') },
+    async fetch(url, init) {
+      calls.push([url, init.method, init.body])
+      return { ok: true, json: async () => ({ ok:true, requested:true }) }
+    },
+  }
+  try {
+    const send = sessionId => sendDesktopNotification({ title:'Test', body:'Hello', sessionId,
+      uiWorkspace: { openSession: id => opened.push(id) } })
+    send('dismissed'); toast.onclose()
+    send('main'); assert.equal(calls.length, 0)
+    toast.onclick()
+    assert.equal(toast.closed, true)
+    send(undefined); toast.onclick()
+    assert.deepEqual(opened, ['main'])
+    const expected = ['dsh-app://app/plugins/tweakeroo/notification-activate', 'POST', '{}']
+    assert.deepEqual(calls, [expected, expected])
+    delete globalThis.window.__DSH_HOST_PATHS__
+    send('browser'); toast.onclick()
+    assert.equal(calls.length, 2)
+    assert.deepEqual(opened, ['main','browser'])
+  } finally { globalThis.window = prevWindow; globalThis.Notification = prevNotification }
+})
+
+test('activation only dispatches the fixed Desktop launch through an authenticated local route', async () => {
+  const exe = 'D:\\Program Files\\DeepSeek Harness\\DeepSeek Harness.exe'
+  const runtime = { execPath:exe, platform:'win32', versions:{ electron:'44' },
+    env:{ ELECTRON_RUN_AS_NODE:'1', NODE_OPTIONS:'--inspect', APPDATA:'AppData', DSH_PRIVATE:'private' } }
+  const launched = []
+  const launch = (...args) => {
+    launched.push(args)
+    const child = new EventEmitter()
+    child.unref = () => {}
+    queueMicrotask(() => child.emit('spawn'))
+    return child
+  }
+  assert.equal(await createDesktopActivator({ ...runtime, execPath:'D:\\node.exe' },launch)(),false)
+  let route
+  registerHttpRoutes({ register(r) { if (r.path.endsWith('/notification-activate')) route = r } },
+    { activateDesktop:createDesktopActivator(runtime, launch) })
+  assert.equal(route.auth, 'required')
+  const invoke = async (body, headers = {}) => {
+    const req = Object.assign(new EventEmitter(), { method:'POST', socket:{ remoteAddress:'127.0.0.1' },
+      headers:{ host:'localhost:1234', 'content-type':'application/json', ...headers } })
+    const res = Object.assign(new EventEmitter(), { writeHead(s) { this.code = s }, end(chunk) { this.result = JSON.parse(chunk) } })
+    const handled = route.handler(req,res)
+    req.emit('data',JSON.stringify(body)); req.emit('end'); await handled
+    return [res.code,res.result.requested]
+  }
+  assert.equal((await invoke({}, { 'x-tweakeroo-lan':'1' }))[0],403)
+  assert.equal((await invoke({}, { origin:'https://example.org' }))[0],403)
+  assert.equal((await invoke({ exe:'other' }))[0],400)
+  assert.equal(launched.length,0)
+  assert.deepEqual(await invoke({}),[200,true])
+  assert.deepEqual(await invoke({}),[200,false])
+  assert.equal(launched.length,1)
+  const [path,args,options] = launched[0]
+  assert.equal(path,exe)
+  assert.deepEqual(args,['dsh://open'])
+  assert.equal(options.shell,false)
+  assert.deepEqual(options.env,{ APPDATA:'AppData' })
 })

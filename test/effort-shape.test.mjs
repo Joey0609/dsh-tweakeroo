@@ -557,8 +557,10 @@ test('effort-slider offline demo shows Codex ∞ toggle and never freezes starfi
       const widget = shadow.children[2]
       const btn = widget._parts.persistentBtn
       assert.equal(btn.hidden, false, 'demo must show the ∞ persistent button')
+      assert.equal(animRegistry.has(widget), false, 'initial setup must not force CSS animation resolution')
 
       scene.seek(0.45)
+      assert.equal(animRegistry.has(widget), true, 'resolve CSS clocks once playback advances')
       assert.equal(btn.getAttribute('aria-pressed'), 'false')
       assert.equal(widget.getAttribute('data-persistent-active'), '0')
 

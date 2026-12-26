@@ -34,8 +34,51 @@ test('client.js registers cleanly with DSH __ModuleLoader__ contract as dsh-twea
 
 const sessionSearch = { enabled: false, includeUser: true, includeAssistant: false, includeTools: false, includeArchived: false, highlight: true, currentWorkspace: false }
 
+const portableDefaults = {
+  workspaceAppearanceMap: {}, workspaceEmojiSlots: [], workspaceColors: false, workspaceIcons: false, promptStash: false,
+  composerFullscreen: false, messageTimestamp: false,
+}
+
+test('v1.4 opt-ins, workspace icons and existing toggles survive partial updates and reload', () => {
+  const storage = Object.assign(createMemoryStorage().storage, { __isHostSynced: true })
+  const store = createSettingsStore(storage)
+  const { workspaceAppearanceMap, workspaceEmojiSlots, ...flags } = portableDefaults
+  const appearance = { project: { color: '#3979d8', icon: 'chip' } }
+  store.setSetting('composerEasterEggs', true)
+  store.setSetting('workspaceAppearanceMap', appearance)
+  for (const key of Object.keys(flags)) store.setSetting(key, true)
+  store.setSetting('sessionSearch', { enabled: true })
+  const saved = parseTweakerooSettings(storage.getItem(TWEAKEROO_SETTINGS_STORAGE_KEY))
+  for (const key of Object.keys(flags)) assert.equal(saved[key], true, key)
+  assert.deepEqual(saved.workspaceAppearanceMap, appearance)
+  assert.equal(saved.composerEasterEggs, true)
+  assert.equal(saved.sessionSearch.enabled, true)
+  store.dispose()
+})
+
+test('the emoji palette and selected workspace icon persist together across reloads', () => {
+  const storage = Object.assign(createMemoryStorage().storage, { __isHostSynced: true })
+  const store = createSettingsStore(storage)
+  let changes = 0
+  store.subscribe(() => changes++)
+  const slots = ['', '🧑🏽‍💻', '', '', '', '', '', '🧪']
+  const map = { a: { icon: '🧪', color: '#abcdef' } }
+  store.setWorkspaceAppearance(map, slots)
+  assert.equal(changes, 1)
+  store.setSetting('workspaceIcons', true)
+  store.dispose()
+  const restored = createSettingsStore(storage)
+  assert.deepEqual(restored.getSnapshot().workspaceEmojiSlots, slots)
+  assert.deepEqual(restored.getSnapshot().workspaceAppearanceMap, map)
+  restored.setWorkspaceAppearance(map, [])
+  assert.deepEqual(restored.getSnapshot().workspaceEmojiSlots, [])
+  assert.deepEqual(restored.getSnapshot().workspaceAppearanceMap, map)
+  restored.dispose()
+})
+
 test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', () => {
   assert.deepEqual(parseTweakerooSettings(null), {
+    ...portableDefaults,
     archiveDelete: false,
     sessionSearch,
     ...followupDefaults,
@@ -57,6 +100,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
     followupSuggestions: false, followupCount: 3, followupPosition: 'tail', selectionFollowup: false,
   })
   assert.deepEqual(parseTweakerooSettings('not-json'), {
+    ...portableDefaults,
     archiveDelete: false,
     sessionSearch,
     ...followupDefaults,
@@ -97,6 +141,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
       followupSuggestions: true, followupCount: 2, followupPosition: 'input', selectionFollowup: true,
     })),
     {
+      ...portableDefaults,
       ...followupDefaults,
       sessionSearch,
       workspaceRecentSort: true,
@@ -250,7 +295,7 @@ test('createHostSyncedStorage syncs all client tweak settings between Desktop an
   try {
     // 1. Desktop browser already had tweaks enabled in its localStorage before upgrading
     const desktopRaw = createMemoryStorage()
-    desktopRaw.storage.setItem('dsh-tweakeroo:settings', JSON.stringify({ workspaceRecentSort: true, quickAttachButton: true, smartList: true, enterForNewline: true }))
+    desktopRaw.storage.setItem('dsh-tweakeroo:settings', JSON.stringify({ workspaceRecentSort: true, quickAttachButton: true, smartList: true, enterForNewline: true, workspaceEmojiSlots: ['', '🚀'] }))
     desktopRaw.storage.setItem('dsh-tweakeroo:prompt-presets', JSON.stringify({ enabled: true, customPresets: [{ id: 'custom:1', name: 'MyPreset', category: 'custom', body: 'Hello' }] }))
     desktopRaw.storage.setItem('dsh-tweakeroo:pinned-workspaces', JSON.stringify(['ws-top']))
 
@@ -274,6 +319,7 @@ test('createHostSyncedStorage syncs all client tweak settings between Desktop an
     assert.equal(lanSettings.getSnapshot().workspaceRecentSort, true, 'LAN inherits workspaceRecentSort')
     assert.equal(lanSettings.getSnapshot().quickAttachButton, true, 'LAN inherits quickAttachButton')
     assert.equal(lanSettings.getSnapshot().smartList, true)
+    assert.deepEqual(lanSettings.getSnapshot().workspaceEmojiSlots, ['', '🚀'])
     assert.equal(lanSettings.getSnapshot().enterForNewline, true)
     assert.equal(lanPresets.getSnapshot().enabled, true, 'LAN inherits prompt-presets enabled')
     assert.equal(lanPresets.getSnapshot().customPresets.length, 1, 'LAN inherits custom presets')

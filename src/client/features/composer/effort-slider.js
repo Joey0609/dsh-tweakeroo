@@ -481,13 +481,20 @@ function findValueSpan(row) {
   return spans[spans.length - 1]
 }
 
-function setElementAnimRate(entry, el, rate) {
-  if (!el || typeof el.getAnimations !== 'function') return
+function syncStarSweepRates(parts, rate, farRate) {
+  // Collect after all opacity writes. Never retime glints, rays or the meteor.
   try {
-    const anims = entry.anims || (entry.anims = el.getAnimations())
-    for (let i = 0; i < anims.length; i++) {
-      if (anims[i].playbackRate !== rate) anims[i].playbackRate = rate
+    if (!parts.sweeps) {
+      const animations = parts.starsLayer.getAnimations({ subtree:true })
+      const sweeps = animations.filter(anim => anim.animationName === 'tces-star-sweep')
+      if (!sweeps.length) return
+      parts.sweeps = sweeps.map(anim => ({ anim, far:anim.effect.target.classList.contains('tces-far-star') }))
     }
+    for (const { anim, far } of parts.sweeps) {
+      const speed = far ? farRate : rate
+      if (anim.playbackRate !== speed) anim.playbackRate = speed
+    }
+    parts.lastRate = rate
   } catch { /* ignore */ }
 }
 
@@ -553,7 +560,7 @@ export function buildStarfieldWidget(manual = false) {
     fs.style.animationDuration = `${dur.toFixed(3)}s`
     fs.style.animationDelay = `${starDelayFor(i, dur).toFixed(3)}s`
     farField.appendChild(fs)
-    farStars.push({ el: fs, anims: null })
+    farStars.push({ el: fs })
   }
   starsLayer.appendChild(farField)
 
@@ -582,7 +589,7 @@ export function buildStarfieldWidget(manual = false) {
     dot.style.setProperty('--tces-b', baseBrightness.toFixed(3))
     starEl.appendChild(dot)
     starsLayer.appendChild(starEl)
-    stars.push({ el: starEl, dot, rank: i, baseBrightness, anims: null, lastOpacity: '' })
+    stars.push({ el: starEl, dot, rank: i, baseBrightness, lastOpacity: '' })
   }
 
   if (!manual) starsLayer.addEventListener('animationiteration', (ev) => {
@@ -767,13 +774,6 @@ export function createEffortPainter(getSettings, manual = false) {
     if (starsEnabled) {
       const { rate, farRate } = effortStarRates(pct)
       const updateRate = !manual && Math.abs(rate - parts.lastRate) >= 0.04
-      if (updateRate) {
-        parts.lastRate = rate
-        for (let k = 0; k < parts.farStars.length; k++) {
-          const f = parts.farStars[k]
-          setElementAnimRate(f, f.el, farRate)
-        }
-      }
       for (let i = 0; i < parts.stars.length; i++) {
         const s = parts.stars[i]
         const vis = clamp01((progress - s.rank / parts.stars.length) / 0.24)
@@ -782,8 +782,8 @@ export function createEffortPainter(getSettings, manual = false) {
           s.lastOpacity = nextOpacity
           s.dot.style.opacity = nextOpacity
         }
-        if (updateRate) setElementAnimRate(s, s.el, rate)
       }
+      if (updateRate) syncStarSweepRates(parts, rate, farRate)
     }
 
     // Starburst on entering top tier

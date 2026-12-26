@@ -5,6 +5,7 @@ import { t, useLocaleRevision } from '../core/i18n.js'
 import { createUiPrimitives } from './primitives/index.js'
 import { FEATURE_SCENES } from './demos/player.js'
 import { createGeneralTab } from './tabs/GeneralTab.js'
+import { TWEAK_OPTIONS } from '../core/tweak-options.js'
 import { createNotifySoundTab } from './tabs/NotifySoundTab.js'
 import { supportsTaskbarFlash } from '../features/notify-sound.js'
 import { connectorAvailability } from '../features/connector-monitor.js'
@@ -14,6 +15,9 @@ import { createAboutDshTab } from './tabs/about/AboutDshTab.js'
 
 export const SETTINGS_SEARCH_INDEX = Object.freeze([
   // General tab
+  ...TWEAK_OPTIONS.map(([key, id, keywords]) => ({
+    id, tab: 'general', titleKey: `general.${key}.title`, descKey: `general.${key}.desc`, keywords,
+  })),
   { id: 'full-access', tab: 'general', titleKey: 'general.fullAccess.title', descKey: 'general.fullAccess.desc', keywords: '权限 确认 弹窗 风险 提示 跳过 full access permission confirmation dialog' },
   { id: 'session-search', tab: 'general', titleKey: 'history.name', descKey: 'history.desc', keywords: '聊天 历史 全文 搜索 查找 对话 会话 绘画 图片 search sessions history sidebar find messages' },
   { id: 'instructions', tab: 'general', titleKey: 'tab.instructions', descKey: 'instructions.index', keywords: 'AGENTS.md .agents .dsh Markdown 全局 共享 指令文件 规则 编辑 预览 rules editor' },
@@ -179,6 +183,7 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
       setOpen: (open) => setExpanded(prev => ({ ...prev, [id]: open })),
     })
     const jumpRef = React.useRef(null)
+    const scrollColumn = React.useRef(null)
     const [storageVisited, setStorageVisited] = React.useState(false)
     const navigate = id => {
       if (id === 'storage') setStorageVisited(true)
@@ -211,16 +216,28 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
       const panel = panelRef.current
       if (!panel) return
       const header = panel.querySelector('[data-tweakeroo-header]')
-      let column = panel.parentElement
-      while (column && !/^(auto|scroll|overlay)$/.test(getComputedStyle(column).overflowY)) {
-        column = column.parentElement
+      let column = scrollColumn.current
+      if (!column?.contains(panel)) {
+        column = panel.parentElement
+        while (column && !/^(auto|scroll|overlay)$/.test(getComputedStyle(column).overflowY)) {
+          column = column.parentElement
+        }
+        scrollColumn.current = column
       }
       if (!column) return
       const updateFade = () => header.toggleAttribute('data-scrolled', column.scrollTop > 0)
-      if (!jumpRef.current) column.scrollTop = 0
-      updateFade()
+      if (!jumpRef.current) {
+        column.scrollTop = 0
+        header.toggleAttribute('data-scrolled', false)
+      } else updateFade()
+      const invalidate = () => { scrollColumn.current = null }
+      const win = panel.ownerDocument.defaultView
+      win.addEventListener('resize', invalidate)
       column.addEventListener('scroll', updateFade, { passive: true })
-      return () => column.removeEventListener('scroll', updateFade)
+      return () => {
+        win.removeEventListener('resize', invalidate)
+        column.removeEventListener('scroll', updateFade)
+      }
     }, [activeTab, isSearching])
 
     useLayout(() => {
