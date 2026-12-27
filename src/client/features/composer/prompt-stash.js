@@ -54,8 +54,10 @@ export function createPromptStash(win) {
     for (const callback of listeners) callback()
     return !error
   }
-  function read(sessionId) {
-    const raw = win.localStorage.getItem(PROMPT_STASH_PREFIX + sessionId)
+  function readRaw(sessionId) {
+    return win.localStorage.getItem(PROMPT_STASH_PREFIX + sessionId)
+  }
+  function parse(raw) {
     const list = raw === null ? [] : JSON.parse(raw)
     if (!Array.isArray(list) || list.some(item => !item || typeof item.id !== 'string' ||
         typeof item.text !== 'string' || !item.text.trim() || !Number.isFinite(item.createdAt))) {
@@ -65,14 +67,17 @@ export function createPromptStash(win) {
   }
   function write(sessionId, list) {
     const key = PROMPT_STASH_PREFIX + sessionId
-    if (list.length) win.localStorage.setItem(key, JSON.stringify(list))
+    const raw = list.length ? JSON.stringify(list) : null
+    if (raw !== null) win.localStorage.setItem(key, raw)
     else win.localStorage.removeItem(key)
+    return raw
   }
   function run(sessionId, command, input, actions, targetId) {
     if (!sessionId) return false
     let failure = 'storage'
     try {
-      const entries = read(sessionId)
+      let snapshot = readRaw(sessionId)
+      const entries = parse(snapshot)
       if (command === 'clear' || command === 'delete') {
         write(sessionId, command === 'clear' ? [] : entries.filter(item => item.id !== targetId))
         rotation.delete(sessionId)
@@ -93,23 +98,36 @@ export function createPromptStash(win) {
       if (command === 'restore' && draft && !rotate) return false // require explicit swap
       if (typeof actions?.setDraft !== 'function') return notify(sessionId, 'editor')
       let staged = entries
+      let current
       if (draft) {
-        const createdAt = Date.now()
-        const id = win.crypto?.randomUUID?.() ?? `${createdAt}-${Math.random().toString(36).slice(2)}`
-        const current = { id, text: draft, createdAt }
-        staged = rotate ? [...entries, current] : [current, ...entries]
-        // During a full-stack swap keep all 11 entries until the editor succeeds.
-        if (command === 'stash') staged = staged.slice(0, PROMPT_STASH_LIMIT)
-        write(sessionId, staged)
+        // Only reuse an unfinished copy, never an intentionally repeated draft
+        // or the entry that will be removed by a swap.
+        const previous = rotate ? entries.at(-1) : entries[0]
+        if (previous?.pending === true && previous.text === draft &&
+            (command === 'stash' || previous !== target)) {
+          current = previous
+        } else {
+          const createdAt = Date.now()
+          const id = win.crypto?.randomUUID?.() ?? `${createdAt}-${Math.random().toString(36).slice(2)}`
+          current = { id, text: draft, createdAt, pending: true }
+          staged = rotate ? [...entries, current] : [current, ...entries]
+          // Persist every draft before setDraft can clear the editor or throw.
+          snapshot = write(sessionId, staged)
+        }
       }
-      rotation.delete(sessionId)
       failure = 'editor'
       if (actions.setDraft(command === 'stash' ? '' : target.text) === false) return notify(sessionId, failure)
-      if (command !== 'stash') {
-        failure = 'duplicate'
-        write(sessionId, staged.filter(item => item.id !== target.id))
-        if (staged.length > 1) rotation.set(sessionId, target.text)
-      }
+      rotation.delete(sessionId)
+      // Only evict or consume entries after success, and never replace a list
+      // changed by another editor during setDraft with our stale snapshot.
+      failure = 'duplicate'
+      if (readRaw(sessionId) !== snapshot) return notify(sessionId, 'changed')
+      if (current) delete current.pending
+      const committed = command === 'stash'
+        ? staged.slice(0, PROMPT_STASH_LIMIT)
+        : staged.filter(item => item.id !== target.id)
+      write(sessionId, committed)
+      if (command !== 'stash' && committed.length) rotation.set(sessionId, target.text)
       return notify(sessionId)
     } catch {
       // Never clear on a failed storage write, or remove an unrestored draft.
@@ -136,7 +154,7 @@ export function createPromptStash(win) {
     snapshot: () => revision,
     subscribe(callback) { listeners.add(callback); return () => listeners.delete(callback) },
     view(sessionId) {
-      try { return { entries: read(sessionId), error: notice?.sessionId === sessionId ? notice.error : null } }
+      try { return { entries: parse(readRaw(sessionId)), error: notice?.sessionId === sessionId ? notice.error : null } }
       catch { return { entries: [], error: notice?.sessionId === sessionId ? notice.error : null } }
     },
     dismiss: () => notify(),
@@ -157,14 +175,16 @@ const PROMPT_STASH_LABELS = {
     confirm: '确认清空', swap: '暂存当前并恢复', cancel: '取消', close: '关闭',
     busy: '输入框暂不可用', empty: '没有可暂存的文字', rich: '仅支持无附件、文件引用和粘贴卡片的纯文本',
     storage: '无法读写本地暂存箱', editor: '输入框更新失败，暂存副本已保留',
-    duplicate: '已恢复，暂存副本未能移除', missing: '该草稿已移除',
+    duplicate: '输入框已更新，暂存箱清理失败，草稿副本已保留', missing: '该草稿已移除',
+    changed: '输入框已更新，暂存箱内容有变动，请核对草稿。',
   },
   en: {
     stash: 'Stash draft', restore: 'Restore draft', title: 'Stash', remove: 'Delete', clear: 'Clear',
     confirm: 'Confirm clear', swap: 'Stash current and restore', cancel: 'Cancel', close: 'Close',
     busy: 'Composer unavailable', empty: 'No text to stash', rich: 'Plain text only, without attachments, file references or paste cards',
     storage: 'Cannot access local stash', editor: 'Editor update failed. Stashed copy retained.',
-    duplicate: 'Restored, but the stashed copy could not be removed.', missing: 'Draft already removed',
+    duplicate: 'Editor updated, but stash cleanup failed. Draft copies retained.', missing: 'Draft already removed',
+    changed: 'Editor updated. The stash changed during the update. Check your drafts.',
   },
 }
 
