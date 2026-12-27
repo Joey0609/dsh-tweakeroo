@@ -4,7 +4,7 @@ import { dirname, isAbsolute } from 'node:path'
 import { createInstructionsService } from './services/instructions.js'
 import { createConnectorMonitor } from './services/connector-monitor.js'
 import { createStorageInspectorService } from './services/storage-inspector.js'
-import { createSessionSearchService } from './services/session-search.js'
+import { createSessionSearchService, supportsSessionSearch } from './services/session-search.js'
 import { createFollowupService } from './services/followups.js'
 import {
   DEFAULT_ARCHIVE_CLEANER,
@@ -33,6 +33,7 @@ import {
   compareSemver,
   createAboutDshService,
   detectCurrentDshVersion,
+  detectRunningDshVersion,
   normalizeReleaseEntry,
   normalizeVersionString,
 } from './services/about-dsh.js'
@@ -164,12 +165,13 @@ export function apply(ctx, config = {}) {
   })
 
   let workspaceRegistry, sessions, sessionQuery, sessionPersistence, projectionCache
-  const sessionSearchSvc = createSessionSearchService({
+  const runtimeVersion = detectRunningDshVersion(ctx)
+  const sessionSearchSvc = supportsSessionSearch(runtimeVersion) ? createSessionSearchService({
     getSessionQuery: () => workspaceRegistry && sessionQuery,
     getSessionPersistence: () => sessionPersistence,
     getWorkspaces: () => workspaceRegistry.list(),
     getArchivedSessionIds: () => workspaceRegistry.archivedSessionIds,
-  })
+  }) : null
   const fileAccess = {
     dshHome: config?.dshHome || process.env.DSH_HOME || dirname(defaultSettingsPath()),
     getWorkspaces: async () => (workspaceRegistry?.list() ?? [])
@@ -187,7 +189,7 @@ export function apply(ctx, config = {}) {
   }
   const promptPolishSvc = createPromptPolishService(models)
   const followupSvc = createFollowupService({ ...models, getSession: id => sessions?.get(id) })
-  const aboutDshSvc = createAboutDshService({ ctx, dshHome: config?.dshHome })
+  const aboutDshSvc = createAboutDshService({ ctx, dshHome: config?.dshHome, currentVersionOverride: runtimeVersion })
 
   archiveCleanerSvc.syncTimer()
   void lanAccessSvc.syncFromConfig()
@@ -195,7 +197,7 @@ export function apply(ctx, config = {}) {
     taskbarBadgeSvc.dispose()
     followupSvc.dispose()
     storageInspectorSvc.dispose()
-    sessionSearchSvc.dispose()
+    sessionSearchSvc?.dispose()
     archiveCleanerSvc.dispose()
     lanAccessSvc.dispose()
   }, 'tweakeroo: host-services')
@@ -205,7 +207,7 @@ export function apply(ctx, config = {}) {
       projectionCache = sub.get?.('sessionProjectionCache') ?? sub.sessionProjectionCache
       return () => { projectionCache = undefined }
     })
-    ctx.inject(['sessionQuery'], sub => {
+    if (sessionSearchSvc) ctx.inject(['sessionQuery'], sub => {
       sessionQuery = sub.get?.('sessionQuery') ?? sub.sessionQuery
       return () => { sessionQuery = undefined }
     })

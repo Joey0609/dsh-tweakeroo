@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { installWorkspaceAppearance, normalizeWorkspaceAppearanceMap, normalizeWorkspaceEmojiSlots, workspaceAppearanceCss, workspaceEmojiChoices } from '../src/client/features/workspace/appearance.js'
+import { installWorkspaceAppearance, normalizeWorkspaceAppearanceMap, normalizeWorkspaceEmojiSlots, workspaceEmojiChoices } from '../src/client/features/workspace/appearance.js'
+import { installWorkspacePinButtons } from '../src/client/features/workspace/pin-ui.js'
 import { createSettingsStore } from '../src/client/core/settings-store.js'
+import { fakeMutationObserver } from './helpers.mjs'
 
 test('workspace appearance: normalize valid fields and discard unsafe keys, colors and icons', () => {
   for (const raw of [undefined, null, 'red', [{ color: '#000000' }]]) assert.deepEqual(normalizeWorkspaceAppearanceMap(raw), {})
@@ -25,9 +27,6 @@ test('one emoji per workspace, with flags, keycaps, ZWJ and skin tones', () => {
   for (const icon of [...workspaceEmojiChoices, '💻', '🚀', '🌐', '🤖', '🛠️', '🧪', '📦', '❤️', '🦀', '🎵', '🧑🏽‍💻', '🇨🇳', '1️⃣', '👨‍👩‍👧‍👦']) {
     const workspaceAppearanceMap = { x: { icon } }
     assert.deepEqual(normalizeWorkspaceAppearanceMap(workspaceAppearanceMap), workspaceAppearanceMap)
-    const css = workspaceAppearanceCss({ workspaceIcons: true, workspaceAppearanceMap })
-    assert.ok(css.includes(`content:"${icon}"`))
-    assert.ok(!css.includes('mask:'))
   }
   for (const icon of ['🚀🚀', '🚀";display:none', 'xyz', '1', '\u200D']) {
     assert.deepEqual(normalizeWorkspaceAppearanceMap({ x: { icon } }), {})
@@ -43,28 +42,17 @@ test('custom emoji slots keep their columns and reject duplicates, unsafe or out
   assert.deepEqual(normalizeWorkspaceEmojiSlots([null, '📦', '', '']), ['', '📦'])
 })
 
-test('workspace appearance: separate flags and selector isolation for recycled rows', () => {
-  const settings = { workspaceAppearanceMap: { 'id\\"]{}': { icon: 'database', color: '#FF3300' } } }
-  assert.equal(workspaceAppearanceCss(settings), '')
-  const colors = workspaceAppearanceCss({ ...settings, workspaceColors: true })
-  assert.ok(colors.includes('[data-row-key="workspace:id\\\\\\"]{}"],'))
-  assert.ok(colors.startsWith('[style*="--dsh-workspace-indent"]:has(> '))
-  assert.ok(colors.includes('){background-color:#ff33001f;border-radius:'))
-  assert.doesNotMatch(colors, /session:|overflow:|background-image/)
-  const icons = workspaceAppearanceCss({ ...settings, workspaceIcons: true })
-  assert.match(icons, /mask:url\("data:image\/svg\+xml,/)
-  assert.doesNotMatch(icons, /#ff3300/)
-})
-
 class Element {
   children = []
   style = {}
   dataset = {}
   attrs = {}
-  constructor(tag) { this.tag = tag }
+  constructor(tag) { this.tag = this.localName = tag }
   appendChild(el) { el.parent = el.parentElement = this; this.children.push(el) }
   remove() { this.parent.children = this.parent.children.filter(x => x !== this) }
   setAttribute(key, val) { this.attrs[key] = val }
+  getAttribute(key) { return this.attrs[key] ?? null }
+  removeAttribute(key) { delete this.attrs[key] }
   focus() { document.activeElement = this }
   select() { this.selectedValue = this.value }
   showModal() { this.open = true }
@@ -76,6 +64,283 @@ class Element {
   }
   querySelector(selector) { return selector === 'input[type=color]' ? this.querySelectorAll('input').find(el => el.type === 'color') : this.querySelectorAll(selector)[0] }
 }
+
+function workspaceTargets(id) {
+  const group = new Element('div'), row = new Element('div'), folder = new Element('span')
+  row.nodeType = 1
+  row.matches = selector => selector === '[data-row-key^="workspace:"]' && row.getAttribute('data-row-key')?.startsWith('workspace:')
+  row.firstElementChild = folder
+  row.setAttribute('data-row-key', `workspace:${id}`)
+  row.closest = selector => selector.includes('--dsh-workspace-indent') ? group : null
+  group.style.setProperty = (key, value) => { group.style[key] = value }
+  group.style.removeProperty = key => { delete group.style[key] }
+  return { row, group, folder }
+}
+
+const tint = 'data-twk-ws-tint', icon = 'data-twk-ws-icon'
+
+test('scoped appearance follows sidebar mount, row reuse, nested boundaries, replacement and disposal', t => {
+  const old = globalThis.document, oldObserver = globalThis.MutationObserver
+  const store = createSettingsStore({ __isHostSynced: true })
+  const observers = [], head = new Element('head'), body = new Element('body')
+  const id = 'id\\"]{}', a = workspaceTargets(id), b = workspaceTargets('b')
+  let root, stop
+  t.after(() => {
+    stop?.(); store.dispose()
+    if (old === undefined) delete globalThis.document; else globalThis.document = old
+    if (oldObserver === undefined) delete globalThis.MutationObserver; else globalThis.MutationObserver = oldObserver
+  })
+  globalThis.document = { body, head, createElement: tag => new Element(tag), querySelector: () => root }
+  globalThis.MutationObserver = fakeMutationObserver(observers)
+  store.setSetting('workspaceColors', true)
+  stop = installWorkspaceAppearance({}, store)
+  assert.equal(observers.length, 0, 'nothing to observe with an empty map')
+  store.setWorkspaceAppearance({ [id]: { color: '#FF3300', icon: 'database' }, b: { icon: '🦀', color: '#222222' } })
+  const [observer] = observers
+  assert.equal(observer.target, body)
+  const mounted = new Set([a.row])
+  let scans = 0
+  root = {
+    isConnected: true, nodeType: 1, matches: s => s.includes('data-sidebar-list-area'),
+    contains: el => el === root || mounted.has(el), querySelectorAll() { scans++; return [...mounted] },
+  }
+  observer.trigger([{ addedNodes: [root] }])
+  assert.equal(observer.target, root)
+  assert.equal(a.group.attrs[tint], '#ff33001f')
+  assert.equal(a.group.style['--twk-ws-tint'], '#ff33001f', 'color variable fallback stays on the group')
+  assert.equal(a.folder.attrs[icon], undefined)
+  assert.doesNotMatch(head.children[0].textContent, /workspace:id|#ff33001f|:has\(/)
+  store.setSetting('workspaceIcons', true)
+  assert.equal(a.folder.attrs[icon], 'database')
+  mounted.add(b.row)
+  observer.trigger([{ type: 'childList', target: root, addedNodes: [b.row], removedNodes: [] }])
+  assert.equal(b.folder.attrs[icon], '🦀')
+  assert.equal(b.group.attrs[tint], '#2222221f')
+  mounted.delete(b.row)
+  observer.trigger([{ type: 'childList', target: root, addedNodes: [], removedNodes: [b.row] }])
+  assert.equal(b.folder.attrs[icon], undefined)
+  assert.equal(b.group.attrs[tint], undefined)
+  a.row.setAttribute('data-row-key', 'workspace:b')
+  observer.trigger([{ type: 'attributes', target: a.row }])
+  assert.equal(a.group.attrs[tint], '#2222221f')
+  assert.equal(a.folder.attrs[icon], '🦀')
+  const replacement = new Element('span')
+  a.row.firstElementChild = replacement
+  observer.trigger([{ type: 'childList', target: a.row, addedNodes: [replacement], removedNodes: [a.folder] }])
+  assert.equal(a.folder.attrs[icon], undefined)
+  assert.equal(replacement.attrs[icon], '🦀')
+  a.folder = replacement
+  const boundary = new Element('div')
+  boundary.setAttribute('role', 'group')
+  a.row.closest = () => boundary
+  observer.trigger([{ type: 'attributes', target: a.row }])
+  assert.equal(boundary.attrs[tint], undefined)
+  assert.equal(a.group.attrs[tint], undefined)
+  assert.equal(a.group.style['--twk-ws-tint'], undefined)
+  a.row.setAttribute('data-row-key', 'session:other')
+  observer.trigger([{ type: 'attributes', target: a.row }])
+  assert.equal(a.folder.attrs[icon], undefined)
+  a.row.setAttribute('data-row-key', 'workspace:b')
+  observer.trigger([{ type: 'attributes', target: a.row }])
+  assert.equal(a.folder.attrs[icon], '🦀')
+  assert.equal(scans, 1, 'adding, removing and recycling rows must not rescan the sidebar')
+  root.isConnected = false
+  root = { isConnected: true, contains: el => el === b.row, querySelectorAll: () => [b.row] }
+  observer.trigger([{ type: 'childList', target: body }])
+  assert.equal(a.folder.attrs[icon], undefined)
+  assert.equal(b.folder.attrs[icon], '🦀')
+  assert.equal(b.group.attrs[tint], '#2222221f')
+  store.setSetting('workspaceColors', false)
+  assert.equal(b.group.attrs[tint], undefined)
+  assert.equal(b.folder.attrs[icon], '🦀')
+  stop()
+  assert.equal(b.folder.attrs[icon], undefined)
+  assert.equal(observer.targets.size, 0)
+  assert.equal(head.children.length, 0)
+})
+
+test('switching colors or icons keeps the document stylesheet and unrelated rows untouched', t => {
+  const old = globalThis.document
+  const oldObserver = globalThis.MutationObserver, oldCSS = globalThis.CSS
+  let stop
+  const store = createSettingsStore({ __isHostSynced: true })
+  t.after(() => {
+    stop?.()
+    store.dispose()
+    if (old === undefined) delete globalThis.document; else globalThis.document = old
+    if (oldObserver === undefined) delete globalThis.MutationObserver; else globalThis.MutationObserver = oldObserver
+    if (oldCSS === undefined) delete globalThis.CSS; else globalThis.CSS = oldCSS
+  })
+  const head = new Element('head'), body = new Element('body')
+  const writes = { head: 0, pressed: 0, icons: 0, rules: 0, color: 0, glyph: 0, scans: 0, other: 0 }
+  const a = workspaceTargets('a'), b = workspaceTargets('b'), c = workspaceTargets('c')
+  for (const [el, counter] of [[a.group, 'color'], [a.folder, 'glyph'], [b.group, 'other'], [b.folder, 'other']]) {
+    el.setAttribute = function (key, val) { writes[counter]++; this.attrs[key] = val }
+  }
+  const root = { isConnected: true, contains: () => true, querySelectorAll() { writes.scans++; return [a.row, b.row, c.row] } }
+  globalThis.CSS = { supports: () => true }
+  globalThis.MutationObserver = fakeMutationObserver([])
+  globalThis.document = {
+    head, body,
+    querySelector() { writes.scans++; return root },
+    createElement(tag) {
+      const el = new Element(tag)
+      if (tag === 'style') {
+        let text = ''
+        Object.defineProperty(el, 'textContent', {
+          get() { return text },
+          set(value) { if (el.parent === head) writes.head++; text = value },
+        })
+        el.sheet = {
+          cssRules: [],
+          insertRule(cssText, index) {
+            writes.rules++
+            const style = { set backgroundColor(value) { writes.rules++ } }
+            this.cssRules.splice(index, 0, { cssText, style })
+            return index
+          },
+          deleteRule(index) { writes.rules++; this.cssRules.splice(index, 1) },
+        }
+      }
+      if (tag === 'button') el.setAttribute = function (key, value) {
+        if (key === 'aria-pressed') writes.pressed++
+        if (this.dataset.field === 'icon' || 'customEmoji' in this.dataset) writes.icons++
+        this.attrs[key] = value
+      }
+      return el
+    },
+  }
+  store.setSetting('workspaceColors', true)
+  store.setSetting('workspaceIcons', true)
+  store.setWorkspaceAppearance({ a: { icon: 'chip' }, b: { color: '#112233', icon: '🚀' } }, ['🚀'])
+  let menu
+  stop = installWorkspaceAppearance({ contextMenus: { register(entry) { menu = entry } } }, store)
+  menu.resolve({ workspaceId: 'a' })[0].run()
+  const dialog = body.querySelector('dialog')
+  const presets = dialog.querySelectorAll('[data-field]').filter(el => el.dataset.field === 'color')
+  const wheel = dialog.querySelector('input[type=color]')
+  const nodes = [...head.children]
+  const css = nodes[0].textContent
+  assert.match(css, /background-color:attr\(data-twk-ws-tint type\(<color>\)\);border-radius:/)
+  assert.match(css, /content:attr\(data-twk-ws-icon\)/)
+  assert.equal(css.match(/\[data-twk-ws-icon="[^"]+"\]::before/g).length, 24)
+  assert.match(css, /\[data-twk-ws-icon="chip"\]::before\{content:"";background:currentColor;mask:url\("data:image\/svg\+xml,/)
+  assert.equal(a.folder.attrs[icon], 'chip')
+  assert.equal(b.group.attrs[tint], '#1122331f')
+  assert.equal(b.folder.attrs[icon], '🚀')
+  const resetWrites = () => { for (const key of Object.keys(writes)) writes[key] = 0 }
+  resetWrites()
+  presets[0].onclick()
+  assert.deepEqual(writes, { head: 0, pressed: 1, icons: 0, rules: 0, color: 1, glyph: 0, scans: 0, other: 0 })
+  const slot = dialog.querySelectorAll('[data-custom-emoji]')[1]
+  slot.onclick()
+  const draft = document.activeElement
+  draft.value = '🌳'
+  resetWrites()
+  for (const button of presets.slice(1)) button.onclick()
+  const n = presets.length - 1
+  assert.deepEqual(writes, { head: 0, pressed: n * 2, icons: 0, rules: 0, color: n, glyph: 0, scans: 0, other: 0 })
+  assert.equal(document.activeElement, draft)
+  assert.equal(draft.value, '🌳')
+  assert.equal(slot.attrs['aria-expanded'], 'true')
+  assert.equal(a.group.attrs[tint], `${presets.at(-1).dataset.value}1f`)
+  assert.equal(a.group.style['--twk-ws-tint'], undefined)
+  assert.equal(wheel.value, presets.at(-1).dataset.value)
+  assert.equal(wheel.parentElement.style.color, wheel.value)
+  assert.deepEqual(presets.filter(el => el.attrs['aria-pressed'] === 'true'), [presets.at(-1)])
+  resetWrites()
+  presets.at(-1).onclick()
+  assert.ok(Object.values(writes).every(count => count === 0))
+  wheel.value = '#010203'
+  wheel.onchange()
+  assert.equal(a.group.attrs[tint], '#0102031f')
+  assert.equal(wheel.parentElement.dataset.selected, 'true')
+  assert.equal(writes.pressed, 1)
+  assert.equal(writes.icons, 0)
+  assert.equal(writes.other, 0)
+  const reset = dialog.querySelectorAll('button').filter(el => el.textContent === '恢复默认')
+  reset[1].onclick()
+  assert.equal(a.group.attrs[tint], undefined)
+  assert.equal(wheel.parentElement.dataset.selected, 'false')
+  assert.equal(wheel.parentElement.style.color, presets[0].dataset.value)
+  assert.equal(a.folder.attrs[icon], 'chip')
+  presets[3].onclick()
+  assert.equal(a.group.attrs[tint], '#eb64601f')
+  assert.equal(b.group.attrs[tint], '#1122331f')
+  assert.equal(writes.rules + writes.head, 0)
+  resetWrites()
+  const icons = dialog.querySelectorAll('[data-field]').filter(el => el.dataset.field === 'icon')
+  for (const button of icons) {
+    button.onclick()
+    assert.equal(a.folder.attrs[icon], button.dataset.value)
+  }
+  assert.equal(writes.glyph, icons.length)
+  assert.equal(writes.color + writes.head + writes.rules + writes.other + writes.scans, 0)
+  assert.equal(a.group.attrs[tint], '#eb64601f')
+  slot.onclick()
+  assert.equal(slot.attrs['aria-expanded'], 'true')
+  store.setWorkspaceAppearance({ a: { color: '#5082ef', icon: '🚀' }, c: { color: '#ddeeff' } })
+  assert.equal(a.group.attrs[tint], '#5082ef1f')
+  assert.equal(a.folder.attrs[icon], '🚀')
+  assert.equal(slot.attrs['aria-expanded'], 'false')
+  assert.equal(presets[0].attrs['aria-pressed'], 'true')
+  assert.equal(presets[3].attrs['aria-pressed'], 'false')
+  assert.equal(dialog.querySelector('[data-custom-emoji]').attrs['aria-pressed'], 'true')
+  assert.equal(b.group.attrs[tint], undefined)
+  assert.equal(b.folder.attrs[icon], undefined)
+  assert.equal(c.group.attrs[tint], '#ddeeff1f')
+  assert.deepEqual(head.children, nodes)
+  assert.equal(writes.head, 0)
+  // A backdrop click cancels unapplied emoji edits; color picks are already saved.
+  slot.onclick()
+  document.activeElement.value = '🌳'
+  dialog.getBoundingClientRect = () => ({ left: 1, top: 1, right: 10, bottom: 10 })
+  dialog.onclick({ target: dialog, clientX: 0, clientY: 0 })
+  assert.equal(body.children.length, 0)
+  assert.deepEqual(store.getSnapshot().workspaceAppearanceMap.a, { icon: '🚀', color: '#5082ef' })
+  assert.deepEqual(store.getSnapshot().workspaceEmojiSlots, ['🚀'])
+  store.setSetting('workspaceIcons', false)
+  assert.equal(a.folder.attrs[icon], undefined)
+  assert.equal(a.group.attrs[tint], '#5082ef1f')
+  assert.equal(c.group.attrs[tint], '#ddeeff1f')
+  assert.equal(writes.head + writes.rules, 0)
+  store.setSetting('workspaceColors', false)
+  assert.equal(a.group.attrs[tint], undefined)
+  assert.equal(c.group.attrs[tint], undefined)
+  assert.equal(head.children.length, 0)
+  assert.equal(body.children.length, 0)
+})
+
+test('changing appearance never schedules another pin scan or repeats disabled cleanup', async t => {
+  const old = globalThis.document
+  const store = createSettingsStore({ __isHostSynced: true })
+  let scans = 0, pinsChanged, stop
+  t.after(() => {
+    stop?.()
+    store.dispose()
+    if (old === undefined) delete globalThis.document; else globalThis.document = old
+  })
+  globalThis.document = {
+    body: new Element('body'), head: new Element('head'), createElement: tag => new Element(tag),
+    querySelectorAll() { scans++; return [] },
+  }
+  stop = installWorkspacePinButtons(store, { subscribe(fn) { pinsChanged = fn; return () => {} } })
+  const initial = scans
+  store.setWorkspaceAppearance({ a: { color: '#eb6460' } })
+  assert.equal(scans, initial)
+  const flush = () => new Promise(resolve => setTimeout(resolve, 40))
+  store.setSetting('workspacePinButton', true)
+  await flush()
+  assert.equal(scans, initial + 1)
+  store.setWorkspaceAppearance({ a: { color: '#5082ef' } })
+  await flush()
+  assert.equal(scans, initial + 1)
+  pinsChanged()
+  await flush()
+  assert.equal(scans, initial + 2)
+  store.setSetting('workspacePinButton', false)
+  assert.equal(scans, initial + 3)
+})
 
 test('workspace appearance: enable, choose, reset each field, localize, dispose and re-enable', t => {
   const old = globalThis.document
@@ -219,7 +484,7 @@ test('workspace appearance: enable, choose, reset each field, localize, dispose 
   assert.equal(custom.parentElement.className, 'tw-ws-palette')
   assert.equal(custom.parentElement.dataset.selected, 'true')
   assert.deepEqual(state.workspaceAppearanceMap, { a: { icon: 'chip', color: '#ab3311' } })
-  assert.match(head.children[0].textContent, /workspace:a/)
+  assert.doesNotMatch(head.children[0].textContent, /workspace:a|#ab3311/)
   const resets = dialog.querySelectorAll('button').filter(el => el.textContent === 'Reset')
   resets[0].onclick()
   assert.deepEqual(state.workspaceAppearanceMap, { a: { color: '#ab3311' } })
@@ -308,7 +573,7 @@ test('workspace appearance: enable, choose, reset each field, localize, dispose 
   assert.equal(new Set(presets.map(el => el.dataset.value)).size, 15)
   presets.at(-1).onclick()
   assert.equal(state.workspaceAppearanceMap.b.color, '#768499')
-  assert.match(head.children[0].textContent, /#7684991f/)
+  assert.doesNotMatch(head.children[0].textContent, /#7684991f/)
   dispose(); dispose(); action2.run()
   assert.equal(state.workspaceAppearanceMap.b.color, '#768499')
   assert.equal(icon, null)

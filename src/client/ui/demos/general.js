@@ -1,5 +1,8 @@
 import { QUICK_ATTACH_ICON_PATH } from '../../features/composer/quick-attach.js'
-import { workspaceSwatches, workspaceGlyphs, workspaceEmojiChoices, workspaceEmojiSlotCount, workspaceEmojiAddPath } from '../../features/workspace/appearance.js'
+import {
+  workspaceSwatches, workspaceGlyphs, workspaceEmojiChoices, workspaceEmojiSlotCount,
+  workspaceEmojiAddPath, workspaceEmojiAddInk, workspaceEmojiAddFrame,
+} from '../../features/workspace/appearance.js'
 import { composerTogglePath } from '../../features/composer/composer-tools.js'
 import { stashArchivePath, stashTrashPath } from '../../features/composer/prompt-stash.js'
 import { composerDemoCards, composerDemoGlyph } from './composer.js'
@@ -118,8 +121,10 @@ export function createGeneralScene(stage, id, en) {
         const cell = add(grid, tile, value)
         if (index === 1) chosen = cell
       })
+      // Scale the 22px frame and 18px glyph with the preview's 15px (vs 19px) emoji.
+      const emptySlot = `${center}width:17px;height:17px;color:${workspaceEmojiAddInk};${workspaceEmojiAddFrame}`
       for (let i = 0; i < workspaceEmojiSlotCount; i++) {
-        composerDemoGlyph(add(grid, `${tile}background:color-mix(in srgb,currentColor 6%,transparent)`), 16, 24, 2, workspaceEmojiAddPath)
+        composerDemoGlyph(add(grid, emptySlot), 14, 24, 2, workspaceEmojiAddPath)
       }
     }
     return p => {

@@ -10,6 +10,12 @@ export function isReactComponent(value) {
   return false
 }
 
+// These controls cannot open the host model, effort or workspace menus. Their
+// clicks still propagate normally; only our document-wide menu scans opt out.
+export function isTweakerooPanelEvent(event) {
+  return !!event?.target?.closest?.('.tw-ws-picker,[data-tweakeroo-settings]')
+}
+
 /**
  * Safely resolve a Cordis service from `ctx.reflect`, `ctx.get`, or direct property access.
  */

@@ -76,6 +76,44 @@ test('the emoji palette and selected workspace icon persist together across relo
   restored.dispose()
 })
 
+test('appearance-only writes and storage events keep unrelated feature subscribers idle', () => {
+  const storage = Object.assign(createMemoryStorage().storage, { __isHostSynced: true })
+  let receive
+  const store = createSettingsStore(storage, {
+    addEventListener(type, fn) { if (type === 'storage') receive = fn },
+    removeEventListener(type, fn) { if (receive === fn) receive = null },
+  })
+  const { features } = store
+  const original = features.getSnapshot()
+  let all = 0, updates = 0
+  store.subscribe(() => all++)
+  const unsubscribe = features.subscribe(() => updates++)
+  const map = { a: { color: '#123456', icon: 'chip' } }
+  store.setWorkspaceAppearance(map)
+  store.setSetting('workspaceEmojiSlots', ['🦀'])
+  store.setWorkspaceAppearance(map, ['🦀'])
+  assert.equal(all, 2)
+  assert.deepEqual(parseTweakerooSettings(storage.getItem(TWEAKEROO_SETTINGS_STORAGE_KEY)).workspaceAppearanceMap, map)
+  const remote = patch => receive({ key: TWEAKEROO_SETTINGS_STORAGE_KEY, newValue: JSON.stringify({ ...store.getSnapshot(), ...patch }) })
+  remote({ workspaceAppearanceMap: { b: { icon: '🦀' } } })
+  assert.equal(all, 3)
+  assert.equal(updates, 0)
+  assert.equal(features.getSnapshot(), original)
+  assert.equal(store.getSnapshot().workspaceAppearanceMap.b.icon, '🦀')
+  remote({ workspaceAppearanceMap: map, workspaceIcons: true })
+  assert.equal(updates, 1)
+  assert.equal(features.getSnapshot().workspaceIcons, true)
+  features.setSetting('workspaceColors', true)
+  assert.equal(updates, 2)
+  assert.equal(store.getSnapshot().workspaceColors, true)
+  assert.deepEqual(store.getSnapshot().workspaceAppearanceMap, map)
+  unsubscribe()
+  features.setSetting('workspaceIcons', false)
+  assert.equal(updates, 2)
+  store.dispose()
+  assert.equal(receive, null)
+})
+
 test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', () => {
   assert.deepEqual(parseTweakerooSettings(null), {
     ...portableDefaults,

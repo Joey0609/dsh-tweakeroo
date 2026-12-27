@@ -5,7 +5,7 @@
 // - Nebula energy gradient, shimmering light sweep, 4-point starlight glint, shooting meteor, and Max-tier burst
 // - Default OFF (`enabled: false`): zero slot swap, zero listeners, zero CSS injected.
 
-import { isReactComponent, serviceOf } from '../../core/services.js'
+import { isReactComponent, isTweakerooPanelEvent, serviceOf } from '../../core/services.js'
 
 export const TWEAKEROO_EFFORT_SLIDER_KEY = 'dsh-tweakeroo:effort-slider'
 
@@ -1159,7 +1159,8 @@ export function installEffortSliderEngine(ctx, effortStore) {
     }
   }
 
-  function onDocClick() {
+  function onDocClick(event) {
+    if (isTweakerooPanelEvent(event)) return
     scheduleScan()
   }
 

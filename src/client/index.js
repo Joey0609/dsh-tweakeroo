@@ -109,7 +109,7 @@ import { installWorkspaceAppearance } from './features/workspace/appearance.js'
 import { installComposerEasterEggs, matchComposerEasterEgg } from './features/composer/easter-eggs.js'
 import { installConnectorMonitor } from './features/connector-monitor.js'
 import { installCacheHitPrecision } from './features/composer/cache-hit.js'
-import { installSessionSearch } from './features/workspace/session-search.js'
+import { bindSessionSearch } from './features/workspace/session-search.js'
 import { installSessionFind } from './features/workspace/session-find.js'
 import { installArchiveDelete } from './features/workspace/archive-delete.js'
 import { installFullAccessShortcut } from './features/composer/full-access.js'
@@ -136,7 +136,8 @@ function apply(ctx) {
   const hostSync = createHostSyncedStorage(rawStorage, rawWin)
   const storage = hostSync.storage
   const win = hostSync.win
-  const settingsStore = createSettingsStore(storage, win)
+  const preferences = createSettingsStore(storage, win)
+  const settingsStore = preferences.features
   const pinnedStore = createPinnedWorkspacesStore(storage, win)
   const smoothStore = createSmoothStreamStore(storage, win)
   const pasteStore = createPasteDockStore(storage, win)
@@ -155,7 +156,7 @@ function apply(ctx) {
 
   ctx.effect(() => {
     const disposeSort = installWorkspaceRecencySort(ctx, settingsStore, pinnedStore)
-    const disposeSearch = installSessionSearch(ctx, settingsStore)
+    const disposeSearch = bindSessionSearch(ctx, settingsStore, hostSync.sessionSearchAvailable)
     const disposeFind = installSessionFind(ctx, settingsStore)
     const disposeArchiveDelete = installArchiveDelete(ctx, React, settingsStore)
     const disposeButtons = installWorkspacePinButtons(settingsStore, pinnedStore)
@@ -174,7 +175,7 @@ function apply(ctx) {
     const disposeStash = installPromptStash(ctx, settingsStore)
     const disposeComposerTools = installComposerTools(ctx, settingsStore)
     const disposeMessageTime = installMessageTime(ctx, settingsStore)
-    const disposeAppearance = installWorkspaceAppearance(ctx, settingsStore)
+    const disposeAppearance = installWorkspaceAppearance(ctx, preferences)
     const disposeEasterEggs = installComposerEasterEggs(ctx, settingsStore)
     const disposeMonitor = installConnectorMonitor(ctx, settingsStore)
     const disposeCacheHit = installCacheHitPrecision(ctx, settingsStore)
@@ -217,7 +218,7 @@ function apply(ctx) {
       safeDispose(() => pasteStore.dispose())
       safeDispose(() => smoothStore.dispose())
       safeDispose(() => pinnedStore.dispose())
-      safeDispose(() => settingsStore.dispose())
+      safeDispose(() => preferences.dispose())
       safeDispose(() => hostSync.dispose())
     }
   }, 'tweakeroo: workspace-tweaks')

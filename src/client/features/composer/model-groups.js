@@ -11,7 +11,7 @@
 //      overwriting saved fold states, and restores them on clear.
 //   4. Persists favorites and group fold states in `dsh-tweakeroo:model-groups` (host-synced).
 
-import { serviceOf } from '../../core/services.js'
+import { isTweakerooPanelEvent, serviceOf } from '../../core/services.js'
 import { t } from '../../core/i18n.js'
 
 export const TWEAKEROO_MODEL_GROUPS_KEY = 'dsh-tweakeroo:model-groups'
@@ -1426,6 +1426,7 @@ export function installModelGroupsEngine(ctx, modelGroupsStore, docOverride) {
   }
 
   function onDocInteraction(event) {
+    if (isTweakerooPanelEvent(event)) return
     if (menuObserver && observedMenuEl?.isConnected && observedMenuEl.contains?.(event.target)) return
     if (event.type === 'keydown' && !event.ctrlKey && !event.metaKey && !event.altKey &&
         !['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) return

@@ -162,6 +162,11 @@ export function createSettingsStore(storage, win, fetchFn) {
     }
   })()
   const listeners = new Set()
+  // Only the workspace picker consumes these two collections. Other features
+  // (including per-message React subscribers) need a stable snapshot on picks.
+  function featureSettings({ workspaceAppearanceMap, workspaceEmojiSlots, ...rest }) { return rest }
+  let featureSnapshot = featureSettings(current)
+  const featureListeners = new Set()
   let disposed = false
 
   function persistLocal(next, silent = false) {
@@ -179,10 +184,16 @@ export function createSettingsStore(storage, win, fetchFn) {
     }
   }
 
-  function emit() {
-    for (const fn of [...listeners]) {
+  function notify(subscribers) {
+    for (const fn of [...subscribers]) {
       try { fn() } catch { /* isolate */ }
     }
+  }
+
+  function emit(appearanceOnly = false) {
+    if (!appearanceOnly) featureSnapshot = featureSettings(current)
+    notify(listeners)
+    if (!appearanceOnly) notify(featureListeners)
   }
 
   function applyPartial(partial, silent = false) {
@@ -234,12 +245,9 @@ export function createSettingsStore(storage, win, fetchFn) {
         ? sanitizeAttachmentCardStyle(partial.attachmentCardStyle)
         : current.attachmentCardStyle,
     }
-    if (
-      next.workspaceRecentSort === current.workspaceRecentSort
+    const sameFeatures = next.workspaceRecentSort === current.workspaceRecentSort
       && TWEAK_OPTIONS.every(([key]) => next[key] === current[key])
       && next.composerEasterEggs === current.composerEasterEggs
-      && JSON.stringify(next.workspaceAppearanceMap) === JSON.stringify(current.workspaceAppearanceMap)
-      && JSON.stringify(next.workspaceEmojiSlots) === JSON.stringify(current.workspaceEmojiSlots)
       && next.workspaceRunningFirst === current.workspaceRunningFirst
       && JSON.stringify(next.sessionSearch) === JSON.stringify(current.sessionSearch)
       && next.workspacePinButton === current.workspacePinButton
@@ -261,12 +269,11 @@ export function createSettingsStore(storage, win, fetchFn) {
       && next.selectionFollowup === current.selectionFollowup
       && JSON.stringify(next.suggestionOptions) === JSON.stringify(current.suggestionOptions)
       && JSON.stringify(next.selectionOptions) === JSON.stringify(current.selectionOptions)
-    ) {
-      return
-    }
+    if (sameFeatures && JSON.stringify(next.workspaceAppearanceMap) === JSON.stringify(current.workspaceAppearanceMap)
+      && JSON.stringify(next.workspaceEmojiSlots) === JSON.stringify(current.workspaceEmojiSlots)) return
     current = next
     persistLocal(current, silent)
-    emit()
+    emit(sameFeatures)
   }
 
   async function syncFromHost() {
@@ -346,12 +353,14 @@ export function createSettingsStore(storage, win, fetchFn) {
     void syncFromHost()
   }
 
+  const subscribeTo = subscribers => fn => {
+    subscribers.add(fn)
+    return () => { subscribers.delete(fn) }
+  }
   return {
     getSnapshot: () => current,
-    subscribe: (fn) => {
-      listeners.add(fn)
-      return () => { listeners.delete(fn) }
-    },
+    subscribe: subscribeTo(listeners),
+    features: { getSnapshot: () => featureSnapshot, subscribe: subscribeTo(featureListeners), setSetting, syncFromHost },
     setSetting,
     // Save both halves of a picker action in one snapshot for other clients.
     setWorkspaceAppearance: (workspaceAppearanceMap, workspaceEmojiSlots) => applyPartial({ workspaceAppearanceMap, workspaceEmojiSlots }),
@@ -360,6 +369,7 @@ export function createSettingsStore(storage, win, fetchFn) {
       disposed = true
       win?.removeEventListener?.('storage', onStorage)
       listeners.clear()
+      featureListeners.clear()
     },
   }
 }

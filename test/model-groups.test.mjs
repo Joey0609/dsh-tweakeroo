@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { createMemoryStorage, loadClientModule } from './helpers.mjs'
+import { createMemoryStorage, fakeMutationObserver, loadClientModule } from './helpers.mjs'
 import {
   FAVORITES_GROUP_ID,
   TWEAKEROO_MODEL_GROUPS_KEY,
@@ -715,13 +715,7 @@ test('installModelGroupsEngine detects DSH 0.3 <div data-document-portal><div da
   // Install a lightweight fake MutationObserver to exercise real body -> portal -> drill-in detection
   const prevMO = globalThis.MutationObserver
   const observers = []
-  globalThis.MutationObserver = class FakeMO {
-    constructor(cb) { this.cb = cb; this.target = null; this.targets = new Set(); observers.push(this) }
-    observe(target) { this.target = target; this.targets.add(target) }
-    disconnect() { this.target = null; this.targets.clear() }
-    takeRecords() { return [] }
-    trigger() { if (this.target) this.cb([], this) }
-  }
+  globalThis.MutationObserver = fakeMutationObserver(observers)
 
   const dispose = installModelGroupsEngine({}, store, doc)
   try {
@@ -735,9 +729,11 @@ test('installModelGroupsEngine detects DSH 0.3 <div data-document-portal><div da
     const original = doc.querySelectorAll.bind(doc)
     let scans = 0
     doc.querySelectorAll = selector => { scans++; return original(selector) }
+    assert.ok(docClickListeners.size)
+    for (const listener of docClickListeners) listener({ type: 'click', target: { closest: s => s.includes('.tw-ws-picker') } })
     portalObserver.cb([{ type:'childList', addedNodes:[doc.createTextNode('unrelated')] }])
     await Promise.resolve()
-    assert.equal(scans, 0, 'text changes in other popovers must not rescan the document')
+    assert.equal(scans, 0, 'picker clicks and text changes in other popovers must not rescan the document')
     const surface = doc.createElement('div')
     surface.setAttribute('data-model-menu', '')
     surface.setAttribute('id', 'r9-menu')

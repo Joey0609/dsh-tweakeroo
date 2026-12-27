@@ -4,7 +4,8 @@
 import { t, useLocaleRevision } from '../core/i18n.js'
 import { createUiPrimitives } from './primitives/index.js'
 import { FEATURE_SCENES } from './demos/player.js'
-import { createGeneralTab } from './tabs/GeneralTab.js'
+import { createGeneralTab, GENERAL_TAB_CSS } from './tabs/GeneralTab.js'
+import { EFFORT_SHAPE_CSS } from './primitives/EffortShapeSlider.js'
 import { TWEAK_OPTIONS } from '../core/tweak-options.js'
 import { createNotifySoundTab } from './tabs/NotifySoundTab.js'
 import { supportsTaskbarFlash } from '../features/notify-sound.js'
@@ -107,13 +108,14 @@ function getSearchEntries(translate) {
 /**
  * Filter registered settings search entries by whitespace-separated tokens.
  */
-export function filterSettingsSearch(query, translate = t, hasConnectors = true) {
+export function filterSettingsSearch(query, translate = t, hasConnectors = true, hasSessionSearch = false) {
   const raw = typeof query === 'string' ? query.trim().toLowerCase() : ''
   if (!raw) return []
   const tokens = raw.split(/\s+/).filter(Boolean)
   const results = []
   for (const { item, title, desc, labels, haystack } of getSearchEntries(translate)) {
     if (item.id === 'connector-monitor' && !hasConnectors) continue
+    if (item.id === 'session-search' && !hasSessionSearch) continue
     if (tokens.every((tok) => haystack.includes(tok))) {
       const targetTitle = labels.find(label => label.toLowerCase() === raw)
       results.push({ ...item, title, desc, targetTitle: targetTitle || title })
@@ -209,7 +211,11 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
     const hasConnectors = React.useSyncExternalStore
       ? React.useSyncExternalStore(connectors.subscribe, connectors.getSnapshot)
       : connectors.getSnapshot()
-    const searchResults = isSearching ? filterSettingsSearch(trimmedQuery, t, hasConnectors) : []
+    const search = hostSync?.sessionSearchAvailable
+    const hasSessionSearch = search && React.useSyncExternalStore
+      ? React.useSyncExternalStore(search.subscribe, search.getSnapshot)
+      : search?.getSnapshot() ?? false
+    const searchResults = isSearching ? filterSettingsSearch(trimmedQuery, t, hasConnectors, hasSessionSearch) : []
 
     // Use the host's existing scroll column; adding another would trap wheel events.
     useLayout(() => {
@@ -217,7 +223,8 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
       if (!panel) return
       const header = panel.querySelector('[data-tweakeroo-header]')
       let column = scrollColumn.current
-      if (!column?.contains(panel)) {
+      const sameColumn = column?.contains(panel)
+      if (!sameColumn) {
         column = panel.parentElement
         while (column && !/^(auto|scroll|overlay)$/.test(getComputedStyle(column).overflowY)) {
           column = column.parentElement
@@ -226,10 +233,13 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
       }
       if (!column) return
       const updateFade = () => header.toggleAttribute('data-scrolled', column.scrollTop > 0)
-      if (!jumpRef.current) {
+      // The header tracks scroll state already. Even assigning zero to a
+      // column at the top forces synchronous layout of the just-swapped tab.
+      if (jumpRef.current) updateFade()
+      else if (!sameColumn || header.hasAttribute('data-scrolled')) {
         column.scrollTop = 0
         header.toggleAttribute('data-scrolled', false)
-      } else updateFade()
+      }
       const invalidate = () => { scrollColumn.current = null }
       const win = panel.ownerDocument.defaultView
       win.addEventListener('resize', invalidate)
@@ -318,12 +328,13 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
             ),
           ),
       )
-      : ({ about: h(AboutDshTab), context: h(ContextRulesTab), notify: h(NotifySoundTab), general: h(GeneralTab, { state, disclose, hasConnectors }) })[activeTab]
+      : ({ about: h(AboutDshTab), context: h(ContextRulesTab), notify: h(NotifySoundTab), general: h(GeneralTab, { state, disclose, hasConnectors, hasSessionSearch }) })[activeTab]
 
     return h(
       'div',
       {
         ref: panelRef,
+        'data-tweakeroo-settings': '',
         style: {
           display: 'flex',
           flexDirection: 'column',
@@ -331,7 +342,10 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
           color: 'var(--ds-text-primary, inherit)',
         },
       },
+      // Keep these rules mounted when General unmounts for tabs or search.
       h('style', null, `
+        ${GENERAL_TAB_CSS}
+        ${EFFORT_SHAPE_CSS}
         [data-tweakeroo-header] {
           container: tweakeroo-tabs / inline-size;
           position: sticky; top: 0; z-index: 5; display: flex; flex-direction: column;

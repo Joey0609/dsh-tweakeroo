@@ -2,12 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { mkdtemp, rm, readFile, access } from 'node:fs/promises'
+import { mkdtemp, rm, readFile, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { apply } from '../lib/index.js'
+import { apply, SETTINGS_ROUTE } from '../lib/index.js'
+import { supportsSessionSearch } from '../lib/host/services/session-search.js'
 import { SESSION_SEARCH_ROUTE } from '../src/host/core/http-router.js'
-import { historyFailureKey, historyQuery, installSessionSearch, requestSessionSearch } from '../src/client/features/workspace/session-search.js'
+import { bindSessionSearch, historyFailureKey, historyQuery, installSessionSearch, requestSessionSearch } from '../src/client/features/workspace/session-search.js'
+import { createMemoryStorage, loadClientModule } from './helpers.mjs'
 
 const relative = file => new URL('../' + file, import.meta.url)
 
@@ -76,11 +78,97 @@ test('missing search endpoints are distinguished from an empty page and generic 
   assert.deepEqual((await requestSessionSearch({ action: 'search', query: '目前' })).groups, [])
 })
 
+test('only releases before 0.4.0-alpha.2 support the legacy sidebar search', () => {
+  for (const version of ['0.3.0-rc.5', '0.3.10', '0.4.0-alpha.0', '0.4.0-alpha1', 'v0.4.0-alpha.1+build.42']) {
+    assert.equal(supportsSessionSearch(version), true, version)
+  }
+  for (const version of ['0.4.0-alpha2', '0.4.0-alpha.2', 'dsh-v0.4.0-alpha.2+desktop.1', '0.4.0-alpha10',
+    '0.4.0-alpha.10', '0.4.0-beta.1', '0.4.0-rc.1', '0.4.0', '0.4.1-alpha.1', '0.10.0', '1.0.0', '', 'unknown', null]) {
+    assert.equal(supportsSessionSearch(version), false, String(version))
+  }
+})
+
+test('Host advertises the actual search route independently of saved preferences and keeps archive access', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'twk-search-version-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const settingsPath = join(home, 'settings.json')
+  const key = 'dsh-tweakeroo:settings'
+  const saved = JSON.stringify({ sessionSearch: { enabled: true, includeTools: true }, sessionFind: true })
+  await writeFile(settingsPath, JSON.stringify({ clientPrefs: { [key]: saved } }))
+  for (const [version, expected] of [['0.4.0-alpha.1', true], ['0.4.0-alpha2', false], ['0.4.0', false], ['unknown', false]]) {
+    const routes = new Map(), injections = new Set(), cleanups = []
+    const webServer = { register(r) { routes.set(r.path, r); return () => routes.delete(r.path) } }
+    const ctx = {
+      get: key => key === 'clientModules' ? { graph: () => ({ release: { version } }) } : undefined,
+      effect: fn => cleanups.push(fn()),
+      inject(keys, fn) {
+        for (const key of keys) injections.add(key)
+        if (keys.includes('webServer')) cleanups.push(fn({ webServer }))
+      },
+    }
+    try {
+      apply(ctx, { dshHome: home, settingsPath })
+      assert.equal(injections.has('sessionQuery'), expected, version)
+      assert.equal(routes.has(SESSION_SEARCH_ROUTE), expected, version)
+      assert.ok(injections.has('sessionPersistence'))
+      assert.ok(routes.has('/plugins/tweakeroo/archive-delete'))
+      let payload
+      await routes.get(SETTINGS_ROUTE).handler({ method: 'GET' }, {
+        writeHead(status) { assert.equal(status, 200) }, end(body) { payload = JSON.parse(body) },
+      })
+      assert.equal(payload.capabilities.sessionSearch, expected, version)
+      assert.equal(payload.settings.clientPrefs[key], saved)
+      assert.ok(!Object.hasOwn(payload.settings, 'capabilities'))
+    } finally {
+      for (const fn of cleanups.reverse()) if (typeof fn === 'function') fn()
+    }
+    assert.equal(routes.size, 0)
+  }
+})
+
+test('saved search stays inert until Host confirmation; refresh, downgrade and disposal never duplicate subscriptions', async () => {
+  const client = loadClientModule()
+  const { storage } = createMemoryStorage()
+  const key = client.TWEAKEROO_SETTINGS_STORAGE_KEY
+  const saved = JSON.stringify({ sessionSearch: { enabled: true, includeTools: true }, sessionFind: true })
+  storage.setItem(key, saved)
+  const settings = { clientPrefs: { [key]: saved } }
+  let capabilities, subscriptions = 0, active = 0
+  const calls = []
+  const sync = client.createHostSyncedStorage(storage, null, async (url, init) => {
+    calls.push([url, init.method])
+    return Response.json({ ok: true, settings, capabilities })
+  })
+  const store = client.createSettingsStore(sync.storage, sync.win)
+  const stop = bindSessionSearch({}, {
+    getSnapshot: store.getSnapshot,
+    subscribe(fn) {
+      subscriptions++; active++
+      const off = store.subscribe(fn)
+      return () => { active--; off() }
+    },
+  }, sync.sessionSearchAvailable, { doc: { head: {}, addEventListener: assert.fail, defaultView: { location: new URL('dsh-app://app/') } } })
+  assert.equal(active, 0)
+  for (const supported of [undefined, false, true, true, false, true]) {
+    capabilities = { sessionSearch: supported }
+    await sync.hydrateFromHost()
+    assert.equal(active, supported ? 1 : 0)
+    assert.equal(store.getSnapshot().sessionSearch.enabled, true)
+    assert.equal(store.getSnapshot().sessionFind, true)
+  }
+  assert.equal(subscriptions, 2)
+  assert.equal(storage.getItem(key), saved)
+  assert.deepEqual(calls, Array(6).fill([SETTINGS_ROUTE, 'GET']))
+  stop(); store.dispose(); sync.dispose()
+  assert.equal(active, 0)
+})
+
 test('built Host binds the session query, requires local authenticated JSON and releases observations', async t => {
   const home = await mkdtemp(join(tmpdir(), 'twk-search-'))
   const cleanups = [], routes = new Map()
   let reads = 0, releases = 0, live = false
   const deps = {
+    clientModules: { graph: () => ({ release: { version: '0.4.0-alpha.1' } }) },
     webServer: { register(spec) { routes.set(spec.path, spec); return () => routes.delete(spec.path) } },
     workspaceRegistry: { list: () => [{ id: 'w', sessionIds: ['one'] }], archivedSessionIds: [] },
     sessionQuery: {

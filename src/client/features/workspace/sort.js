@@ -210,11 +210,7 @@ export function installWorkspaceRecencySort(ctx, settingsStore, pinnedStore, env
 
   let disposed = false
   let activeCleanup = null
-
-  function shouldBeActive() {
-    const s = settingsStore.getSnapshot()
-    return s.workspaceRecentSort === true || s.workspaceRunningFirst === true || s.workspacePinButton === true
-  }
+  let orderSettings
 
   function mountPatch() {
     if (activeCleanup || disposed) return
@@ -249,7 +245,7 @@ export function installWorkspaceRecencySort(ctx, settingsStore, pinnedStore, env
         return raw
       }
 
-      const s = settingsStore.getSnapshot()
+      const s = orderSettings
       const sort = s.workspaceRunningFirst || (s.workspaceRecentSort && currentViewState.orderBy === 'updated')
       const sessionsNow = sort ? sessionList.getSnapshot() : null
       const pins = s.workspacePinButton === true && pinnedStore ? pinnedStore.getSnapshot() : null
@@ -416,7 +412,12 @@ export function installWorkspaceRecencySort(ctx, settingsStore, pinnedStore, env
 
   function syncActiveState() {
     if (disposed) return
-    if (shouldBeActive()) {
+    // Appearance edits share the store, but never change the workspace order.
+    const { workspaceRecentSort, workspaceRunningFirst, workspacePinButton } = settingsStore.getSnapshot()
+    if (orderSettings && orderSettings.workspaceRecentSort === workspaceRecentSort &&
+        orderSettings.workspaceRunningFirst === workspaceRunningFirst && orderSettings.workspacePinButton === workspacePinButton) return
+    orderSettings = { workspaceRecentSort, workspaceRunningFirst, workspacePinButton }
+    if (workspaceRecentSort === true || workspaceRunningFirst === true || workspacePinButton === true) {
       if (!activeCleanup) mountPatch()
       else activeCleanup.notify()
     } else if (activeCleanup) {

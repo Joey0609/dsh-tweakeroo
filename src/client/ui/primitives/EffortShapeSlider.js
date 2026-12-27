@@ -86,7 +86,7 @@ function mountEffortShapePreview(host) {
   return { update, dispose() { cancelAnimationFrame(frame); root.replaceChildren() } }
 }
 
-const EFFORT_SHAPE_CSS = `
+export const EFFORT_SHAPE_CSS = `
   [data-tweakeroo-row]:has(> .dsh-tk-shapes) { flex-wrap:wrap; row-gap:8px!important }
   [data-tweakeroo-row]:has(> .dsh-tk-shapes) > div:first-child { flex-basis:130px!important }
   .dsh-tk-shapes { flex:0 1 230px; min-width:0; max-width:100%; margin-inline-start:auto; user-select:none }
@@ -154,7 +154,6 @@ export function createEffortShapeSlider(R) {
       className: 'dsh-tk-shapes',
       style: { '--tk-shape-accent': resolveEffortColor('medium', .5, settings.accent) },
     },
-      h('style', null, EFFORT_SHAPE_CSS),
       h('div', {
         role: 'slider', tabIndex: 0, 'aria-label': t('general.effort.knob'),
         'aria-valuemin': 0, 'aria-valuemax': 2, 'aria-valuenow': active, 'aria-valuetext': labels[active],

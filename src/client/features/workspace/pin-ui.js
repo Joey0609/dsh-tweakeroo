@@ -28,6 +28,7 @@ export function installWorkspacePinButtons(settingsStore, pinnedStore) {
   let observer = null
   let syncTimer = null
   let disposed = false
+  let enabled
 
   function ensureStyle() {
     if (document.head?.querySelector(`style[${STYLE_ATTR}]`)) return
@@ -126,7 +127,10 @@ export function installWorkspacePinButtons(settingsStore, pinnedStore) {
 
   function syncEnabled() {
     if (disposed) return
-    if (settingsStore.getSnapshot().workspacePinButton === true) {
+    const next = settingsStore.getSnapshot().workspacePinButton === true
+    if (next === enabled) return
+    enabled = next
+    if (enabled) {
       if (!observer && typeof MutationObserver === 'function') {
         const isWorkspaceMutation = (records) => {
           if (!Array.isArray(records) || records.length === 0) return true

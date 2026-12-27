@@ -28,16 +28,23 @@ test('every General root has one demo in both languages; child rows have none', 
       if (typeof node.type === 'function') {
         return visit(node.type({ ...node.props, children: node.children }))
       }
+      assert.notEqual(node.type, 'style', 'switching back to General must not reinsert document styles')
       if (node.props['data-tweakeroo-demo']) buttons.push(node)
       assert.ok(!node.props['data-tweakeroo-popover'])
       visit(node.children)
     }
     try {
-      visit(GeneralTab({ state: { connectorMonitor: true }, hasConnectors: false, disclose: id => ({ id, open: false }) }))
+      visit(GeneralTab({ state: { connectorMonitor: true, sessionSearch: { enabled: true } }, hasConnectors: false, hasSessionSearch: false, disclose: id => ({ id, open: false }) }))
       assert.ok(!texts.includes(t('general.connectorMonitor.title')))
-      assert.deepEqual(buttons.map(node => node.props['data-tweakeroo-demo']).sort(), expected.filter(id => id !== 'connector-monitor'))
+      assert.ok(!texts.includes(t('history.name')))
+      assert.deepEqual(buttons.map(node => node.props['data-tweakeroo-demo']).sort(), expected.filter(id => !['connector-monitor', 'session-search'].includes(id)))
+      for (const term of ['history.name', 'history.rebuild', 'history.includeTools', 'demo.session-search']) {
+        assert.ok(!filterSettingsSearch(t(term), t, true, false).some(row => row.id === 'session-search'))
+        assert.ok(filterSettingsSearch(t(term), t, true, true).some(row => row.id === 'session-search'))
+      }
+      assert.ok(filterSettingsSearch('ctrl+f', t, true, false).some(row => row.id === 'session-find'))
       buttons.length = texts.length = 0
-      visit(GeneralTab({ state: {}, hasConnectors: true, disclose: id => ({ id, open: false }) }))
+      visit(GeneralTab({ state: {}, hasConnectors: true, hasSessionSearch: true, disclose: id => ({ id, open: false }) }))
       assert.deepEqual(buttons.map(node => node.props['data-tweakeroo-demo']).sort(), expected)
       for (const button of buttons) {
         const id = button.props['data-tweakeroo-demo']
@@ -53,8 +60,8 @@ test('every General root has one demo in both languages; child rows have none', 
           assert.ok(summary.length < t(item.descKey).length)
           assert.ok(!texts.includes(t(item.descKey)))
         }
-        assert.ok(filterSettingsSearch(summary, t).some(row => row.id === id && row.desc === summary))
-        assert.ok(filterSettingsSearch(t(item.descKey), t).some(row => row.id === id))
+        assert.ok(filterSettingsSearch(summary, t, true, true).some(row => row.id === id && row.desc === summary))
+        assert.ok(filterSettingsSearch(t(item.descKey), t, true, true).some(row => row.id === id))
         assert.notEqual(summary, `demo.${id}`)
       }
       texts.length = 0

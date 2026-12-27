@@ -13,6 +13,9 @@ test('five top-level tabs share a single draggable indicator even in narrow layo
   const panel = createSettingsPanel({ getSnapshot: () => ({}) })()
   const tabs = panel.children[1].children.at(-1)
   assert.deepEqual(tabs.props.tabs.map(t => t.id), ['general', 'notify', 'context', 'storage', 'about'])
+  assert.equal(panel.children[0].type, 'style')
+  assert.match(panel.children[0].children[0], /button\[data-tweakeroo-arrow\]/)
+  assert.match(panel.children[0].children[0], /\.dsh-tk-shapes/)
   assert.doesNotMatch(panel.children[0].children[0], /grid-template-columns: repeat\(3/)
   const selected = []
   const track = tabs.type({ ...tabs.props, onChange: id => selected.push(id) })
@@ -31,7 +34,7 @@ test('AGENTS editor opens lazily in General without a toggle; only the header ru
   const R = { ...createFakeReact(), useId: () => 'test' }
   const ui = createBasicPrimitives(R)
   const General = createGeneralTab(R, ui, {})
-  const editor = open => General({ state: {}, disclose: id => ({ id, open }) }).children.find(c => c.props.disclosure?.id === 'instructions')
+  const editor = open => General({ state: {}, disclose: id => ({ id, open }) }).children.find(c => c?.props?.disclosure?.id === 'instructions')
   assert.equal(filterSettingsSearch('AGENTS.md')[0].tab, 'general')
   assert.equal(editor(false).children.some(n => n?.type === InstructionsTab), false)
   const card = editor(true)
@@ -54,7 +57,7 @@ test('an off feature accepts and persists edits; only its main switch toggles ac
   const disclose = id => ({ id, open: expanded.has(id), setOpen: v => v ? expanded.add(id) : expanded.delete(id) })
   function render() {
     const tab = General({ state: store.getSnapshot(), disclose })
-    const feature = tab.children.find(child => child.props.disclosure?.id === 'attach-cards')
+    const feature = tab.children.find(child => child?.props?.disclosure?.id === 'attach-cards')
     const card = ui.ExpandableCard({ ...feature.props, children: feature.children })
     const [row, details] = card.children
     const [toggle, arrow] = row.props.control.children.slice(-2)

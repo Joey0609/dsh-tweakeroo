@@ -10,7 +10,7 @@
 //    so temp-workspace sessions display "不在工作区中工作" on the workspace chip
 //    and never lock the composer or force-open the workspace picker.
 
-import { apiGet, apiPost, isReactComponent, serviceOf } from '../../core/services.js'
+import { apiGet, apiPost, isReactComponent, isTweakerooPanelEvent, serviceOf } from '../../core/services.js'
 import { t } from '../../core/i18n.js'
 
 const TEMP_WORKSPACE_API_ROUTE = '/plugins/tweakeroo/temp-workspace'
@@ -334,8 +334,8 @@ export function installTempWorkspaceButton(ctx, settingsStore) {
     addItem.insertAdjacentElement('afterend', item)
   }
 
-  function onDocumentInteraction() {
-    if (disposed || settingsStore.getSnapshot().tempWorkspaceSession !== true) return
+  function onDocumentInteraction(event) {
+    if (disposed || isTweakerooPanelEvent(event) || settingsStore.getSnapshot().tempWorkspaceSession !== true) return
     if (scanTimer !== null) clearTimeout(scanTimer)
     scanTimer = setTimeout(injectMenuOption, 40)
   }

@@ -143,6 +143,37 @@ test('workspace tree index respects path boundaries, root, moved folders and rep
   } finally { stop() }
 })
 
+test('workspace appearance changes do not invalidate the order or notify sidebar listeners', async t => {
+  const settings = createSettingsStore({ __isHostSynced: true }, {})
+  settings.setSetting('workspaceRecentSort', true)
+  const raw = { items: [makeWorkspace('a', '/a', ['one']), makeWorkspace('b', '/b', ['two'])] }
+  const snapshot = { byId: { one: makeSession('one', 100), two: makeSession('two', 200) } }
+  let scans = 0
+  Object.defineProperty(raw.items[0], 'sessionIds', { get() { scans++; return ['one'] } })
+  const subscribe = () => () => {}
+  const list = { getSnapshot: () => raw, subscribe }
+  const sessions = { list: { getSnapshot: () => snapshot, subscribe } }
+  const stop = installWorkspaceRecencySort({ workspaces: { list }, sessions }, settings)
+  t.after(() => { stop(); settings.dispose() })
+  await new Promise(resolve => setTimeout(resolve, 0)) // initial mount notification
+  let notifications = 0
+  list.subscribe(() => { notifications++ })
+  const ordered = list.getSnapshot()
+  const before = scans
+  assert.ok(before > 0)
+  settings.setWorkspaceAppearance({ a: { color: '#eb6460' } })
+  settings.setWorkspaceAppearance({ a: { color: '#5082ef', icon: '🦉' } }, ['🦉'])
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(list.getSnapshot(), ordered)
+  assert.equal(notifications, 0)
+  assert.equal(scans, before)
+  settings.setSetting('workspaceRunningFirst', true)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(notifications, 1)
+  list.getSnapshot()
+  assert.ok(scans > before)
+})
+
 test('running priority follows explicit pins, preserves group order and restores after the last run', async () => {
   const ids = ['idle', 'old', 'new', 'pin']
   const raw = { items: ids.map(id => makeWorkspace(id, `/${id}`, id === 'old' ? [id, 'extra'] : [id])) }

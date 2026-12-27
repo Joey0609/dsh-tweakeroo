@@ -120,18 +120,28 @@ function packageRootFromEntry(entry, spec) {
   return ''
 }
 
+// Only use the running Host for feature gates. A profile can contain a stale CLI.
+export function detectRunningDshVersion(ctx) {
+  try {
+    const version = ctx?.get?.('clientModules')?.graph?.()?.release?.version
+    if (version) return normalizeVersionString(version)
+  } catch { /* Older hosts may not expose a boot graph. */ }
+
+  const desktop = process.resourcesPath && join(process.resourcesPath, 'app.asar', 'dsh', 'node_modules', DSH_PACKAGE_NAME)
+  for (const root of [packageRootFromEntry(process.argv?.[1], DSH_PACKAGE_NAME), desktop, process.env.DSH_INSTALL_DIR]) {
+    if (!root) continue
+    const version = readPackageVersion(join(root, 'package.json'), DSH_PACKAGE_NAME)
+    if (version) return normalizeVersionString(version)
+  }
+  return normalizeVersionString(process.env.DSH_VERSION)
+}
+
 function resolveDshPackageRoot(dshHome) {
   const rootHome = typeof dshHome === 'string' && dshHome.trim()
     ? dshHome.trim()
     : (process.env.DSH_HOME || join(homedir(), '.dsh'))
 
-  // 1. Running entry point (authoritative for both CLI & Electron)
-  if (typeof process !== 'undefined' && process.argv?.[1]) {
-    const fromArgv = packageRootFromEntry(process.argv[1], DSH_PACKAGE_NAME)
-    if (fromArgv) return fromArgv
-  }
-
-  // 2. Module graph resolution
+  // Module graph resolution
   const reqCandidates = []
   try { reqCandidates.push(createRequire(import.meta.url)) } catch { /* ignore */ }
   try {
@@ -150,7 +160,7 @@ function resolveDshPackageRoot(dshHome) {
     }
   }
 
-  // 3. Electron desktop app.asar paths
+  // Electron desktop app.asar paths
   if (typeof process !== 'undefined' && typeof process.resourcesPath === 'string' && process.resourcesPath) {
     const asarDirs = [
       join(process.resourcesPath, 'app.asar', 'dsh'),
@@ -164,7 +174,7 @@ function resolveDshPackageRoot(dshHome) {
     }
   }
 
-  // 4. Profile & global node_modules probe (Windows %APPDATA%\npm + Unix prefixes)
+  // Profile & global node_modules probe (Windows %APPDATA%\npm + Unix prefixes)
   const moduleDirs = [
     join(rootHome, 'profiles', 'desktop', 'node_modules'),
     join(rootHome, 'profiles', 'web', 'node_modules'),
@@ -198,13 +208,12 @@ function resolveDshPackageRoot(dshHome) {
  * Resolve the installed `@deepseek-ai/dsh` version from package metadata or `DSH_VERSION`.
  */
 export function detectCurrentDshVersion(dshHome) {
+  const running = detectRunningDshVersion()
+  if (running) return running
   const root = resolveDshPackageRoot(dshHome)
   if (root) {
     const v = readPackageVersion(join(root, 'package.json'))
     if (v) return normalizeVersionString(v)
-  }
-  if (typeof process !== 'undefined' && typeof process.env?.DSH_VERSION === 'string' && process.env.DSH_VERSION.trim()) {
-    return normalizeVersionString(process.env.DSH_VERSION)
   }
   return ''
 }

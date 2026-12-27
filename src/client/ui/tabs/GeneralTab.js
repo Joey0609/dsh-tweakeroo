@@ -18,6 +18,32 @@ import { skipFullAccess, subscribeFullAccess, setSkipFullAccess } from '../../fe
 
 const TEMP_WS_ROUTE = '/plugins/tweakeroo/temp-workspace'
 
+export const GENERAL_TAB_CSS = `
+  button[data-tweakeroo-arrow] {
+    display: grid; place-items: center; width: 30px; height: 30px; flex: none;
+    margin-inline-end: -5px; border: 0; padding: 0; border-radius: 8px;
+    cursor: pointer; background: transparent;
+    color: var(--dsw-alias-label-secondary, var(--ds-text-secondary, #80858f));
+  }
+  button[data-tweakeroo-arrow][aria-expanded="true"] svg { transform: rotate(180deg); }
+  button[data-tweakeroo-arrow]:focus-visible { outline: 2px solid var(--ds-accent-primary, #2563eb); }
+  button[data-tweakeroo-arrow]:active { background: var(--dsw-alias-interactive-bg-hover, #80808026); }
+  button[data-tweakeroo-demo] { background: transparent; }
+  button[data-tweakeroo-demo]:focus-visible { outline: 2px solid currentColor; }
+  @media (hover: hover) {
+    button[data-tweakeroo-arrow]:hover { background: var(--dsw-alias-interactive-bg-hover, #80808018); color: inherit; }
+    button[data-tweakeroo-demo]:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    button[data-tweakeroo-arrow] { transition: background-color 150ms ease, color 150ms ease; }
+    button[data-tweakeroo-arrow] svg { transition: transform 200ms ease; }
+    button[data-tweakeroo-demo] { transition: background-color 150ms ease; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [id^="tweakeroo-details-"], [id^="tweakeroo-details-"] > div { transition: none !important; }
+  }
+`
+
 export function normalizeDirPath(p) {
   if (typeof p !== 'string') return ''
   let s = p.trim().replace(/\\/g, '/')
@@ -68,7 +94,7 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
   // Keep edits across tab changes without writing drafts to preferences.
   const instructionDraft = { current: null }
 
-  return function GeneralTab({ state, disclose, hasConnectors }) {
+  return function GeneralTab({ state, disclose, hasConnectors, hasSessionSearch }) {
     useLocaleRevision(R)
     const directAccess = R.useSyncExternalStore?.(subscribeFullAccess, skipFullAccess) ?? false
     const pasteState = pasteStore && typeof R.useSyncExternalStore === 'function'
@@ -185,31 +211,6 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
     return h(
       'div',
       { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
-      h('style', null, `
-        button[data-tweakeroo-arrow] {
-          display: grid; place-items: center; width: 30px; height: 30px; flex: none;
-          margin-inline-end: -5px; border: 0; padding: 0; border-radius: 8px;
-          cursor: pointer; background: transparent;
-          color: var(--dsw-alias-label-secondary, var(--ds-text-secondary, #80858f));
-        }
-        button[data-tweakeroo-arrow][aria-expanded="true"] svg { transform: rotate(180deg); }
-        button[data-tweakeroo-arrow]:focus-visible { outline: 2px solid var(--ds-accent-primary, #2563eb); }
-        button[data-tweakeroo-arrow]:active { background: var(--dsw-alias-interactive-bg-hover, #80808026); }
-        button[data-tweakeroo-demo] { background: transparent; }
-        button[data-tweakeroo-demo]:focus-visible { outline: 2px solid currentColor; }
-        @media (hover: hover) {
-          button[data-tweakeroo-arrow]:hover { background: var(--dsw-alias-interactive-bg-hover, #80808018); color: inherit; }
-          button[data-tweakeroo-demo]:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
-        }
-        @media (prefers-reduced-motion: no-preference) {
-          button[data-tweakeroo-arrow] { transition: background-color 150ms ease, color 150ms ease; }
-          button[data-tweakeroo-arrow] svg { transition: transform 200ms ease; }
-          button[data-tweakeroo-demo] { transition: background-color 150ms ease; }
-        }
-        @media (prefers-reduced-motion: reduce) {
-          [id^="tweakeroo-details-"], [id^="tweakeroo-details-"] > div { transition: none !important; }
-        }
-      `),
 
       // Card 1: Simple single-toggle tweaks
       h(
@@ -373,7 +374,7 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
         }),
       ),
 
-      h(SessionSearchCard, { disclosure: disclose('session-search'), options: state.sessionSearch }),
+      hasSessionSearch && h(SessionSearchCard, { disclosure: disclose('session-search'), options: state.sessionSearch }),
       h(FollowupCard, { disclosure: disclose('followup-suggestions'), state }),
       h(FollowupCard, { disclosure: disclose('selection-followup'), state, selection: true }),
       h(ExpandableCard, { disclosure: instructions, title: t('tab.instructions') },

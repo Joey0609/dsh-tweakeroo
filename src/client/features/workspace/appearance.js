@@ -56,7 +56,9 @@ export const workspaceEmojiChoices = [
   '🗂️', '💼', '📚', '📝', '📊', '🎨', '💡', '🎯',
 ]
 export const workspaceEmojiSlotCount = 8
-export const workspaceEmojiAddPath = 'M4 12h16M12 4v16'
+export const workspaceEmojiAddPath = 'M5 12h14M12 5v14'
+export const workspaceEmojiAddInk = 'var(--dsw-alias-label-secondary,color-mix(in srgb,currentColor 62%,transparent))'
+export const workspaceEmojiAddFrame = 'border:1px solid color-mix(in srgb,currentColor 28%,transparent);border-radius:32%'
 // Match one complete emoji sequence, including flags, skin tones and ZWJ families.
 const workspaceEmojiPattern = (() => {
   try { return new RegExp('^\\p{RGI_Emoji}$', 'v') } catch {
@@ -99,33 +101,145 @@ function workspacePathMask(path) {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") center/contain no-repeat`
 }
 
-// Scope the rules to row keys, not live DOM nodes. Virtualized rows can be reused
-// or remounted without observers, React mutations or retained element references.
-export function workspaceAppearanceCss(settings) {
-  const rules = []
-  const group = '[style*="--dsh-workspace-indent"]'
-  for (const [id, { color, icon }] of Object.entries(normalizeWorkspaceAppearanceMap(settings.workspaceAppearanceMap))) {
-    const key = id.replace(/["\\]/g, '\\$&')
-    const row = `[data-row-key="workspace:${key}"]`
-    const folder = `${row} > span:first-child`
-    // Paint one continuous surface. Leave native selection and hover on the rows.
-    if (settings.workspaceColors === true && color) {
-      rules.push(`${group}:has(> ${row}, > :not([role="group"]) ${row}){background-color:${color}1f;border-radius:var(--dsw-radius-md,8px)}`)
-    }
-    if (settings.workspaceIcons === true && icon) {
-      if (!Object.hasOwn(workspaceGlyphs, icon)) {
-        rules.push(`${folder} > svg {display:none!important}
-          ${folder}::before {content:${JSON.stringify(icon)};display:grid;place-items:center;width:16px;height:16px;font:15px/1 "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}`)
-        continue
+const workspaceRow = '[data-row-key^="workspace:"]'
+const workspaceArea = '[data-sidebar-list-area]'
+const workspacePort = '[data-sidebar-scrollport]'
+const tintAttr = 'data-twk-ws-tint'
+const iconAttr = 'data-twk-ws-icon'
+
+// Changing even a single document CSSRule can invalidate styles throughout a
+// long conversation. Only the fixed set of built-in glyphs goes into CSS.
+function workspaceAppearanceCss(tint) {
+  return `
+    [${tintAttr}]{background-color:${tint};border-radius:var(--dsw-radius-md,8px)}
+    [${iconAttr}] > svg{display:none!important}
+    [${iconAttr}]::before{content:attr(${iconAttr});display:grid;place-items:center;width:16px;height:16px;font:15px/1 "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
+    ${Object.entries(workspaceGlyphs).map(([key, [, , path]]) =>
+      `[${iconAttr}="${key}"]::before{content:"";background:currentColor;mask:${workspacePathMask(path)}}`).join('\n')}`
+}
+
+function createWorkspaceStyles() {
+  const tint = `attr(${tintAttr} type(<color>))`
+  const typed = globalThis.CSS?.supports?.('background-color', tint)
+  const masks = globalThis.CSS?.supports?.('mask-image', 'linear-gradient(black,black)') !== false
+  const style = document.createElement('style')
+  style.textContent = workspaceAppearanceCss(typed ? tint : 'var(--twk-ws-tint)') + workspacePickerCss
+  document.head.appendChild(style)
+
+  let settings, root, observer
+  const targets = new Map()
+  function paint(binding, entry) {
+    const { group, folder } = binding
+    const color = settings.workspaceColors && entry?.color ? `${entry.color}1f` : undefined
+    if (group && color !== binding.color) {
+      binding.color = color
+      if (color) group.setAttribute(tintAttr, color)
+      else group.removeAttribute(tintAttr)
+      // Older browsers understand attr() in content only. Keep their fallback
+      // variable on this group, never on the document or sidebar root.
+      if (!typed) {
+        if (color) group.style.setProperty('--twk-ws-tint', color)
+        else group.style.removeProperty('--twk-ws-tint')
       }
-      const mask = workspacePathMask(workspaceGlyphs[icon][2])
-      rules.push(`@supports (mask-image:linear-gradient(black,black)) {
-        ${folder} > svg {display:none!important}
-        ${folder}::before {content:"";display:block;width:16px;height:16px;background:currentColor;mask:${mask}}
-      }`)
+    }
+    const icon = settings.workspaceIcons && (masks || !Object.hasOwn(workspaceGlyphs, entry?.icon)) ? entry?.icon : undefined
+    if (folder && icon !== binding.icon) {
+      binding.icon = icon
+      if (icon) folder.setAttribute(iconAttr, icon)
+      else folder.removeAttribute(iconAttr)
     }
   }
-  return rules.join('\n')
+  function refreshRows(rows) {
+    // Release old owners first: a replacement header may share the same group.
+    const changed = []
+    for (const row of rows) {
+      let binding = targets.get(row)
+      const key = row.getAttribute('data-row-key')
+      const live = key?.startsWith('workspace:') && root.contains(row)
+      // Don't climb across the nested-workspace boundary into a parent group.
+      const section = live && row.closest('[style*="--dsh-workspace-indent"], [role="group"]')
+      const group = section && section.getAttribute('role') !== 'group' ? section : null
+      const folder = live && row.firstElementChild?.localName === 'span' ? row.firstElementChild : null
+      if (binding && (!live || group !== binding.group || folder !== binding.folder)) {
+        paint(binding, undefined)
+        targets.delete(row)
+        binding = null
+      }
+      if (!live) continue
+      binding ??= { group, folder }
+      binding.id = key.slice('workspace:'.length)
+      targets.set(row, binding)
+      changed.push(binding)
+    }
+    for (const binding of changed) paint(binding, settings.workspaceAppearanceMap[binding.id])
+  }
+  function collectRows(nodes, changed) {
+    for (const node of nodes) {
+      if (node.nodeType !== 1) continue
+      if (targets.has(node) || node.matches(workspaceRow)) changed.add(node)
+      else if (node.childElementCount && !node.hasAttribute('data-row-key')) {
+        for (const row of node.querySelectorAll(workspaceRow)) changed.add(row)
+      }
+    }
+  }
+  function onChanges(records) {
+    if (!root) {
+      const selector = `${workspaceArea},${workspacePort}`
+      for (const record of records) for (const node of record.addedNodes) {
+        if (node.nodeType === 1 && (node.matches(selector) || node.querySelector(selector))) return attach()
+      }
+      return
+    }
+    if (!root.isConnected) return attach()
+    const changed = new Set()
+    for (const { type, target, addedNodes, removedNodes } of records) {
+      if (type === 'attributes') {
+        if (targets.has(target) || target.matches(workspaceRow)) changed.add(target)
+      } else if (targets.has(target)) {
+        // Appending a pin or another action doesn't change the folder.
+        if (target.firstElementChild !== targets.get(target).folder) changed.add(target)
+      } else if (root.contains(target) || !target.isConnected) {
+        // A detached subtree can itself lose rows before this batch fires.
+        if (target.isConnected) collectRows(addedNodes, changed)
+        collectRows(removedNodes, changed)
+      }
+    }
+    if (changed.size) refreshRows(changed)
+  }
+  function attach() {
+    clearRows()
+    root = document.querySelector?.(workspaceArea) || document.querySelector?.(workspacePort)
+    if (root) {
+      refreshRows(root.querySelectorAll(workspaceRow))
+      observer?.observe(root, { subtree: true, childList: true, attributeFilter: ['data-row-key'] })
+      // Watch only direct ancestor edges for a replaced sidebar, not messages.
+      for (let el = root.parentElement; el; el = el.parentElement) observer?.observe(el, { childList: true })
+    } else {
+      // Client setup may precede the first sidebar mount.
+      observer?.observe(document.body, { childList: true, subtree: true })
+    }
+  }
+  function clearRows() {
+    observer?.disconnect()
+    root = null
+    for (const binding of targets.values()) paint(binding, undefined)
+    targets.clear()
+  }
+  function update(next) {
+    settings = next
+    const active = Object.values(next.workspaceAppearanceMap || {}).some(entry =>
+      (next.workspaceColors && entry.color) || (next.workspaceIcons && entry.icon))
+    if (!active) {
+      clearRows()
+      observer = null
+    } else if (!observer) {
+      if (typeof MutationObserver === 'function') observer = new MutationObserver(onChanges)
+      attach()
+    } else {
+      for (const binding of targets.values()) paint(binding, next.workspaceAppearanceMap[binding.id])
+    }
+  }
+  return { update, remove() { clearRows(); style.remove() } }
 }
 
 export const workspaceSwatches = [
@@ -151,11 +265,16 @@ const workspacePickerCss = `
 .tw-ws-picker div:is([data-icons],[data-emoji]) button{display:grid;place-items:center;padding:0;height:36px}
 .tw-ws-picker div[data-emoji]{margin-top:2px}
 .tw-ws-picker div[data-emoji] button{font-size:19px}
-.tw-ws-picker [data-custom-emoji]{position:relative}
-.tw-ws-picker button[data-custom-emoji]:not(:hover):empty{background:color-mix(in srgb,currentColor 6%,transparent)}
-.tw-ws-picker [data-custom-emoji]:empty::after{content:'';position:absolute;inset:0;margin:auto;width:21px;height:21px;background:currentColor;mask:${workspacePathMask(workspaceEmojiAddPath)}}
-.tw-ws-picker button[data-custom-emoji][aria-expanded=true]{background:color-mix(in srgb,currentColor 12%,transparent)}
-.tw-ws-picker [data-custom-emoji][aria-expanded=true]::after{transform:rotate(45deg)}
+/* Keep the whole grid cell clickable. Only the small inner frame and glyph are painted. */
+.tw-ws-picker button[data-custom-emoji]:empty{background:transparent;color:${workspaceEmojiAddInk}}
+.tw-ws-picker [data-custom-emoji]:empty::before,.tw-ws-picker [data-custom-emoji]:empty::after{content:'';grid-area:1/1;box-sizing:border-box;pointer-events:none}
+.tw-ws-picker [data-custom-emoji]:empty::before{width:22px;height:22px;${workspaceEmojiAddFrame}}
+.tw-ws-picker [data-custom-emoji]:empty::after{width:18px;height:18px;background:currentColor;mask:${workspacePathMask(workspaceEmojiAddPath)}}
+.tw-ws-picker button[data-custom-emoji]:empty:is(:hover,:focus-visible,:active,[aria-expanded=true]){color:var(--dsw-alias-brand-primary,currentColor)}
+.tw-ws-picker [data-custom-emoji]:empty:is(:hover,:focus-visible,:active,[aria-expanded=true])::before{border-color:color-mix(in srgb,currentColor 55%,transparent);background:color-mix(in srgb,currentColor 8%,transparent)}
+.tw-ws-picker [data-custom-emoji]:empty[aria-expanded=true]::after{transform:rotate(45deg)}
+.tw-ws-picker button[data-custom-emoji]:not(:empty)[aria-expanded=true]{background:color-mix(in srgb,currentColor 12%,transparent)}
+@media(forced-colors:active){.tw-ws-picker [data-custom-emoji]:empty::after{forced-color-adjust:none;background:ButtonText}}
 .tw-ws-picker section[hidden]{display:none}
 .tw-ws-picker .tw-ws-emoji-edit{flex-wrap:wrap}
 .tw-ws-picker .tw-ws-emoji-edit small{width:100%;font-size:12px}
@@ -172,7 +291,13 @@ const workspacePickerCss = `
 .tw-ws-picker .tw-ws-palette input{position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0}
 .tw-ws-picker .tw-ws-palette:focus-within{outline:2px solid currentColor}
 @media(prefers-reduced-motion:no-preference){.tw-ws-picker [data-field=color] i,.tw-ws-picker .tw-ws-palette i{transition:transform .14s ease}.tw-ws-picker [data-field=color]:hover i,.tw-ws-picker .tw-ws-palette:hover i{transform:scale(1.1)}}
-@media(prefers-reduced-motion:no-preference){.tw-ws-picker[open],.tw-ws-picker .tw-ws-emoji-edit{animation:tw-ws-enter 140ms ease-out}.tw-ws-picker button{transition:background-color 120ms ease}.tw-ws-picker [data-custom-emoji]::after{transition:transform 140ms ease}@keyframes tw-ws-enter{from{opacity:0;transform:translateY(5px)}}}`
+@media(prefers-reduced-motion:no-preference){
+.tw-ws-picker[open],.tw-ws-picker .tw-ws-emoji-edit{animation:tw-ws-enter 140ms ease-out}
+.tw-ws-picker button{transition:background-color 120ms ease}
+.tw-ws-picker [data-custom-emoji]:empty{transition:color 120ms ease}
+.tw-ws-picker [data-custom-emoji]:empty::before{transition:background-color 120ms ease,border-color 120ms ease}
+.tw-ws-picker [data-custom-emoji]:empty::after{transition:transform 140ms ease}
+@keyframes tw-ws-enter{from{opacity:0;transform:translateY(5px)}}}`
 
 const workspacePaletteKey = 'tweakeroo.workspace-appearance'
 function WorkspacePaletteIcon() {
@@ -187,7 +312,8 @@ export function installWorkspaceAppearance(ctx, settingsStore) {
   const locale = serviceOf(ctx, 'locale')
   const slots = serviceOf(ctx, 'slots')
   const releaseIcon = slots?.inject?.('contextMenu.icon', () => slots.register({ name: 'contextMenu.icon', key: workspacePaletteKey }, WorkspacePaletteIcon))
-  let style, dialog, unregister, editingId, dismissEmoji, last, disposed = false
+  let styles, dialog, unregister, editingId, dismissEmoji, last, disposed = false
+  const choices = { color: new Map(), icon: new Map() }
   function text(zh, en) {
     const snap = locale?.getSnapshot?.()
     return /^en/i.test(snap?.locale ?? snap?.active ?? snap?.language ?? document.documentElement?.lang ?? '') ? en : zh
@@ -197,6 +323,8 @@ export function installWorkspaceAppearance(ctx, settingsStore) {
   function close() {
     dismissEmoji = null
     editingId = null
+    choices.color.clear()
+    choices.icon.clear()
     dialog?.remove()
     dialog = null
   }
@@ -205,29 +333,42 @@ export function installWorkspaceAppearance(ctx, settingsStore) {
     const icon = last.workspaceAppearanceMap?.[editingId]?.icon
     return isWorkspaceEmoji(icon) && !workspaceEmojiChoices.includes(icon) && !last.workspaceEmojiSlots?.includes(icon) ? icon : ''
   }
-  function updateSelection() {
+  function updateSelection(previous) {
+    const before = previous?.workspaceAppearanceMap?.[editingId]
     const value = last.workspaceAppearanceMap?.[editingId]
-    for (const btn of dialog.querySelectorAll('[data-field]')) {
-      btn.setAttribute('aria-pressed', String(value?.[btn.dataset.field] === btn.dataset.value))
+    for (const field of ['icon', 'color']) {
+      if (before?.[field] === value?.[field]) continue
+      choices[field].get(before?.[field])?.setAttribute('aria-pressed', 'false')
+      choices[field].get(value?.[field])?.setAttribute('aria-pressed', 'true')
     }
+    if (!previous || before?.color !== value?.color) {
+      const custom = dialog.querySelector('input[type=color]')
+      if (custom) {
+        const color = value?.color || workspaceSwatches[0][0]
+        const selected = String(!!value?.color && !choices.color.has(value.color))
+        if (custom.value !== color) custom.value = color
+        const wheel = custom.parentElement
+        if (wheel.dataset.selected !== selected) wheel.dataset.selected = selected
+        wheel.style.color = color // also used by :focus-within on the color input
+      }
+    }
+    if (previous && before?.icon === value?.icon && previous.workspaceEmojiSlots === last.workspaceEmojiSlots) return
     const slots = last.workspaceEmojiSlots || []
     for (const btn of dialog.querySelectorAll('[data-custom-emoji]')) {
       const index = Number(btn.dataset.customEmoji)
       const emoji = slots[index] || ''
       const selected = !!emoji && value?.icon === emoji
-      btn.textContent = emoji
+      if (previous && btn.textContent === emoji && (!emoji || (before?.icon === emoji) === selected)) continue
+      if (btn.textContent !== emoji) btn.textContent = emoji
       btn.setAttribute('aria-pressed', String(selected))
       const label = `${text('自定义 Emoji', 'Custom emoji')} ${index + 1}`
       btn.title = selected ? `${text('编辑', 'Edit')} ${label}` : label
       btn.setAttribute('aria-label', emoji ? `${btn.title} · ${emoji}` : btn.title)
     }
     const extra = dialog.querySelector('[data-current-emoji]')
-    if (extra) extra.textContent = unlistedEmoji() ? ` ${value.icon}` : ''
-    const custom = dialog.querySelector('input[type=color]')
-    if (custom) {
-      custom.value = value?.color || workspaceSwatches[0][0]
-      custom.parentElement.dataset.selected = String(!!value?.color && !workspaceSwatches.some(([hex]) => hex === value.color))
-      custom.parentElement.style.color = custom.value
+    if (extra) {
+      const label = unlistedEmoji() ? ` ${value.icon}` : ''
+      if (extra.textContent !== label) extra.textContent = label
     }
   }
   function open(id) {
@@ -236,9 +377,9 @@ export function installWorkspaceAppearance(ctx, settingsStore) {
     editingId = id
     function set(field, value, slots) {
       if (field === 'icon') dismissEmoji?.(false)
-      const map = normalizeWorkspaceAppearanceMap(settingsStore.getSnapshot().workspaceAppearanceMap)
-      map[id] = { ...map[id], [field]: value }
-      settingsStore.setWorkspaceAppearance(map, slots)
+      const map = settingsStore.getSnapshot().workspaceAppearanceMap
+      if (slots === undefined && map?.[id]?.[field] === value) return
+      settingsStore.setWorkspaceAppearance({ ...map, [id]: { ...map?.[id], [field]: value } }, slots)
     }
     function add(parent, tag, label = '') {
       const el = document.createElement(tag)
@@ -399,6 +540,10 @@ export function installWorkspaceAppearance(ctx, settingsStore) {
       const b = dialog.getBoundingClientRect()
       if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) close()
     }
+    for (const btn of dialog.querySelectorAll('[data-field]')) {
+      choices[btn.dataset.field].set(btn.dataset.value, btn)
+      btn.setAttribute('aria-pressed', 'false')
+    }
     updateSelection()
     dialog.showModal()
   }
@@ -417,8 +562,8 @@ export function installWorkspaceAppearance(ctx, settingsStore) {
   function clear() {
     close()
     document.removeEventListener?.('click', shortcut, true)
-    style?.remove()
-    style = null
+    styles?.remove()
+    styles = null
     if (typeof unregister === 'function') unregister()
     unregister = null
   }
@@ -430,12 +575,12 @@ export function installWorkspaceAppearance(ctx, settingsStore) {
     // Do not let a stale editor replace a favorite updated by another window.
     if (dismissEmoji && (last.workspaceAppearanceMap?.[editingId]?.icon !== next.workspaceAppearanceMap?.[editingId]?.icon ||
         JSON.stringify(last.workspaceEmojiSlots) !== JSON.stringify(next.workspaceEmojiSlots))) dismissEmoji()
+    const previous = last
     last = next
     if (!enabled(next)) return clear()
     if (flagsChanged) close()
-    if (!style) {
-      style = document.createElement('style')
-      document.head.appendChild(style)
+    if (!styles) {
+      styles = createWorkspaceStyles()
       document.addEventListener?.('click', shortcut, true)
       try {
         const register = sub => sub.contextMenus.register({
@@ -452,8 +597,8 @@ export function installWorkspaceAppearance(ctx, settingsStore) {
         }
       } catch (error) { console.warn('[dsh-tweakeroo] workspace appearance menu:', error) }
     }
-    if (appearanceChanged) style.textContent = workspacePickerCss + '\n' + workspaceAppearanceCss(next)
-    if (dialog) updateSelection()
+    if (appearanceChanged) styles.update(next)
+    if (dialog) updateSelection(previous)
   }
   const unsubscribe = settingsStore.subscribe(sync)
   sync()

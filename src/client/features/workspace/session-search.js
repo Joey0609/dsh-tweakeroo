@@ -77,6 +77,22 @@ function appendHistoryText(parent, text, query) {
   parent.append(text.slice(from))
 }
 
+// Mount only after the Host confirms that the legacy search endpoint exists.
+export function bindSessionSearch(ctx, store, availability, options) {
+  let dispose
+  function syncAvailability() {
+    if (availability.getSnapshot()) {
+      dispose ??= installSessionSearch(ctx, store, options)
+    } else {
+      dispose?.()
+      dispose = undefined
+    }
+  }
+  const unsubscribe = availability.subscribe(syncAvailability)
+  syncAvailability()
+  return () => { unsubscribe(); dispose?.() }
+}
+
 export function installSessionSearch(ctx, store, {
   doc = globalThis.document, request = requestSessionSearch, createJump = createSearchJump, delay = 180,
   page = doc?.defaultView?.location,

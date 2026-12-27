@@ -4,6 +4,16 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 
+export function fakeMutationObserver(observers) {
+  return class FakeMO {
+    constructor(cb) { this.cb = cb; this.target = null; this.targets = new Set(); observers.push(this) }
+    observe(target) { this.target = target; this.targets.add(target) }
+    disconnect() { this.target = null; this.targets.clear() }
+    takeRecords() { return [] }
+    trigger(records = []) { if (this.target) this.cb(records, this) }
+  }
+}
+
 export function createFakeReact() {
   return {
     createElement(type, props, ...children) {
