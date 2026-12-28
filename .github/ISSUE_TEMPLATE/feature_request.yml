@@ -1,0 +1,47 @@
+name: 功能 / 微调建议
+description: 提出新开关、交互改进或上游插件适配建议
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢提出想法！dsh-tweakeroo 的原则是默认关闭、按需开启，不强行改变原有习惯。
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: 所属分类
+      options:
+        - 工作区与会话
+        - 输入与附件
+        - 提示词与追问
+        - 模型与输出
+        - 权限、连接与存储
+        - 通知与提示音
+        - 上下文与设置
+        - 其他新模块
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想解决什么问题 / 使用场景
+      description: 简述你在使用 DeepSeek Harness 时遇到的不便
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的交互或方案
+      description: 描述希望如何触发、开关位置或预期效果
+    validations:
+      required: true
+
+  - type: textarea
+    id: references
+    attributes:
+      label: 参考实现 / 相关插件链接（选填）
+      description: 如有可参考的插件、截图或 Issue 链接，欢迎贴在这里

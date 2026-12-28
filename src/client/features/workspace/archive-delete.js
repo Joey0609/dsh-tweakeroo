@@ -37,7 +37,12 @@ export function confirmArchiveDelete(doc, sessionId, name, request = apiPost) {
     try { result = await request('/plugins/tweakeroo/archive-delete', { sessionId, confirmed: true }) } catch { /* unknown outcome */ }
     if (result?.ok && result.deleted && !result.error) return dialog.close()
     const code = ['busy', 'stale', 'unsupported', 'cleanup'].includes(result?.error) ? result.error : 'failed'
-    error.textContent = t(`archive.delete.${code}`)
+    const key = code === 'busy' && result?.reason === 'lease'
+      ? 'archive.delete.busyLease'
+      : code === 'failed' && result?.reason === 'lease'
+        ? 'archive.delete.leaseFailed'
+        : `archive.delete.${code}`
+    error.textContent = t(key)
     confirm.remove()
     cancel.disabled = false
     cancel.focus()
@@ -105,9 +110,10 @@ function mountArchiveDelete(ctx, R) {
       const label = t('archive.delete.action')
       const onClick = () => open({ sessionId, displayTitle })
       return h('button', { type: 'button', title: label, 'aria-label': label,
-        onClick, style: { display: 'flex', alignItems: 'center', gap: 8, border: 0, background: 'transparent',
-          cursor: 'pointer', color: 'var(--dsw-alias-text-error,#d74a4a)', padding: 4,
-          width: 22, fontSize: 13, borderRadius: 6 } },
+        onClick, style: { flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+          width: 24, height: 24, margin: -4, padding: 0, border: 0, background: 'transparent',
+          cursor: 'pointer', color: 'var(--dsw-alias-text-error,#d74a4a)',
+          fontSize: 13, borderRadius: 'var(--dsw-radius-xs,4px)' } },
       h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', 'aria-hidden': true, stroke: 'currentColor', fill: 'none', strokeWidth: 1.8, strokeLinecap: 'round' },
         h('path', { d: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7' })))
     }

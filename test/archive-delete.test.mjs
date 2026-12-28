@@ -51,8 +51,16 @@ test('reject missing confirmation, path input, live session, non-archive, other 
   assert.equal((await run()).error, 'stale')
   access.registry.archivedSessionIds = [id]
   access.sessions.get = () => ({})
-  assert.equal((await run()).error, 'busy')
+  assert.deepEqual(await run(), { error: 'busy', reason: 'loaded' })
   access.sessions.get = () => undefined
+  const origLease = access.store.acquireWriteLease
+  access.store.acquireWriteLease = async () => { throw Object.assign(new Error('owned'), { name: 'SessionAlreadyOwnedError' }) }
+  assert.deepEqual(await run(), { error: 'busy', reason: 'lease' })
+  access.store.acquireWriteLease = async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }) }
+  assert.deepEqual(await run(), { error: 'busy', reason: 'lease' })
+  access.store.acquireWriteLease = async () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }) }
+  assert.deepEqual(await run(), { error: 'failed', reason: 'lease' })
+  access.store.acquireWriteLease = origLease
   for (const location of [{ kind: 'jsonl', path: neighbor }, { kind: 'sqlite', path: log }]) {
     access.store.stat = async () => ({ header: { id }, location })
     assert.equal((await run()).error, 'unsupported')
@@ -171,7 +179,13 @@ for (const url of ['dsh-app://app/', 'http://127.0.0.1:3000/', 'http://app/', 'd
     for (const render of components) {
       assert.equal(render({ sessionId: 'new' }), null)
       assert.equal(render({ sessionId: 'old', useSessionAccess: () => false }), null)
-      assert.equal(render({ sessionId: 'old' }).props['aria-label'], '永久删除')
+      const rendered = render({ sessionId: 'old' })
+      assert.equal(rendered.props['aria-label'], '永久删除')
+      assert.equal(rendered.props.style.width, 24)
+      assert.equal(rendered.props.style.height, 24)
+      assert.equal(rendered.props.style.margin, -4)
+      assert.equal(rendered.props.style.padding, 0)
+      assert.equal(rendered.props.style.justifyContent, 'center')
     }
     action.run()
     const pending = window.document.body.children[1]
@@ -187,4 +201,28 @@ for (const url of ['dsh-app://app/', 'http://127.0.0.1:3000/', 'http://app/', 'd
     assert.equal(menu, null)
     assert.equal(components.length, 0)
   } finally { if (original === undefined) delete globalThis.window; else globalThis.window = original }
+})
+
+test('busy and write-lease failures render distinct localized messages attributing loaded sessions to DSH', async () => {
+  const doc = { body: element(), createElement: element }
+  async function runWith(reply) {
+    const dialog = confirmArchiveDelete(doc, 's1', '测试', async () => reply)
+    const confirm = dialog.children[0].children[3].children[1]
+    await confirm.onclick()
+    return dialog.children[0].children[2].textContent
+  }
+  assert.equal(await runWith({ ok: false, error: 'busy', reason: 'loaded' }),
+    '因 DSH 限制，本次启动后已加载的会话会被 DSH 持续占用，暂未提供释放接口（插件无法安全卸载）。请重启 DSH 后再删除。')
+  assert.equal(await runWith({ ok: false, error: 'busy' }),
+    '因 DSH 限制，本次启动后已加载的会话会被 DSH 持续占用，暂未提供释放接口（插件无法安全卸载）。请重启 DSH 后再删除。')
+  assert.equal(await runWith({ ok: false, error: 'busy', reason: 'lease' }),
+    '会话写锁仍被占用（可能被 DSH 或其他进程持有）。请先关闭相关会话或重启 DSH 后重试。')
+  assert.equal(await runWith({ ok: false, error: 'failed', reason: 'lease' }),
+    '获取会话写锁时发生异常，未删除任何文件。请检查权限或重启 DSH 后重试。')
+  const dispose = bindLocale({ locale: { getSnapshot: () => ({ locale: 'en' }), register: () => () => {} } })
+  try {
+    assert.match(await runWith({ ok: false, error: 'busy', reason: 'loaded' }), /Due to a DSH limitation/)
+    assert.match(await runWith({ ok: false, error: 'busy', reason: 'lease' }), /write lock is still held/)
+    assert.match(await runWith({ ok: false, error: 'failed', reason: 'lease' }), /Failed to acquire the session write lock/)
+  } finally { dispose() }
 })

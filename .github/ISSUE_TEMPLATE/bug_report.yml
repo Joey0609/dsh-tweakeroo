@@ -1,0 +1,85 @@
+name: Bug 反馈 / Bug Report
+description: 报告 dsh-tweakeroo 的功能异常、界面问题或报错
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先确认已升级到最新版，并简单搜索是否已有相同 Issue。
+        **请注意脱敏**：截图和日志中请隐藏局域网密码、个人路径或敏感对话内容。
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: 涉及的功能分类
+      options:
+        - 工作区与会话
+        - 输入与附件
+        - 提示词与追问
+        - 模型与输出
+        - 权限、连接与存储
+        - 通知与提示音
+        - 上下文与设置
+        - 安装 / 更新 / 整体异常
+    validations:
+      required: true
+
+  - type: input
+    id: feature
+    attributes:
+      label: 具体功能 / 开关名称
+      description: 可在「设置 → 更多设置」中查看对应名称；不属于具体开关时可填写「其他」或自定义说明
+      placeholder: 例如：大段粘贴转附件 / 任务栏未读数量角标 / 其他
+    validations:
+      required: true
+
+  - type: input
+    id: plugin_version
+    attributes:
+      label: dsh-tweakeroo 版本
+      placeholder: 例如：1.4.1
+    validations:
+      required: true
+
+  - type: input
+    id: dsh_version
+    attributes:
+      label: DeepSeek Harness 版本
+      description: 可在「设置 → 关于 DSH」中查看
+      placeholder: 例如：0.4.0-alpha.2
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: 操作系统 & Node.js 版本
+      placeholder: 例如：Windows 11 / Node v22.x / Chrome or Desktop
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 开启某个开关
+        2. 执行某操作
+        3. 出现异常
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: 预期 / 实际行为及报错信息
+      description: 请说明预期行为与实际行为；如有浏览器控制台报错、日志或截图 / GIF，可直接粘贴或拖入
+      placeholder: |
+        预期行为：
+
+        实际行为：
+
+        报错日志 / 截图 / 录屏（选填）：
+    validations:
+      required: true

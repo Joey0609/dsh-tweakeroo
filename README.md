@@ -31,7 +31,7 @@
 点击分类标题可折叠或展开动图。
 
 <details open>
-<summary><strong>工作区排序与置顶</strong></summary>
+<summary><strong>工作区排序与外观</strong></summary>
 
 <table>
 <tbody>
@@ -44,6 +44,12 @@
 <tr>
   <td width="50%" align="center"><strong>工作区文件夹置顶按钮</strong><br><img src="./assets/demos/folder-pin.gif" alt="工作区文件夹置顶按钮演示" width="360"></td>
   <td width="50%" align="center"><strong>无预设工作区启动对话</strong><br><img src="./assets/demos/temp-workspace.gif" alt="无预设工作区启动对话演示" width="360"></td>
+</tr>
+</tbody>
+<tbody>
+<tr>
+  <td width="50%" align="center"><strong>工作区背景颜色</strong><br><img src="./assets/demos/workspace-colors.gif" alt="工作区背景颜色演示" width="360"></td>
+  <td width="50%" align="center"><strong>工作区自定义图标</strong><br><img src="./assets/demos/workspace-icons.gif" alt="工作区自定义图标演示" width="360"></td>
 </tr>
 </tbody>
 </table>
@@ -90,6 +96,12 @@
 <tr>
   <td width="50%" align="center"><strong>大段粘贴转附件</strong><br><img src="./assets/demos/paste-dock.gif" alt="大段粘贴转附件演示" width="360"></td>
   <td width="50%" align="center"><strong>编辑 AGENTS.md</strong><br><img src="./assets/demos/instructions.gif" alt="编辑 AGENTS.md演示" width="360"></td>
+</tr>
+</tbody>
+<tbody>
+<tr>
+  <td width="50%" align="center"><strong>提示词暂存</strong><br><img src="./assets/demos/prompt-stash.gif" alt="提示词暂存演示" width="360"></td>
+  <td width="50%" align="center"><strong>拖拽调整输入框高度</strong><br><img src="./assets/demos/composer-fullscreen.gif" alt="拖拽调整输入框高度演示" width="360"></td>
 </tr>
 </tbody>
 </table>
