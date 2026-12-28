@@ -208,6 +208,70 @@ export function SparkleIcon(R) {
   )
 }
 
+export function estimateDetectLength(inputSnap) {
+  if (!inputSnap || typeof inputSnap.draft !== 'string') return null
+  let len = inputSnap.draft.length
+  if (Array.isArray(inputSnap.occurrences)) {
+    for (const occ of inputSnap.occurrences) {
+      if (typeof occ?.length === 'number' && occ.length > 1) {
+        len -= (occ.length - 1)
+      }
+    }
+  }
+  if (inputSnap.phase === 'claimed' && typeof inputSnap.claim?.token === 'string') {
+    const tokenLen = inputSnap.claim.token.trimEnd().length
+    if (tokenLen > 1) {
+      len -= (tokenLen - 1)
+    }
+  }
+  return len >= 0 ? len : null
+}
+
+/**
+ * Replace the entire composer draft as a single native undo step (PASTE_TAG)
+ * via `inputActions.insertText`, falling back cleanly to `setDraft` when the
+ * host lacks `insertText`, revision lags, or a quote chip shortens detectLength.
+ */
+export function replaceDraftUndoable(actions, inputSnap, nextText) {
+  if (!actions || typeof nextText !== 'string') return false
+  if (inputSnap?.phase && inputSnap.phase !== 'plain' && inputSnap.phase !== 'claimed') {
+    return false
+  }
+  if (typeof actions.captureInsertion === 'function' && typeof actions.insertText === 'function') {
+    const captured = actions.captureInsertion()
+    const revMatches = !inputSnap
+      || typeof inputSnap.draftRev !== 'number'
+      || typeof captured?.draftRev !== 'number'
+      || inputSnap.draftRev === captured.draftRev
+    const detectLen = estimateDetectLength(inputSnap)
+    if (revMatches && detectLen !== null && captured && typeof captured.draftRev === 'number') {
+      if (actions.insertText(nextText, { start: 0, end: detectLen, draftRev: captured.draftRev }) === true) {
+        return true
+      }
+    }
+  }
+  if (typeof actions.setDraft === 'function') {
+    actions.setDraft(nextText)
+    return true
+  }
+  return false
+}
+
+function focusComposerForSession(sessionKey) {
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return
+  try {
+    const cards = document.querySelectorAll('[data-composer-session]')
+    for (const card of cards) {
+      if (card.getAttribute?.('data-composer-session') !== sessionKey) continue
+      const inputEl = card.querySelector?.('[data-composer-input], [contenteditable="true"]')
+      if (inputEl && typeof inputEl.focus === 'function') {
+        inputEl.focus({ preventScroll: true })
+        return
+      }
+    }
+  } catch { /* ignore */ }
+}
+
 export function installPromptPolishEngine(ctx, polishStore, fetchFn) {
   if (typeof window !== 'undefined' && typeof window[POLISH_GLOBAL_CLEANUP_KEY] === 'function') {
     try { window[POLISH_GLOBAL_CLEANUP_KEY]() } catch { /* ignore */ }
@@ -216,7 +280,7 @@ export function installPromptPolishEngine(ctx, polishStore, fetchFn) {
 
   const slots = serviceOf(ctx, 'slots')
   const stateBySession = new Map() // sessionKey -> { phase, style, originalDraft, polished, modelLabel, elapsedMs, error, undoDraft, copied }
-  const bridgesBySession = new Map() // sessionKey -> { getDraft, setDraft }
+  const bridgesBySession = new Map() // sessionKey -> { getDraft, getInput, inputActions }
   const abortBySession = new Map() // sessionKey -> AbortController
   const uiListeners = new Set()
   let activeSessionKey = '__default__'
@@ -345,29 +409,38 @@ export function installPromptPolishEngine(ctx, polishStore, fetchFn) {
     }
   }
 
-  function applyPolished(sessionKey, fallbackInputActions) {
+  function applyPolished(sessionKey, fallbackInputActions, fallbackInputSnap) {
     const key = sessionKey || '__default__'
     const st = getSessionState(key)
     const bridge = bridgesBySession.get(key)
-    const setDraftFn = bridge?.setDraft || (typeof fallbackInputActions?.setDraft === 'function' ? (next) => fallbackInputActions.setDraft(next) : null)
-    if (!st.polished || !setDraftFn) return
-    const before = bridge?.getDraft?.() || st.originalDraft
-    setDraftFn(st.polished)
+    const actions = fallbackInputActions || bridge?.inputActions || null
+    const inputSnap = fallbackInputSnap || bridge?.getInput?.() || null
+    if (!st.polished || !actions) return
+    const before = (typeof inputSnap?.draft === 'string' ? inputSnap.draft : bridge?.getDraft?.()) || st.originalDraft
+    if (st.polished === before) {
+      setSessionState(key, { phase: 'idle', undoDraft: '', copied: false })
+      focusComposerForSession(key)
+      return
+    }
+    if (!replaceDraftUndoable(actions, inputSnap, st.polished)) return
     setSessionState(key, {
       phase: 'idle',
       undoDraft: before,
       copied: false,
     })
+    focusComposerForSession(key)
   }
 
-  function undoPolished(sessionKey, fallbackInputActions) {
+  function undoPolished(sessionKey, fallbackInputActions, fallbackInputSnap) {
     const key = sessionKey || '__default__'
     const st = getSessionState(key)
     const bridge = bridgesBySession.get(key)
-    const setDraftFn = bridge?.setDraft || (typeof fallbackInputActions?.setDraft === 'function' ? (next) => fallbackInputActions.setDraft(next) : null)
-    if (!st.undoDraft || !setDraftFn) return
-    setDraftFn(st.undoDraft)
+    const actions = fallbackInputActions || bridge?.inputActions || null
+    const inputSnap = fallbackInputSnap || bridge?.getInput?.() || null
+    if (!st.undoDraft || !actions) return
+    if (!replaceDraftUndoable(actions, inputSnap, st.undoDraft)) return
     setSessionState(key, { undoDraft: '' })
+    focusComposerForSession(key)
   }
 
   function closeSheet(sessionKey) {
@@ -395,8 +468,11 @@ export function installPromptPolishEngine(ctx, polishStore, fetchFn) {
     return function TweakerooPromptPolishToolbarButton(props) {
       useLocaleRevision(R)
       const sessionKey = props?.sessionId || activeSessionKey || '__default__'
-      const liveDraft = typeof props?.useInput === 'function'
-        ? (props.useInput((s) => s?.draft ?? '') || '')
+      const inputSnap = typeof props?.useInput === 'function'
+        ? props.useInput((s) => s)
+        : null
+      const liveDraft = typeof inputSnap?.draft === 'string'
+        ? inputSnap.draft
         : (bridgesBySession.get(sessionKey)?.getDraft?.() || '')
 
       const [, setRev] = R.useState ? R.useState(0) : [0, () => {}]
@@ -409,31 +485,38 @@ export function installPromptPolishEngine(ctx, polishStore, fetchFn) {
       }
 
       const draftRef = R.useRef ? R.useRef(liveDraft) : { current: liveDraft }
-      const prevDraftRef = R.useRef ? R.useRef(liveDraft) : { current: liveDraft }
+      const inputSnapRef = R.useRef ? R.useRef(inputSnap) : { current: inputSnap }
+      const prevDraftRef = R.useRef ? R.useRef({ sessionKey, draft: liveDraft }) : { current: { sessionKey, draft: liveDraft } }
       draftRef.current = liveDraft
+      inputSnapRef.current = inputSnap
       activeSessionKey = sessionKey
 
-      if (props?.inputActions && typeof props.inputActions.setDraft === 'function') {
-        bridgesBySession.set(sessionKey, {
-          getDraft: () => draftRef.current || '',
-          setDraft: (next) => props.inputActions.setDraft(next),
-        })
-      } else if (typeof props?.useInput === 'function') {
+      if (props?.inputActions || typeof props?.useInput === 'function') {
         const existing = bridgesBySession.get(sessionKey)
         bridgesBySession.set(sessionKey, {
           getDraft: () => draftRef.current || '',
-          setDraft: existing?.setDraft || null,
+          getInput: typeof props?.useInput === 'function'
+            ? () => inputSnapRef.current || null
+            : (existing?.getInput || (() => null)),
+          inputActions: props?.inputActions || existing?.inputActions || null,
         })
       }
 
-      // Clear undo chip once user submits or clears the composer draft.
+      // Clear undo chip once user submits, clears the composer draft, or natively Ctrl+Z reverts to undoDraft.
       if (typeof R.useEffect === 'function') {
         R.useEffect(() => {
+          const prev = prevDraftRef.current
+          const sameSession = prev && prev.sessionKey === sessionKey
+          const prevDraft = sameSession ? prev.draft : ''
           const hasNow = liveDraft.trim().length > 0
-          const prevNonEmpty = (prevDraftRef.current || '').trim() !== ''
-          prevDraftRef.current = liveDraft
+          const prevNonEmpty = sameSession && prevDraft.trim() !== ''
+          prevDraftRef.current = { sessionKey, draft: liveDraft }
           const cur = getSessionState(sessionKey)
-          if (cur.undoDraft && prevNonEmpty && !hasNow) {
+          if (
+            cur.undoDraft &&
+            sameSession &&
+            ((prevNonEmpty && !hasNow) || (prevDraft !== cur.undoDraft && liveDraft === cur.undoDraft))
+          ) {
             setSessionState(sessionKey, { undoDraft: '' })
           }
         }, [sessionKey, liveDraft])
@@ -458,7 +541,7 @@ export function installPromptPolishEngine(ctx, polishStore, fetchFn) {
               onClick: (e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                undoPolished(sessionKey, props?.inputActions)
+                undoPolished(sessionKey, props?.inputActions, inputSnapRef.current)
               },
             },
             t('polish.undo'),
@@ -488,7 +571,7 @@ export function installPromptPolishEngine(ctx, polishStore, fetchFn) {
     }
   }
 
-  function renderPolishSheet(R, sessionKey, st, inputActions) {
+  function renderPolishSheet(R, sessionKey, st, inputActions, inputSnap) {
     if (!R || typeof R.createElement !== 'function' || st.phase === 'idle') return null
     const h = R.createElement
     const styles = [
@@ -763,7 +846,7 @@ export function installPromptPolishEngine(ctx, polishStore, fetchFn) {
                 'button',
                 {
                   type: 'button',
-                  onClick: () => applyPolished(sessionKey, inputActions),
+                  onClick: () => applyPolished(sessionKey, inputActions, inputSnap),
                   style: {
                     padding: '5px 13px',
                     borderRadius: 7,
@@ -788,6 +871,7 @@ export function installPromptPolishEngine(ctx, polishStore, fetchFn) {
     return function TweakerooPromptPolishOverlay(props) {
       useLocaleRevision(R)
       const sessionKey = props?.sessionId || activeSessionKey || '__default__'
+      const inputSnap = typeof props?.useInput === 'function' ? props.useInput((s) => s) : null
       const [, setRev] = R.useState ? R.useState(0) : [0, () => {}]
       if (typeof R.useEffect === 'function') {
         R.useEffect(() => {
@@ -819,7 +903,7 @@ export function installPromptPolishEngine(ctx, polishStore, fetchFn) {
       return h(
         'div',
         { className: 'dsh-twk-polish-overlay' },
-        renderPolishSheet(R, sessionKey, st, props?.inputActions),
+        renderPolishSheet(R, sessionKey, st, props?.inputActions, inputSnap),
       )
     }
   }

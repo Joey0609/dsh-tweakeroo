@@ -39,15 +39,27 @@ import {
   parseSmoothStreamSettings,
 } from './features/smooth-stream.js'
 import {
+  DSH_DRAFT_SUBMITTED_TAG,
+  MAX_PASTE_BYTES,
   TWEAKEROO_PASTE_DOCK_KEY,
+  computeExpandEditSpan,
+  createPasteDockStashBridge,
   createPasteDockStore,
+  exceedsMaxPasteBytes,
+  expandEntryIntoDraft,
   expandPasteDraftBeforeSubmit,
   expandPastePlaceholders,
   formatFieldPlaceholder,
+  formatFilePathReplacement,
   formatPasteBadge,
   installPasteDockEngine,
+  isChatComposerTarget,
   parsePasteDockSettings,
+  readDetectTextFromEditorState,
+  readLiveDraft,
   shouldInterceptPaste,
+  trackPasteSubmitLifecycle,
+  utf8ByteLength,
   wrapKeyboardForSubmit,
 } from './features/composer/paste-dock.js'
 import {
@@ -88,8 +100,10 @@ import {
 import {
   TWEAKEROO_PROMPT_POLISH_KEY,
   createPromptPolishStore,
+  estimateDetectLength,
   installPromptPolishEngine,
   parsePromptPolishSettings,
+  replaceDraftUndoable,
 } from './features/prompts/polish-engine.js'
 import {
   BUILTIN_PROMPT_PRESETS,
@@ -162,7 +176,8 @@ function apply(ctx) {
     const disposeButtons = installWorkspacePinButtons(settingsStore, pinnedStore)
     const disposeTempBtn = installTempWorkspaceButton(ctx, settingsStore)
     const disposeSmooth = installSmoothStreamEngine(ctx, smoothStore)
-    const disposePaste = installPasteDockEngine(ctx, pasteStore)
+    const pasteStashBridge = createPasteDockStashBridge()
+    const disposePaste = installPasteDockEngine(ctx, pasteStore, pasteStashBridge)
     const disposeEffort = installEffortSliderEngine(ctx, effortStore)
     const disposeModelGroups = installModelGroupsEngine(ctx, modelGroupsStore)
     const disposeNotify = installNotifySoundEngine(ctx, notifyStore)
@@ -172,7 +187,7 @@ function apply(ctx) {
     const disposePresets = installPromptPresetsEngine(ctx, presetsStore)
     const disposeQuickAttach = installQuickAttachButton(ctx, settingsStore)
     const disposeSmartList = installSmartList(ctx, settingsStore)
-    const disposeStash = installPromptStash(ctx, settingsStore)
+    const disposeStash = installPromptStash(ctx, settingsStore, pasteStashBridge)
     const disposeComposerTools = installComposerTools(ctx, settingsStore)
     const disposeMessageTime = installMessageTime(ctx, settingsStore)
     const disposeAppearance = installWorkspaceAppearance(ctx, preferences)
@@ -300,8 +315,20 @@ exports.createPasteDockStore = createPasteDockStore
 exports.shouldInterceptPaste = shouldInterceptPaste
 exports.formatPasteBadge = formatPasteBadge
 exports.formatFieldPlaceholder = formatFieldPlaceholder
+exports.DSH_DRAFT_SUBMITTED_TAG = DSH_DRAFT_SUBMITTED_TAG
+exports.MAX_PASTE_BYTES = MAX_PASTE_BYTES
+exports.computeExpandEditSpan = computeExpandEditSpan
+exports.createPasteDockStashBridge = createPasteDockStashBridge
+exports.exceedsMaxPasteBytes = exceedsMaxPasteBytes
+exports.expandEntryIntoDraft = expandEntryIntoDraft
 exports.expandPastePlaceholders = expandPastePlaceholders
 exports.expandPasteDraftBeforeSubmit = expandPasteDraftBeforeSubmit
+exports.formatFilePathReplacement = formatFilePathReplacement
+exports.isChatComposerTarget = isChatComposerTarget
+exports.readDetectTextFromEditorState = readDetectTextFromEditorState
+exports.readLiveDraft = readLiveDraft
+exports.trackPasteSubmitLifecycle = trackPasteSubmitLifecycle
+exports.utf8ByteLength = utf8ByteLength
 exports.wrapKeyboardForSubmit = wrapKeyboardForSubmit
 exports.installPasteDockEngine = installPasteDockEngine
 exports.TWEAKEROO_EFFORT_SLIDER_KEY = TWEAKEROO_EFFORT_SLIDER_KEY
@@ -343,6 +370,8 @@ exports.SETTINGS_SEARCH_INDEX = SETTINGS_SEARCH_INDEX
 exports.TWEAKEROO_PROMPT_POLISH_KEY = TWEAKEROO_PROMPT_POLISH_KEY
 exports.parsePromptPolishSettings = parsePromptPolishSettings
 exports.createPromptPolishStore = createPromptPolishStore
+exports.estimateDetectLength = estimateDetectLength
+exports.replaceDraftUndoable = replaceDraftUndoable
 exports.installPromptPolishEngine = installPromptPolishEngine
 exports.BUILTIN_PROMPT_PRESETS = BUILTIN_PROMPT_PRESETS
 exports.TWEAKEROO_PROMPT_PRESETS_KEY = TWEAKEROO_PROMPT_PRESETS_KEY

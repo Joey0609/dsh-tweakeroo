@@ -11,9 +11,10 @@ import {
   apply as applyHost,
 } from '../lib/index.js'
 import { createPasteDockService, detectPasteExtension } from '../src/host/services/paste-dock.js'
+import { expandEntryIntoDraft, resolveDraftClearAction } from '../src/client/features/composer/paste-dock.js'
 import { useLocaleRevision } from '../src/client/core/i18n.js'
 import { createHostSyncedStorage } from '../src/client/core/host-pref-sync.js'
-import { createMemoryStorage, loadClientModule, makeSession, makeWorkspace } from './helpers.mjs'
+import { createFakeReact, createMemoryStorage, loadClientModule, makeSession, makeWorkspace } from './helpers.mjs'
 
 const {
   WORKSPACE_VIEW_STORAGE_KEY,
@@ -655,6 +656,9 @@ test('paste-dock host service saves/reads/updates/deletes pastes/*.txt safely an
 
     svc.remove(saved.filePath)
     assert.equal(existsSync(saved.filePath), false)
+    // Bug 6: updating a deleted file must fail with 'paste file not found' and not recreate an orphan
+    assert.throws(() => svc.update(saved.filePath, 'resurrect'), /paste file not found/)
+    assert.equal(existsSync(saved.filePath), false)
     assert.equal(PASTE_DOCK_ROUTE, '/plugins/tweakeroo/paste-dock')
   } finally {
     rmSync(tempDir, { recursive: true, force: true })
@@ -861,13 +865,22 @@ test('paste-dock uses 【字段N】 placeholder and expands to inline text (defa
     '请对比 第一段长文本内容 和 第二段长文本内容 的差异',
   )
 
-  // Mode 2: replace with 【字段N：文件地址】
+  // Mode 2: replace with ## "<first 50 chars>": <filePath> (Format B)
   assert.equal(
     expandPastePlaceholders(draft, entries, 'file-path'),
-    '请对比 【字段1：C:\\Users\\demo\\.dsh\\tweakeroo\\paste\\p1.txt】 和 【字段2：C:\\Users\\demo\\.dsh\\tweakeroo\\paste\\p2.txt】 的差异',
+    '请对比 ## "第一段长文本内容": C:\\Users\\demo\\.dsh\\tweakeroo\\paste\\p1.txt 和 ## "第二段长文本内容": C:\\Users\\demo\\.dsh\\tweakeroo\\paste\\p2.txt 的差异',
   )
 
-  // Verify wrapKeyboardForSubmit preserves ES class private fields, prototype getters, and prototype methods
+  // formatFilePathReplacement collapses whitespace/newlines, escapes quotes, and truncates >50 chars
+  const { formatFilePathReplacement } = loadClientModule()
+  const longWithQuotes = `line1\n  "quoted"\t${'a'.repeat(60)}`
+  const formatted = formatFilePathReplacement({ text: longWithQuotes, filePath: 'C:\\paste\\long.txt' })
+  assert.equal(
+    formatted,
+    `## "line1 \\"quoted\\" ${'a'.repeat(35)}...": C:\\paste\\long.txt`,
+  )
+
+  // Verify wrapKeyboardForSubmit preserves ES class private fields, prototype getters, prototype methods, and stable cached refs
   const { wrapKeyboardForSubmit } = loadClientModule()
   class FakeSessionInput {
     #editor = { id: 'lexical-editor-1' }
@@ -881,6 +894,8 @@ test('paste-dock uses 【字段N】 placeholder and expands to inline text (defa
   let expandedBeforeSubmit = false
   const wrappedKb = wrapKeyboardForSubmit(realKb, () => { expandedBeforeSubmit = true })
   assert.equal(wrappedKb.editor, realKb.editor)
+  assert.equal(wrappedKb.bindFilePicker, wrappedKb.bindFilePicker, 'Proxy should cache bound method references')
+  assert.equal(wrappedKb.submit, wrappedKb.submit, 'Proxy should return a stable submit wrapper reference')
   assert.equal(wrappedKb.bindFilePicker(() => {}), 'bound')
   assert.equal(wrappedKb.submit('queue', 'enter'), 'ok')
   assert.equal(expandedBeforeSubmit, true)
@@ -959,6 +974,985 @@ test('paste-dock defers expansion and submit out of an active Lexical update (no
     'setDraft',
     'submit:queue:enter:请总结 第一段长文本内容',
   ])
+})
+
+test('paste-dock prepends unmatched fields only at submit time and deletes temp files on clear/inline submit', () => {
+  const { expandPastePlaceholders } = loadClientModule()
+  const entries = [
+    { fieldIndex: 1, badge: '【字段1】', text: '第一段内容', filePath: 'C:\\paste\\p1.txt' },
+    { fieldIndex: 2, badge: '【字段2】', text: '第二段内容', filePath: 'C:\\paste\\p2.txt' },
+  ]
+
+  // All matched: no header prepended
+  assert.equal(
+    expandPastePlaceholders('对比 【字段1】 和 【字段2】', entries, 'inline'),
+    '对比 第一段内容 和 第二段内容',
+  )
+
+  // Both missing (e.g. deleted manually or dropped by any external edit/polish)
+  assert.equal(
+    expandPastePlaceholders('请总结两段内容', entries, 'inline'),
+    '# Text1 pasted by the user:\n第一段内容\n# Text2 pasted by the user:\n第二段内容\n# My request:\n\n请总结两段内容',
+  )
+
+  // One missing, one matched: prepend only the missing field and replace the matched one in-place
+  assert.equal(
+    expandPastePlaceholders('请分析 【字段2】', entries, 'inline'),
+    '# Text1 pasted by the user:\n第一段内容\n# My request:\n\n请分析 第二段内容',
+  )
+
+  // file-path mode wraps missing fields in Format B under # TextN pasted by the user:
+  assert.equal(
+    expandPastePlaceholders('请总结', entries, 'file-path'),
+    '# Text1 pasted by the user:\n## "第一段内容": C:\\paste\\p1.txt\n# Text2 pasted by the user:\n## "第二段内容": C:\\paste\\p2.txt\n# My request:\n\n请总结',
+  )
+
+  // Single-pass: missing check runs against original draft, never against substituted text
+  assert.equal(
+    expandPastePlaceholders('只保留 【字段1】', [
+      { fieldIndex: 1, badge: '【字段1】', text: '里面恰好有 【字段2】' },
+      { fieldIndex: 2, badge: '【字段2】', text: '第二段' },
+    ], 'inline'),
+    '# Text2 pasted by the user:\n第二段\n# My request:\n\n只保留 里面恰好有 【字段2】',
+  )
+
+  // Legacy draft-clear fallback policy (only used on hosts without native submit signals)
+  assert.deepEqual(resolveDraftClearAction(null, 10000), { clearEntries: false, deleteFiles: false })
+  assert.deepEqual(resolveDraftClearAction({ at: 4000, mode: 'file-path' }, 10000), { clearEntries: false, deleteFiles: false })
+  assert.deepEqual(resolveDraftClearAction({ at: 4000, mode: 'inline' }, 10000), { clearEntries: false, deleteFiles: false })
+  assert.deepEqual(resolveDraftClearAction({ at: 9500, mode: 'inline' }, 10000), { clearEntries: true, deleteFiles: true })
+  assert.deepEqual(resolveDraftClearAction({ at: 9500, mode: 'file-path' }, 10000), { clearEntries: true, deleteFiles: false })
+
+  // Expanding a card back into the composer replaces all matched badges, or appends raw text at the end without headers
+  assert.equal(expandEntryIntoDraft('请对比 【字段1】 和 【字段2】', '【字段1】', '原文A'), '请对比 原文A 和 【字段2】')
+  assert.equal(expandEntryIntoDraft('请对比 【字段1】 与 【字段1】', '【字段1】', '原文A'), '请对比 原文A 与 原文A')
+  assert.equal(expandEntryIntoDraft('请总结', '【字段1】', '原文A'), '请总结\n\n原文A')
+  assert.equal(expandEntryIntoDraft('', '【字段1】', '原文A'), '原文A')
+})
+
+test('paste-dock tracks native DSH submit lifecycle (dsh-draft-submitted + phase), restores draft on failure, and handles Text-node targets', async () => {
+  const {
+    DSH_DRAFT_SUBMITTED_TAG,
+    MAX_PASTE_BYTES,
+    exceedsMaxPasteBytes,
+    isChatComposerTarget,
+    readLiveDraft,
+    trackPasteSubmitLifecycle,
+    utf8ByteLength,
+  } = loadClientModule()
+
+  function createFakeShell(initialDraft) {
+    let current = { draft: initialDraft, phase: 'plain' }
+    const stateListeners = new Set()
+    const editorListeners = new Set()
+    return {
+      editor: {
+        registerUpdateListener(fn) {
+          editorListeners.add(fn)
+          return () => editorListeners.delete(fn)
+        },
+        emitUpdate(tags) {
+          for (const fn of [...editorListeners]) fn({ tags: new Set(tags) })
+        },
+      },
+      state: {
+        getSnapshot: () => current,
+        subscribe(fn) {
+          stateListeners.add(fn)
+          return () => stateListeners.delete(fn)
+        },
+      },
+      get snapshot() { return current },
+      setState(next) {
+        current = { ...current, ...next }
+        for (const fn of [...stateListeners]) fn()
+      },
+      listenerCounts: () => ({ state: stateListeners.size, editor: editorListeners.size }),
+    }
+  }
+
+  // 1. Native success via dsh-draft-submitted tag (even after slow network, zero timeout guessing)
+  const shellOk = createFakeShell('expanded text')
+  const eventsOk = []
+  const trackerOk = trackPasteSubmitLifecycle(shellOk, {
+    preDraft: '请总结 【字段1】',
+    expandedDraft: 'expanded text',
+    mode: 'inline',
+    onSuccess: (info) => eventsOk.push(['success', info.mode]),
+    onFailure: () => eventsOk.push(['failure']),
+  })
+  shellOk.setState({ phase: 'sending' })
+  assert.equal(trackerOk.afterSubmit().status, 'pending')
+  shellOk.editor.emitUpdate([DSH_DRAFT_SUBMITTED_TAG])
+  shellOk.setState({ phase: 'plain', draft: '' })
+  assert.deepEqual(eventsOk, [['success', 'inline']])
+  assert.deepEqual(shellOk.listenerCounts(), { state: 0, editor: 0 })
+
+  // 2. Async failure (sending -> plain without dsh-draft-submitted) signals restoreDraft=true to prevent retry duplication
+  const shellFail = createFakeShell('expanded text')
+  const eventsFail = []
+  const trackerFail = trackPasteSubmitLifecycle(shellFail, {
+    preDraft: '请总结 【字段1】',
+    expandedDraft: 'expanded text',
+    mode: 'inline',
+    onSuccess: () => eventsFail.push(['success']),
+    onFailure: (info) => eventsFail.push(['failure', info.restoreDraft, info.preDraft]),
+  })
+  shellFail.setState({ phase: 'sending' })
+  assert.equal(trackerFail.afterSubmit().status, 'pending')
+  shellFail.setState({ phase: 'plain', draft: 'expanded text' })
+  assert.deepEqual(eventsFail, [['failure', true, '请总结 【字段1】']])
+  assert.deepEqual(shellFail.listenerCounts(), { state: 0, editor: 0 })
+
+  // 3. Synchronous refusal (submit never enters busy phase) fails immediately and restores preDraft
+  const shellRefused = createFakeShell('expanded text')
+  const eventsRefused = []
+  const trackerRefused = trackPasteSubmitLifecycle(shellRefused, {
+    preDraft: '请总结 【字段1】',
+    expandedDraft: 'expanded text',
+    mode: 'file-path',
+    onSuccess: () => eventsRefused.push(['success']),
+    onFailure: (info) => eventsRefused.push(['failure', info.restoreDraft]),
+  })
+  assert.equal(trackerRefused.afterSubmit().status, 'failed')
+  assert.deepEqual(eventsRefused, [['failure', true]])
+  assert.deepEqual(shellRefused.listenerCounts(), { state: 0, editor: 0 })
+
+  // 4. readLiveDraft prefers synchronous keyboard.snapshot.draft over stale fallback
+  assert.equal(readLiveDraft({ snapshot: { draft: 'live' } }, 'stale'), 'live')
+  assert.equal(readLiveDraft(null, 'fallback'), 'fallback')
+
+  // 5. Text-node target inside composer resolves via parentElement, dialogs are rejected
+  const composerEl = {
+    tagName: 'DIV',
+    closest(sel) {
+      if (sel.includes('data-composer-input')) return composerEl
+      return null
+    },
+  }
+  const textNode = { nodeType: 3, parentElement: composerEl }
+  assert.equal(isChatComposerTarget(textNode), composerEl)
+  const dialogEl = {
+    tagName: 'TEXTAREA',
+    closest(sel) { return sel.includes('role="dialog"') ? dialogEl : null },
+  }
+  assert.equal(isChatComposerTarget({ nodeType: 3, parentElement: dialogEl }), null)
+
+  // 6. Byte-size helper & fast-path ceiling check under Host 4MB JSON cap
+  assert.equal(utf8ByteLength('你好'), 6)
+  assert.ok(MAX_PASTE_BYTES > 3 * 1024 * 1024 && MAX_PASTE_BYTES < 4 * 1024 * 1024)
+  assert.equal(exceedsMaxPasteBytes('你好', 6), false)
+  assert.equal(exceedsMaxPasteBytes('你好', 5), true)
+  assert.equal(exceedsMaxPasteBytes('a'.repeat(10), 10), false)
+  assert.equal(exceedsMaxPasteBytes('a'.repeat(11), 10), true)
+
+  // 7. Slash command with retainSuffixOf: state.subscribe fires with remaining suffix BEFORE editor tag listener
+  const shellSuffix = createFakeShell('/cmd expanded')
+  const eventsSuffix = []
+  const trackerSuffix = trackPasteSubmitLifecycle(shellSuffix, {
+    preDraft: '/cmd 【字段1】',
+    expandedDraft: '/cmd expanded',
+    mode: 'inline',
+    onSuccess: (info) => eventsSuffix.push(['success', info.mode]),
+    onFailure: (info) => eventsSuffix.push(['failure', info.restoreDraft]),
+  })
+  shellSuffix.setState({ phase: 'submitting' })
+  assert.equal(trackerSuffix.afterSubmit().status, 'pending')
+  // Exact DSH order: onEditorUpdate -> state.subscribe (draft='typed suffix') fires BEFORE editor listener sees dsh-draft-submitted
+  shellSuffix.setState({ phase: 'plain', draft: 'typed suffix' })
+  shellSuffix.editor.emitUpdate([DSH_DRAFT_SUBMITTED_TAG])
+  await new Promise((resolve) => queueMicrotask(resolve))
+  assert.deepEqual(eventsSuffix, [['success', 'inline']])
+  assert.deepEqual(shellSuffix.listenerCounts(), { state: 0, editor: 0 })
+})
+
+test('paste-dock integration: multi-session isolation, ordered concurrent pastes, stash/restore hydration, failure restore, and modal Escape/save error', async () => {
+  const {
+    DSH_DRAFT_SUBMITTED_TAG,
+    createPasteDockStashBridge,
+    createPasteDockStore,
+    installPasteDockEngine,
+  } = loadClientModule()
+  const { createPromptStash } = await import('../src/client/features/composer/prompt-stash.js')
+
+  // Minimal DOM + React harness
+  const docListeners = new Map()
+  const appended = []
+  const makeEl = (tag) => {
+    const attrs = new Map()
+    const listeners = new Map()
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      style: {},
+      children: [],
+      textContent: '',
+      value: '',
+      disabled: false,
+      isConnected: true,
+      parentElement: null,
+      setAttribute(k, v) { attrs.set(k, String(v)) },
+      getAttribute(k) { return attrs.get(k) ?? null },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, new Set())
+        listeners.get(type).add(fn)
+      },
+      dispatch(type, ev = {}) {
+        for (const fn of [...(listeners.get(type) || [])]) fn(ev)
+      },
+      appendChild(child) {
+        child.parentElement = el
+        el.children.push(child)
+        return child
+      },
+      remove() {
+        el.isConnected = false
+        const idx = appended.indexOf(el)
+        if (idx !== -1) appended.splice(idx, 1)
+      },
+      closest(sel) {
+        let cur = el
+        while (cur) {
+          if (sel === '[data-composer-input]' && cur.getAttribute('data-composer-input') !== null) return cur
+          if (sel === '[data-composer-session]' && cur.getAttribute('data-composer-session') !== null) return cur
+          if (sel === '[data-conversation-session]' && cur.getAttribute('data-conversation-session') !== null) return cur
+          cur = cur.parentElement
+        }
+        return null
+      },
+    }
+    return el
+  }
+
+  const fakeDoc = {
+    body: {
+      appendChild(node) {
+        node.isConnected = true
+        appended.push(node)
+        return node
+      },
+    },
+    createElement: makeEl,
+    querySelectorAll: () => [],
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set())
+      docListeners.get(type).add(fn)
+    },
+    removeEventListener(type, fn) {
+      docListeners.get(type)?.delete(fn)
+    },
+    dispatch(type, ev) {
+      for (const fn of [...(docListeners.get(type) || [])]) fn(ev)
+    },
+  }
+
+  const fakeStorage = new Map()
+  const localStorageObj = {
+    get length() { return fakeStorage.size },
+    key: (i) => [...fakeStorage.keys()][i] ?? null,
+    getItem: (k) => fakeStorage.get(k) ?? null,
+    setItem: (k, v) => fakeStorage.set(k, v),
+    removeItem: (k) => fakeStorage.delete(k),
+  }
+
+  // Controlled async fetch mock for /plugins/tweakeroo/paste-dock
+  const savedFiles = new Map()
+  const deletedPaths = []
+  let saveCounter = 0
+  let failNextUpdate = false
+  const pendingSaveResolvers = []
+  let holdNextRead = null
+  const fakeFetch = async (_url, init) => {
+    const body = JSON.parse(init.body)
+    if (body.action === 'save') {
+      const idNum = ++saveCounter
+      const item = {
+        id: `paste-id-${idNum}`,
+        ext: 'txt',
+        filename: `paste-${idNum}.txt`,
+        filePath: `C:\\paste\\paste-${idNum}.txt`,
+        relPath: `C:\\paste\\paste-${idNum}.txt`,
+        title: body.text.slice(0, 20),
+        chars: body.text.length,
+        lines: body.text.split('\n').length,
+        preview: body.text.slice(0, 40),
+      }
+      savedFiles.set(item.filePath, body.text)
+      if (pendingSaveResolvers.length < 2) {
+        return await new Promise((resolve) => {
+          pendingSaveResolvers.push(() => resolve({ ok: true, async json() { return { ok: true, item } } }))
+        })
+      }
+      return { ok: true, async json() { return { ok: true, item } } }
+    }
+    if (body.action === 'read') {
+      if (holdNextRead) {
+        const waiter = holdNextRead
+        holdNextRead = null
+        await waiter
+      }
+      if (!savedFiles.has(body.filePath)) return { ok: false, status: 404, async json() { return { ok: false, error: 'paste file not found' } } }
+      const text = savedFiles.get(body.filePath)
+      return { ok: true, async json() { return { ok: true, item: { filePath: body.filePath, text, title: text.slice(0, 20), chars: text.length, lines: 1, preview: text.slice(0, 40) } } } }
+    }
+    if (body.action === 'update') {
+      if (failNextUpdate) {
+        failNextUpdate = false
+        return { ok: false, status: 404, async json() { return { ok: false, error: 'paste file not found' } } }
+      }
+      savedFiles.set(body.filePath, body.text)
+      return { ok: true, async json() { return { ok: true, item: { filePath: body.filePath, title: body.text.slice(0, 20), chars: body.text.length, lines: 1, preview: body.text.slice(0, 40) } } } }
+    }
+    if (body.action === 'delete') {
+      deletedPaths.push(body.filePath)
+      savedFiles.delete(body.filePath)
+      return { ok: true, async json() { return { ok: true, deleted: true, filePath: body.filePath } } }
+    }
+    return { ok: false, async json() { return { ok: false } } }
+  }
+
+  const origDoc = globalThis.document
+  const origWin = globalThis.window
+  const origReact = globalThis.React
+  const origFetch = globalThis.fetch
+
+  const fakeWin = Object.assign(new EventTarget(), {
+    location: { origin: 'http://localhost:3000' },
+    fetch: fakeFetch,
+    localStorage: localStorageObj,
+  })
+  globalThis.document = fakeDoc
+  globalThis.window = fakeWin
+  globalThis.fetch = fakeFetch
+  globalThis.React = {
+    Fragment: Symbol.for('react.fragment'),
+    createElement(type, props, ...children) {
+      return { type, props: { ...(props || {}), children } }
+    },
+    useMemo: (fn) => fn(),
+  }
+
+  try {
+    const slotEntry = { component: (props) => props }
+    const fakeCtx = {
+      slots: {
+        entries: () => [slotEntry],
+        inject: (_name, fn) => fn(),
+      },
+    }
+    const { storage } = createMemoryStorage()
+    const pasteStore = createPasteDockStore(storage, fakeWin)
+    pasteStore.update({ enabled: true, minChars: 50, minLines: 3 })
+    const bridge = createPasteDockStashBridge()
+    const disposePaste = installPasteDockEngine(fakeCtx, pasteStore, bridge)
+    const stash = createPromptStash(fakeWin, bridge)
+
+    const makeSessionHarness = (sessionId) => {
+      let state = { draft: '', phase: 'plain' }
+      let rev = 0
+      const stateListeners = new Set()
+      const editorListeners = new Set()
+      const submittedPayloads = []
+      let nextSubmitMode = 'succeed' // 'succeed' | 'fail-async' | 'refuse-sync'
+
+      const cardEl = makeEl('div')
+      cardEl.setAttribute('data-composer-session', sessionId)
+      const inputEl = makeEl('div')
+      inputEl.setAttribute('data-composer-input', '')
+      cardEl.appendChild(inputEl)
+
+      const inputActions = {
+        captureInsertion: () => ({ start: state.draft.length, end: state.draft.length, draftRev: rev }),
+        insertText: (snippet, span) => {
+          if (span.draftRev !== rev) return false
+          state = { ...state, draft: `${state.draft}${snippet}` }
+          rev += 1
+          return true
+        },
+        setDraft: (next) => {
+          state = { ...state, draft: next }
+          rev += 1
+        },
+      }
+      const keyboard = {
+        editor: {
+          _updating: false,
+          registerUpdateListener(fn) {
+            editorListeners.add(fn)
+            return () => editorListeners.delete(fn)
+          },
+        },
+        state: {
+          getSnapshot: () => state,
+          subscribe(fn) {
+            stateListeners.add(fn)
+            return () => stateListeners.delete(fn)
+          },
+        },
+        get snapshot() { return state },
+        submit() {
+          submittedPayloads.push(state.draft)
+          if (nextSubmitMode === 'refuse-sync') return
+          state = { ...state, phase: 'sending' }
+          for (const fn of [...stateListeners]) fn()
+        },
+        settle(ok) {
+          if (ok) {
+            state = { ...state, phase: 'plain', draft: '' }
+            rev += 1
+            for (const fn of [...editorListeners]) fn({ tags: new Set([DSH_DRAFT_SUBMITTED_TAG]) })
+            for (const fn of [...stateListeners]) fn()
+          } else {
+            state = { ...state, phase: 'plain' }
+            for (const fn of [...stateListeners]) fn()
+          }
+        },
+        setNextSubmitMode(m) { nextSubmitMode = m },
+      }
+
+      const render = () => slotEntry.component({
+        sessionId,
+        useInput: (sel) => sel(state),
+        inputActions,
+        keyboard,
+      })
+
+      return {
+        sessionId,
+        inputEl,
+        inputActions,
+        keyboard,
+        submittedPayloads,
+        getState: () => state,
+        render,
+      }
+    }
+
+    const sessA = makeSessionHarness('sess-A')
+    const sessB = makeSessionHarness('sess-B')
+    // Render A then B (so B rendered last — Bug 2 regression check!)
+    sessA.render()
+    sessB.render()
+
+    // 1. Concurrent pastes into sess-A where paste 2's HTTP save resolves BEFORE paste 1's save (Bug 7 + Bug 2)
+    const text1 = `FIRST_PASTE_${'1'.repeat(60)}`
+    const text2 = `SECOND_PASTE_${'2'.repeat(60)}`
+    const firePaste = (target, text) => {
+      fakeDoc.dispatch('paste', {
+        target,
+        clipboardData: { files: [], getData: () => text },
+        preventDefault() {},
+        stopPropagation() {},
+        stopImmediatePropagation() {},
+      })
+    }
+    firePaste(sessA.inputEl, text1)
+    firePaste(sessA.inputEl, text2)
+    assert.equal(pendingSaveResolvers.length, 2)
+    // Resolve #2 first, then #1
+    pendingSaveResolvers[1]()
+    await new Promise((r) => setTimeout(r, 5))
+    pendingSaveResolvers[0]()
+    await new Promise((r) => setTimeout(r, 15))
+
+    // Both landed on sess-A (not sess-B!) and in exact arrival order 【字段1】 then 【字段2】
+    assert.equal(sessB.getState().draft, '')
+    assert.equal(bridge.snapshot('sess-B').length, 0)
+    assert.equal(sessA.getState().draft, '【字段1】 【字段2】 ')
+    const snapA = bridge.snapshot('sess-A')
+    assert.equal(snapA.length, 2)
+    assert.equal(snapA[0].title.startsWith('FIRST_PASTE_'), true)
+    assert.equal(snapA[1].title.startsWith('SECOND_PASTE_'), true)
+
+    // 2. Stash sess-A (draft + 2 paste cards), verify cards clear without deleting files, then restore with delayed read hydration
+    assert.equal(stash.run('sess-A', 'stash', sessA.getState(), sessA.inputActions), true)
+    assert.equal(sessA.getState().draft, '')
+    assert.equal(bridge.snapshot('sess-A').length, 0)
+    assert.deepEqual(deletedPaths, [])
+
+    let releaseRead
+    holdNextRead = new Promise((resolve) => { releaseRead = resolve })
+    assert.equal(stash.run('sess-A', 'restore', sessA.getState(), sessA.inputActions), true)
+    assert.equal(sessA.getState().draft, '【字段1】 【字段2】 ')
+    assert.equal(bridge.snapshot('sess-A').length, 2)
+
+    // Submit TWICE while read hydration is still in flight -> second call is gated, waits for read once, then expands full text once!
+    const wrappedA = sessA.render().props.keyboard
+    sessA.keyboard.setNextSubmitMode('fail-async')
+    const submitPromise1 = wrappedA.submit('queue', 'enter')
+    const submitPromise2 = wrappedA.submit('queue', 'enter')
+    assert.equal(submitPromise2, undefined, 'duplicate submit during hydration must be skipped')
+    assert.equal(sessA.submittedPayloads.length, 0, 'must wait for hydration before submitting')
+    releaseRead()
+    await submitPromise1
+    assert.equal(sessA.submittedPayloads.length, 1)
+    assert.equal(sessA.submittedPayloads[0], `${text1} ${text2} `)
+
+    // Re-entrant submit while phase === 'sending' must NOT double-expand or cancel the active tracker!
+    assert.equal(wrappedA.submit('queue', 'enter'), undefined)
+    assert.equal(sessA.submittedPayloads.length, 1)
+    assert.equal(sessA.getState().draft, `${text1} ${text2} `)
+
+    // 3. Submit fails asynchronously -> preDraft (【字段1】 【字段2】 ) is automatically restored, cards remain! (Bug 1 + Bug 5)
+    sessA.keyboard.settle(false)
+    assert.equal(sessA.getState().draft, '【字段1】 【字段2】 ')
+    assert.equal(bridge.snapshot('sess-A').length, 2)
+    assert.deepEqual(deletedPaths, [])
+
+    // 4. Open modal on card 1 -> saving disables textarea/expandBtn/saveBtn together, save failure shows error & re-enables; Escape closes modal
+    const renderedWithCards = sessA.render()
+    const cardNode = renderedWithCards.props.accessory.children[0][0]
+    cardNode.props.onClick()
+    assert.equal(appended.length, 1)
+    const modalPanel = appended[0].children[0]
+    const modalTextarea = modalPanel.children[1]
+    const errorBanner = modalPanel.children[2]
+    const expandBtn = modalPanel.children[3].children[1].children[0]
+    const saveBtn = modalPanel.children[3].children[1].children[1]
+    failNextUpdate = true
+    saveBtn.dispatch('click')
+    assert.equal(modalTextarea.disabled, true, 'textarea must be disabled while saving')
+    assert.equal(expandBtn.disabled, true, 'expandBtn must be disabled while saving')
+    assert.equal(saveBtn.disabled, true, 'saveBtn must be disabled while saving')
+    expandBtn.dispatch('click')
+    assert.equal(bridge.snapshot('sess-A').length, 2, 'expandBtn click while saving must be ignored')
+    await new Promise((r) => setTimeout(r, 10))
+    assert.equal(appended.length, 1, 'modal must stay open when save fails')
+    assert.equal(modalTextarea.disabled, false)
+    assert.equal(expandBtn.disabled, false)
+    assert.equal(saveBtn.disabled, false)
+    assert.equal(errorBanner.style.display, 'block')
+    fakeDoc.dispatch('keydown', { key: 'Escape', preventDefault() {}, stopPropagation() {} })
+    assert.equal(appended.length, 0, 'Escape must close preview modal')
+
+    // 5. Retry submit -> succeeds via dsh-draft-submitted (zero duplication!) -> clears cards and deletes inline temp files
+    // Also verify bidirectional stash ref guard: if a file is still referenced in stash, Paste Dock skips deleting it
+    const stashedPath = bridge.snapshot('sess-A')[0].filePath
+    const unregisterMockStashRef = bridge.registerStashRefChecker((fp) => fp === stashedPath)
+    sessA.keyboard.setNextSubmitMode('succeed')
+    sessA.render().props.keyboard.submit('queue', 'enter')
+    assert.equal(sessA.submittedPayloads.length, 2)
+    assert.equal(sessA.submittedPayloads[1], `${text1} ${text2} `)
+    sessA.keyboard.settle(true)
+    unregisterMockStashRef()
+    assert.equal(bridge.snapshot('sess-A').length, 0)
+    assert.equal(deletedPaths.length, 1, 'file still referenced in stash must not be deleted')
+    assert.equal(deletedPaths.includes(stashedPath), false)
+
+    stash.dispose()
+    disposePaste()
+    pasteStore.dispose()
+  } finally {
+    globalThis.document = origDoc
+    globalThis.window = origWin
+    globalThis.React = origReact
+    globalThis.fetch = origFetch
+  }
+})
+
+test('paste-dock: O(1) formatFilePathReplacement, detect-text helpers, legacy submit non-lock, and native Ctrl+Z/Ctrl+Y expand undo/redo', async () => {
+  const {
+    DSH_DRAFT_SUBMITTED_TAG,
+    computeExpandEditSpan,
+    createPasteDockStashBridge,
+    createPasteDockStore,
+    formatFilePathReplacement,
+    installPasteDockEngine,
+    readDetectTextFromEditorState,
+  } = loadClientModule()
+
+  // 1. formatFilePathReplacement handles huge multi-MB inputs without allocating giant arrays, plus Unicode & 50-char edges
+  const hugeBody = `${'  \n\t'}😀${'a'.repeat(48)}   ${'x'.repeat(3_200_000)}`
+  const t0 = Date.now()
+  const formattedHuge = formatFilePathReplacement({ text: hugeBody, filePath: 'C:/tmp/huge.txt' })
+  assert.ok(Date.now() - t0 < 250, 'formatFilePathReplacement must stay fast on multi-MB pastes')
+  assert.equal(formattedHuge, `## "😀${'a'.repeat(48)} ...": C:/tmp/huge.txt`)
+  assert.equal(
+    formatFilePathReplacement({ text: `  ${'b'.repeat(50)}   \n`, filePath: 'C:/tmp/exact.txt' }),
+    `## "${'b'.repeat(50)}": C:/tmp/exact.txt`,
+  )
+  assert.equal(
+    formatFilePathReplacement({ text: '   \n\t  ', title: 'fallback "title"', filePath: 'C:/tmp/f.txt' }),
+    '## "fallback \\"title\\"": C:/tmp/f.txt',
+  )
+
+  // 2. readDetectTextFromEditorState & computeExpandEditSpan match DSH projection coordinates
+  const fakeEditorState = {
+    toJSON: () => ({
+      root: {
+        type: 'root',
+        children: [
+          {
+            type: 'paragraph',
+            children: [
+              { type: 'command-chip', text: '/goal' },
+              { type: 'text', text: ' ' },
+              { type: 'reference-chip', clipboardText: '@src/app.ts' },
+              { type: 'text', text: ' check 【字段1】' },
+              { type: 'linebreak' },
+              { type: 'quote', text: 'quoted' },
+              { type: 'composer-text-ref', text: ' @foo' },
+            ],
+          },
+          {
+            type: 'paragraph',
+            children: [{ type: 'text', text: 'tail' }],
+          },
+        ],
+      },
+    }),
+  }
+  const detect = readDetectTextFromEditorState(fakeEditorState)
+  assert.equal(detect, '\uFFFC \uFFFC check 【字段1】\n\uFFFC @foo\ntail')
+  const singleSpan = computeExpandEditSpan(detect, '【字段1】', 'EXPANDED')
+  assert.deepEqual(singleSpan, { start: 10, end: 15, text: 'EXPANDED' })
+  assert.deepEqual(
+    computeExpandEditSpan('\uFFFC 【字段1】 and 【字段1】', '【字段1】', 'X'),
+    { start: 2, end: 17, text: 'X and X' },
+  )
+  assert.deepEqual(
+    computeExpandEditSpan('【字段1】\uFFFC【字段1】', '【字段1】', 'X', '【字段1】@ref【字段1】'),
+    { start: 0, end: 11, text: 'X@refX' },
+  )
+  assert.deepEqual(
+    computeExpandEditSpan('plain draft', '【字段1】', 'APP'),
+    { start: 11, end: 11, text: '\n\nAPP' },
+  )
+  assert.deepEqual(
+    computeExpandEditSpan('', '【字段1】', 'APP'),
+    { start: 0, end: 0, text: 'APP' },
+  )
+
+  // 3. Integration: Expand -> Ctrl+Z revives card -> Ctrl+Y re-hides -> Ctrl+Z + edit keeps live -> re-expand + submit deletes temp file
+  // Plus: legacy host submit never locks subsequent submits!
+  const docListeners = new Map()
+  const appended = []
+  const makeEl = (tag) => {
+    const attrs = new Map()
+    const listeners = new Map()
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      style: {},
+      children: [],
+      textContent: '',
+      value: '',
+      disabled: false,
+      isConnected: true,
+      parentElement: null,
+      focusedCount: 0,
+      focus() { el.focusedCount += 1 },
+      setAttribute(k, v) { attrs.set(k, String(v)) },
+      getAttribute(k) { return attrs.get(k) ?? null },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, new Set())
+        listeners.get(type).add(fn)
+      },
+      dispatch(type, ev = {}) {
+        for (const fn of [...(listeners.get(type) || [])]) fn(ev)
+      },
+      appendChild(child) {
+        child.parentElement = el
+        el.children.push(child)
+        return child
+      },
+      remove() {
+        const idx = appended.indexOf(el)
+        if (idx !== -1) appended.splice(idx, 1)
+      },
+      closest(sel) {
+        let cur = el
+        while (cur) {
+          if (sel === '[data-composer-input]' && cur.getAttribute('data-composer-input') !== null) return cur
+          if (sel === '[data-composer-session]' && cur.getAttribute('data-composer-session') !== null) return cur
+          cur = cur.parentElement
+        }
+        return null
+      },
+    }
+    return el
+  }
+  const fakeDoc = {
+    body: {
+      appendChild(child) { appended.push(child); return child },
+    },
+    createElement: makeEl,
+    querySelectorAll: () => [],
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set())
+      docListeners.get(type).add(fn)
+    },
+    removeEventListener(type, fn) { docListeners.get(type)?.delete(fn) },
+    dispatch(type, ev) {
+      for (const fn of [...(docListeners.get(type) || [])]) fn(ev)
+    },
+  }
+
+  const savedFiles = new Map()
+  const deletedPaths = []
+  let nextFileId = 0
+  const fakeFetch = async (_url, init) => {
+    const body = JSON.parse(init.body)
+    if (body.action === 'save') {
+      const id = ++nextFileId
+      const filePath = `C:\\temp\\undo-paste-${id}.txt`
+      const item = {
+        id: `entry-${id}`,
+        filePath,
+        relPath: `~/.dsh/tweakeroo/paste/undo-paste-${id}.txt`,
+        filename: `undo-paste-${id}.txt`,
+        ext: 'txt',
+        title: body.text.slice(0, 24),
+        chars: body.text.length,
+        lines: body.text.split(/\r?\n/).length,
+        preview: body.text.slice(0, 40),
+      }
+      savedFiles.set(filePath, body.text)
+      return { ok: true, status: 200, json: async () => ({ ok: true, item }) }
+    }
+    if (body.action === 'delete') {
+      deletedPaths.push(body.filePath)
+      savedFiles.delete(body.filePath)
+      return { ok: true, status: 200, json: async () => ({ ok: true }) }
+    }
+    return { ok: false, status: 400, json: async () => ({ ok: false }) }
+  }
+
+  const origDoc = globalThis.document
+  const origWin = globalThis.window
+  const origReact = globalThis.React
+  const origFetch = globalThis.fetch
+  const fakeWin = new EventTarget()
+  fakeWin.location = { origin: 'http://127.0.0.1:3000' }
+  fakeWin.fetch = fakeFetch
+  try {
+    globalThis.document = fakeDoc
+    globalThis.window = fakeWin
+    globalThis.React = createFakeReact()
+    globalThis.fetch = fakeFetch
+    const slotEntry = { component: (props) => props }
+    const slots = { entries: () => [slotEntry], inject: (_n, fn) => fn() }
+    const { storage } = createMemoryStorage()
+    const pasteStore = createPasteDockStore(storage, fakeWin)
+    pasteStore.update({ enabled: true, minChars: 50, minLines: 5, submitMode: 'inline' })
+    const bridge = createPasteDockStashBridge()
+    const disposePaste = installPasteDockEngine({ slots }, pasteStore, bridge)
+
+    // Stateful Lexical-like mock with undo/redo stack (PASTE_TAG creates independent history step)
+    const makeEditorState = (text) => ({
+      text,
+      toJSON: () => ({
+        root: {
+          type: 'root',
+          children: text.split('\n').map((line) => ({
+            type: 'paragraph',
+            children: line ? [{ type: 'text', text: line }] : [],
+          })),
+        },
+      }),
+    })
+
+    const cardEl = makeEl('div')
+    cardEl.setAttribute('data-composer-session', 'sess-undo')
+    const inputEl = makeEl('div')
+    inputEl.setAttribute('data-composer-input', '1')
+    cardEl.appendChild(inputEl)
+
+    let currentState = makeEditorState('prefix ')
+    const undoStack = []
+    const redoStack = []
+    let draftRev = 1
+    let phase = 'plain'
+    const editorListeners = new Set()
+    let editorFocusCount = 0
+
+    const commitState = (nextState, tags = new Set(), recordUndo = false) => {
+      const prevState = currentState
+      if (recordUndo) {
+        undoStack.push(prevState)
+        redoStack.length = 0
+      }
+      currentState = nextState
+      draftRev += 1
+      for (const fn of [...editorListeners]) {
+        fn({ editorState: currentState, prevEditorState: prevState, tags })
+      }
+    }
+
+    const editor = {
+      getEditorState: () => currentState,
+      getRootElement: () => inputEl,
+      focus() { editorFocusCount += 1 },
+      registerUpdateListener(fn) {
+        editorListeners.add(fn)
+        return () => editorListeners.delete(fn)
+      },
+      undo() {
+        const prev = undoStack.pop()
+        if (!prev) return false
+        redoStack.push(currentState)
+        commitState(prev, new Set(['historic']), false)
+        return true
+      },
+      redo() {
+        const next = redoStack.pop()
+        if (!next) return false
+        undoStack.push(currentState)
+        commitState(next, new Set(['historic']), false)
+        return true
+      },
+    }
+
+    const inputActions = {
+      captureInsertion: () => ({ start: currentState.text.length, end: currentState.text.length, draftRev }),
+      insertText(text, span) {
+        if (span.draftRev !== draftRev) return false
+        if (span.start < 0 || span.start > span.end || span.end > currentState.text.length) return false
+        const nextText = currentState.text.slice(0, span.start) + text + currentState.text.slice(span.end)
+        commitState(makeEditorState(nextText), new Set(['paste']), true)
+        return true
+      },
+      setDraft(text) {
+        commitState(makeEditorState(text), new Set(['history-merge']), false)
+      },
+    }
+
+    const keyboard = {
+      get snapshot() { return { draft: currentState.text, draftRev, phase, occurrences: [] } },
+      editor,
+      submit() {
+        commitState(makeEditorState(''), new Set(['history-merge', DSH_DRAFT_SUBMITTED_TAG]), false)
+        undoStack.length = 0
+        redoStack.length = 0
+      },
+    }
+
+    const renderUndoSession = () => slotEntry.component({
+      sessionId: 'sess-undo',
+      useInput: (sel) => sel(keyboard.snapshot),
+      inputActions,
+      keyboard,
+    })
+
+    renderUndoSession()
+
+    // Paste a large block -> creates 【字段1】 card
+    const longBody = `UNDO_BODY_${'Z'.repeat(60)}`
+    fakeDoc.dispatch('paste', {
+      target: inputEl,
+      clipboardData: { files: [], getData: () => longBody },
+      preventDefault() {},
+      stopPropagation() {},
+      stopImmediatePropagation() {},
+    })
+    await new Promise((r) => setTimeout(r, 15))
+    assert.equal(currentState.text, 'prefix 【字段1】 ')
+    assert.equal(bridge.snapshot('sess-undo').length, 1)
+    const file1 = bridge.snapshot('sess-undo')[0].filePath
+
+    // Click card -> click Expand to Draft
+    const cardNode = renderUndoSession().props.accessory.children[0][0]
+    cardNode.props.onClick()
+    const expandBtn = appended[0].children[0].children[3].children[1].children[0]
+    expandBtn.dispatch('click')
+    assert.equal(currentState.text, `prefix ${longBody} `)
+    assert.equal(bridge.snapshot('sess-undo').length, 0, 'card hidden after expand')
+    assert.equal(deletedPaths.length, 0, 'temp file must be deferred while undoable')
+    assert.equal(bridge.isFileActive(file1), true, 'deferred temp file must remain protected as active')
+    assert.ok(editorFocusCount >= 1, 'composer editor must regain focus so immediate Ctrl+Z works')
+
+    // Paste another large block while 【字段1】 is still undoable -> must allocate 【字段2】 (no fieldIndex collision!)
+    const longBody2 = `SECOND_BODY_${'Y'.repeat(60)}`
+    fakeDoc.dispatch('paste', {
+      target: inputEl,
+      clipboardData: { files: [], getData: () => longBody2 },
+      preventDefault() {},
+      stopPropagation() {},
+      stopImmediatePropagation() {},
+    })
+    await new Promise((r) => setTimeout(r, 15))
+    assert.equal(bridge.snapshot('sess-undo').length, 1)
+    assert.equal(bridge.snapshot('sess-undo')[0].fieldIndex, 2)
+
+    // Undo the 2nd paste, then undo the 1st expand -> card 1 revives cleanly!
+    assert.equal(editor.undo(), true)
+    assert.equal(currentState.text, `prefix ${longBody} `)
+    assert.equal(bridge.snapshot('sess-undo').length, 1, 'card 1 still hidden until its expand step is undone')
+    assert.equal(editor.undo(), true)
+    assert.equal(currentState.text, 'prefix 【字段1】 ')
+    assert.deepEqual(bridge.snapshot('sess-undo').map((c) => c.fieldIndex), [1, 2], 'card 1 revives in fieldIndex order')
+
+    // Redo -> card 1 re-hides cleanly, temp file still preserved
+    assert.equal(editor.redo(), true)
+    assert.equal(currentState.text, `prefix ${longBody} `)
+    assert.deepEqual(bridge.snapshot('sess-undo').map((c) => c.fieldIndex), [2])
+    assert.equal(deletedPaths.length, 0)
+
+    // Undo -> card 1 revives; then make a non-historic edit -> redo is invalidated, card 1 stays live
+    assert.equal(editor.undo(), true)
+    assert.deepEqual(bridge.snapshot('sess-undo').map((c) => c.fieldIndex), [1, 2])
+    commitState(makeEditorState('prefix 【字段1】 edited'), new Set(), true)
+    assert.deepEqual(bridge.snapshot('sess-undo').map((c) => c.fieldIndex), [1, 2])
+
+    // Expand card 1 again, remove card 2, then submit (0 active cards left!) -> dsh-draft-submitted flushes & deletes deferred file1!
+    const card1Again = renderUndoSession().props.accessory.children[0][0]
+    card1Again.props.onClick()
+    appended[0].children[0].children[3].children[1].children[0].dispatch('click')
+    assert.equal(currentState.text, `prefix ${longBody} edited`)
+    assert.equal(deletedPaths.includes(file1), false)
+    // Remove card 2 via its × button
+    const card2CloseBtn = renderUndoSession().props.accessory.children[0][0].children[2]
+    card2CloseBtn.props.onClick({ stopPropagation() {} })
+    assert.equal(bridge.snapshot('sess-undo').length, 0)
+    // Now submit with 0 active cards -> editor fires dsh-draft-submitted -> deferred file1 gets deleted!
+    renderUndoSession().props.keyboard.submit('queue', 'enter')
+    assert.equal(deletedPaths.includes(file1), true, 'dsh-draft-submitted must flush and delete deferred expanded temp file')
+    assert.equal(bridge.isFileActive(file1), false)
+
+    // 4. Legacy host (no editor, no state store) must NOT lock subsequent submits after finalizeSubmit
+    const legacyCardEl = makeEl('div')
+    legacyCardEl.setAttribute('data-composer-session', 'sess-legacy')
+    const legacyInputEl = makeEl('div')
+    legacyInputEl.setAttribute('data-composer-input', '1')
+    legacyCardEl.appendChild(legacyInputEl)
+    let legacyDraft = ''
+    const legacySubmitted = []
+    const legacyKb = {
+      get snapshot() { return { draft: legacyDraft } },
+      submit() { legacySubmitted.push(legacyDraft) },
+    }
+    const legacyActions = {
+      setDraft(next) { legacyDraft = next },
+    }
+    const renderLegacy = () => slotEntry.component({
+      sessionId: 'sess-legacy',
+      useInput: (sel) => sel({ draft: legacyDraft }),
+      inputActions: legacyActions,
+      keyboard: legacyKb,
+    })
+    renderLegacy()
+    fakeDoc.dispatch('paste', {
+      target: legacyInputEl,
+      clipboardData: { files: [], getData: () => `LEGACY_${'L'.repeat(60)}` },
+      preventDefault() {},
+      stopPropagation() {},
+      stopImmediatePropagation() {},
+    })
+    await new Promise((r) => setTimeout(r, 15))
+    assert.equal(bridge.snapshot('sess-legacy').length, 1)
+    const wrappedLegacy = renderLegacy().props.keyboard
+    wrappedLegacy.submit('queue', 'enter')
+    assert.equal(legacySubmitted.length, 1)
+    // Second submit on legacy host must NOT be skipped/locked by an unsettled legacy tracker!
+    wrappedLegacy.submit('queue', 'enter')
+    assert.equal(legacySubmitted.length, 2, 'legacy host must not lock subsequent submits')
+
+    disposePaste()
+    pasteStore.dispose()
+  } finally {
+    globalThis.document = origDoc
+    globalThis.window = origWin
+    globalThis.React = origReact
+    globalThis.fetch = origFetch
+  }
 })
 
 test('prompt-presets defaults OFF, supports custom CRUD/pin/filter, and registers conversation.input.left when enabled', () => {

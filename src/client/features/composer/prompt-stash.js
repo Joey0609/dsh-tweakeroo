@@ -31,18 +31,58 @@ import { useLocaleRevision } from '../../core/i18n.js'
 const PROMPT_STASH_PREFIX = 'dsh.tweakeroo.promptStash.v1:'
 const PROMPT_STASH_LIMIT = 10
 
-// setDraft removes attachment metadata. Paste Dock also clears its in-memory
-// entries when a nonempty draft becomes empty, so never stash its tokens.
-export function promptStashBlock(input) {
+function normalizePasteEntries(raw) {
+  if (raw === undefined) return undefined
+  if (!Array.isArray(raw)) return null
+  const out = []
+  for (const item of raw) {
+    if (
+      !item || typeof item !== 'object' ||
+      typeof item.filePath !== 'string' || item.filePath.trim() === '' ||
+      typeof item.badge !== 'string' || item.badge === '' ||
+      !Number.isInteger(item.fieldIndex) || item.fieldIndex <= 0
+    ) {
+      return null
+    }
+    out.push({
+      id: typeof item.id === 'string' && item.id ? item.id : `paste-${item.fieldIndex}`,
+      fieldIndex: item.fieldIndex,
+      badge: item.badge,
+      filePath: item.filePath,
+      relPath: typeof item.relPath === 'string' && item.relPath ? item.relPath : item.filePath,
+      filename: typeof item.filename === 'string' ? item.filename : '',
+      ext: typeof item.ext === 'string' ? item.ext : 'txt',
+      title: typeof item.title === 'string' ? item.title : '',
+      chars: typeof item.chars === 'number' && Number.isFinite(item.chars) ? item.chars : 0,
+      lines: typeof item.lines === 'number' && Number.isFinite(item.lines) ? item.lines : 0,
+      preview: typeof item.preview === 'string' ? item.preview : '',
+    })
+  }
+  return out.length > 0 ? out : undefined
+}
+
+function pasteEntriesSignature(pasteEntries) {
+  if (!Array.isArray(pasteEntries) || pasteEntries.length === 0) return ''
+  return pasteEntries.map(e => `${e.fieldIndex}:${e.filePath}`).join('|')
+}
+
+function draftSignature(text, pasteEntries) {
+  return `${text}\u0000${pasteEntriesSignature(pasteEntries)}`
+}
+
+// setDraft removes native attachment metadata (images / @file reference chips),
+// so native attachments remain blocked. Paste Dock cards are serialized via
+// lightweight file metadata and restored back to cards through pasteBridge.
+export function promptStashBlock(input, options = {}) {
+  const pasteCount = typeof options?.pasteCount === 'number' ? options.pasteCount : 0
   if (input?.phase !== 'plain' || typeof input.draft !== 'string') return 'busy'
-  if (input.attachmentIds?.length || input.occurrences?.length || input.attachments?.length ||
-      /【字段\d+】|\[paste: [^\n]+\(\d+L\)\]/.test(input.draft)) return 'rich'
-  if (input.draft && !input.draft.trim()) return 'empty'
+  if (input.attachmentIds?.length || input.occurrences?.length || input.attachments?.length) return 'rich'
+  if (pasteCount === 0 && input.draft && !input.draft.trim()) return 'empty'
   return null
 }
 
 // Isolate each session in browser storage, never in the Host-synced settings.
-export function createPromptStash(win) {
+export function createPromptStash(win, pasteBridge = null) {
   const listeners = new Set()
   const rotation = new Map()
   const cards = new Map()
@@ -59,9 +99,16 @@ export function createPromptStash(win) {
   }
   function parse(raw) {
     const list = raw === null ? [] : JSON.parse(raw)
-    if (!Array.isArray(list) || list.some(item => !item || typeof item.id !== 'string' ||
-        typeof item.text !== 'string' || !item.text.trim() || !Number.isFinite(item.createdAt))) {
-      throw new Error('Invalid prompt stash')
+    if (!Array.isArray(list)) throw new Error('Invalid prompt stash')
+    for (const item of list) {
+      if (!item || typeof item.id !== 'string' || typeof item.text !== 'string' || !Number.isFinite(item.createdAt)) {
+        throw new Error('Invalid prompt stash')
+      }
+      const pasteEntries = normalizePasteEntries(item.pasteEntries)
+      if (pasteEntries === null) throw new Error('Invalid prompt stash')
+      if (!item.text.trim() && !(pasteEntries && pasteEntries.length > 0)) {
+        throw new Error('Invalid prompt stash')
+      }
     }
     return list
   }
@@ -72,6 +119,53 @@ export function createPromptStash(win) {
     else win.localStorage.removeItem(key)
     return raw
   }
+  function collectAllStashedPaths() {
+    const paths = new Set()
+    try {
+      const len = win.localStorage?.length
+      if (typeof len === 'number' && typeof win.localStorage.key === 'function') {
+        for (let i = 0; i < len; i++) {
+          const key = win.localStorage.key(i)
+          if (!key || !key.startsWith(PROMPT_STASH_PREFIX)) continue
+          const raw = win.localStorage.getItem(key)
+          if (!raw) continue
+          try {
+            const parsed = JSON.parse(raw)
+            if (!Array.isArray(parsed)) continue
+            for (const entry of parsed) {
+              if (!Array.isArray(entry?.pasteEntries)) continue
+              for (const p of entry.pasteEntries) {
+                if (p?.filePath) paths.add(p.filePath)
+              }
+            }
+          } catch { /* ignore unrelated malformed keys */ }
+        }
+      }
+    } catch { /* ignore */ }
+    return paths
+  }
+  const unregisterStashRefChecker = pasteBridge?.registerStashRefChecker?.(
+    (filePath) => Boolean(filePath) && collectAllStashedPaths().has(filePath),
+  )
+  function collectUnusedPasteFiles(removedEntries, keepEntries) {
+    if (!pasteBridge || typeof pasteBridge.deleteFiles !== 'function') return []
+    const removedPaths = new Set()
+    for (const entry of removedEntries) {
+      if (!Array.isArray(entry?.pasteEntries)) continue
+      for (const p of entry.pasteEntries) {
+        if (p?.filePath) removedPaths.add(p.filePath)
+      }
+    }
+    if (removedPaths.size === 0) return []
+    const keepPaths = collectAllStashedPaths()
+    for (const entry of keepEntries) {
+      if (!Array.isArray(entry?.pasteEntries)) continue
+      for (const p of entry.pasteEntries) {
+        if (p?.filePath) keepPaths.add(p.filePath)
+      }
+    }
+    return [...removedPaths].filter(fp => !keepPaths.has(fp) && !pasteBridge.isFileActive?.(fp))
+  }
   function run(sessionId, command, input, actions, targetId) {
     if (!sessionId) return false
     let failure = 'storage'
@@ -79,37 +173,55 @@ export function createPromptStash(win) {
       let snapshot = readRaw(sessionId)
       const entries = parse(snapshot)
       if (command === 'clear' || command === 'delete') {
-        write(sessionId, command === 'clear' ? [] : entries.filter(item => item.id !== targetId))
+        const committed = command === 'clear' ? [] : entries.filter(item => item.id !== targetId)
+        const removed = command === 'clear' ? entries : entries.filter(item => item.id === targetId)
+        write(sessionId, committed)
         rotation.delete(sessionId)
+        const unused = collectUnusedPasteFiles(removed, committed)
+        if (unused.length > 0) pasteBridge?.deleteFiles?.(unused)
         return notify(sessionId)
       }
-      const blocked = promptStashBlock(input)
+      const currentPasteEntries = normalizePasteEntries(pasteBridge?.snapshot?.(sessionId)) || []
+      const blocked = promptStashBlock(input, { pasteCount: currentPasteEntries.length })
       if (blocked) return notify(sessionId, blocked)
-      // A user can remove the text marker while its Paste Dock card is still live.
-      if (cards.get(sessionId)?.querySelector?.('[data-dsh-tweakeroo-paste-dock="1"]')) {
+      // Standalone safety fallback when no pasteBridge is connected: block if a DOM paste card is live.
+      if (!pasteBridge && cards.get(sessionId)?.querySelector?.('[data-dsh-tweakeroo-paste-dock="1"]')) {
         return notify(sessionId, 'rich')
       }
       const draft = input.draft
-      const rotate = command === 'shortcut' && entries.length && rotation.get(sessionId) === draft
-      if (command === 'shortcut') command = !draft || rotate ? 'restore' : 'stash'
+      const hasCurrentContent = Boolean(draft.trim()) || currentPasteEntries.length > 0
+      const currentSig = draftSignature(draft, currentPasteEntries)
+      const rotate = command === 'shortcut' && entries.length && rotation.get(sessionId) === currentSig
+      if (command === 'shortcut') command = !hasCurrentContent || rotate ? 'restore' : 'stash'
       const target = targetId === undefined ? entries[0] : entries.find(item => item.id === targetId)
-      if (command === 'stash' && !draft) return false
+      if (command === 'stash' && !hasCurrentContent) return false
       if (command !== 'stash' && !target) return notify(sessionId, 'missing')
-      if (command === 'restore' && draft && !rotate) return false // require explicit swap
+      if (command === 'restore' && hasCurrentContent && !rotate) return false // require explicit swap
+      const targetPasteEntries = Array.isArray(target?.pasteEntries) ? target.pasteEntries : []
+      if (command !== 'stash' && targetPasteEntries.length > 0 && (!pasteBridge || !pasteBridge.isEnabled?.())) {
+        return notify(sessionId, 'pasteDisabled')
+      }
       if (typeof actions?.setDraft !== 'function') return notify(sessionId, 'editor')
       let staged = entries
       let current
-      if (draft) {
+      if (hasCurrentContent) {
         // Only reuse an unfinished copy, never an intentionally repeated draft
         // or the entry that will be removed by a swap.
         const previous = rotate ? entries.at(-1) : entries[0]
-        if (previous?.pending === true && previous.text === draft &&
+        if (previous?.pending === true &&
+            draftSignature(previous.text, previous.pasteEntries) === currentSig &&
             (command === 'stash' || previous !== target)) {
           current = previous
         } else {
           const createdAt = Date.now()
           const id = win.crypto?.randomUUID?.() ?? `${createdAt}-${Math.random().toString(36).slice(2)}`
-          current = { id, text: draft, createdAt, pending: true }
+          current = {
+            id,
+            text: draft,
+            createdAt,
+            pending: true,
+            ...(currentPasteEntries.length > 0 ? { pasteEntries: currentPasteEntries } : {}),
+          }
           staged = rotate ? [...entries, current] : [current, ...entries]
           // Persist every draft before setDraft can clear the editor or throw.
           snapshot = write(sessionId, staged)
@@ -118,6 +230,23 @@ export function createPromptStash(win) {
       failure = 'editor'
       if (actions.setDraft(command === 'stash' ? '' : target.text) === false) return notify(sessionId, failure)
       rotation.delete(sessionId)
+      let committedDone = false
+      let missingDetected = false
+      if (pasteBridge && typeof pasteBridge.replaceEntries === 'function') {
+        if (command === 'stash') {
+          if (currentPasteEntries.length > 0) {
+            pasteBridge.replaceEntries(sessionId, [])
+          }
+        } else if (targetPasteEntries.length > 0 || currentPasteEntries.length > 0) {
+          pasteBridge.replaceEntries(sessionId, targetPasteEntries, {
+            onMissingFiles: () => {
+              missingDetected = true
+              rotation.delete(sessionId)
+              if (committedDone) notify(sessionId, 'pasteMissing')
+            },
+          })
+        }
+      }
       // Only evict or consume entries after success, and never replace a list
       // changed by another editor during setDraft with our stale snapshot.
       failure = 'duplicate'
@@ -126,8 +255,20 @@ export function createPromptStash(win) {
       const committed = command === 'stash'
         ? staged.slice(0, PROMPT_STASH_LIMIT)
         : staged.filter(item => item.id !== target.id)
+      const evicted = command === 'stash' ? staged.slice(PROMPT_STASH_LIMIT) : []
       write(sessionId, committed)
-      if (command !== 'stash' && committed.length) rotation.set(sessionId, target.text)
+      committedDone = true
+      if (evicted.length > 0) {
+        const unused = collectUnusedPasteFiles(evicted, committed)
+        if (unused.length > 0) pasteBridge?.deleteFiles?.(unused)
+      }
+      if (command !== 'stash' && committed.length && !missingDetected) {
+        rotation.set(sessionId, draftSignature(target.text, targetPasteEntries))
+      }
+      if (missingDetected) {
+        notify(sessionId, 'pasteMissing')
+        return true
+      }
       return notify(sessionId)
     } catch {
       // Never clear on a failed storage write, or remove an unrestored draft.
@@ -160,6 +301,7 @@ export function createPromptStash(win) {
     dismiss: () => notify(),
     dispose() {
       win?.removeEventListener?.('storage', onStorage)
+      unregisterStashRefChecker?.()
       cards.clear()
       rotation.clear()
       listeners.clear()
@@ -173,18 +315,26 @@ const PROMPT_STASH_LABELS = {
   zh: {
     stash: '暂存草稿', restore: '恢复草稿', title: '暂存箱', remove: '删除', clear: '清空',
     confirm: '确认清空', swap: '暂存当前并恢复', cancel: '取消', close: '关闭',
-    busy: '输入框暂不可用', empty: '没有可暂存的文字', rich: '仅支持无附件、文件引用和粘贴卡片的纯文本',
+    busy: '输入框暂不可用', empty: '没有可暂存的文字', rich: '仅支持无原生附件与文件引用的草稿',
     storage: '无法读写本地暂存箱', editor: '输入框更新失败，暂存副本已保留',
     duplicate: '输入框已更新，暂存箱清理失败，草稿副本已保留', missing: '该草稿已移除',
     changed: '输入框已更新，暂存箱内容有变动，请核对草稿。',
+    pasteDisabled: '请先开启「大段粘贴转附件」以恢复包含粘贴卡片的草稿',
+    pasteMissing: '草稿已恢复，但部分粘贴临时文件已不存在，已跳过失效卡片',
+    pasteTag: n => `${n} 个粘贴`,
+    pasteOnlyFallback: '粘贴片段',
   },
   en: {
     stash: 'Stash draft', restore: 'Restore draft', title: 'Stash', remove: 'Delete', clear: 'Clear',
     confirm: 'Confirm clear', swap: 'Stash current and restore', cancel: 'Cancel', close: 'Close',
-    busy: 'Composer unavailable', empty: 'No text to stash', rich: 'Plain text only, without attachments, file references or paste cards',
+    busy: 'Composer unavailable', empty: 'No text to stash', rich: 'Plain text and paste cards only, without native attachments or file references',
     storage: 'Cannot access local stash', editor: 'Editor update failed. Stashed copy retained.',
     duplicate: 'Editor updated, but stash cleanup failed. Draft copies retained.', missing: 'Draft already removed',
     changed: 'Editor updated. The stash changed during the update. Check your drafts.',
+    pasteDisabled: 'Enable Paste Dock to restore a draft containing pasted cards',
+    pasteMissing: 'Draft restored, but some pasted temp files were missing and skipped',
+    pasteTag: n => `${n} paste${n === 1 ? '' : 's'}`,
+    pasteOnlyFallback: 'Pasted snippet',
   },
 }
 
@@ -210,6 +360,7 @@ const PROMPT_STASH_CSS = `
 .tk-stash-row .tk-stash-entry {gap:10px;padding:3px 8px;position:relative}
 .tk-stash-entry time {flex:none;width:min(30%,60px);font-size:12px;color:var(--dsw-alias-label-secondary,inherit);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tk-stash-entry span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tk-stash-paste-tag {flex:none;font-size:11px;line-height:16px;padding:1px 6px;border-radius:999px;background:var(--dsw-specific-selector,rgba(128,128,128,.18));color:var(--dsw-alias-label-secondary,inherit)}
 .tk-stash-list .tk-stash-row:first-child .tk-stash-entry:before {content:'';position:absolute;left:0;top:50%;transform:translateY(-50%);height:16px;width:2px;border-radius:2px;background:var(--ds-accent-primary,#78a6ff)}
 .tk-stash-list {border-top:1px solid var(--edge);padding-block:2px}
 .tk-stash-list .tk-stash-row {padding-block:1px}
@@ -219,13 +370,19 @@ const PROMPT_STASH_CSS = `
 @media (pointer:coarse) { .tk-stash button { min-height:44px; } .tk-stash-row .tk-stash-icon {width:44px} }
 @media (prefers-reduced-motion:reduce) { .tk-stash-list { animation:none; } .tk-stash button { transition:none; } }`
 
-function PromptStashCell({ sessionId, inputActions, useInput, controller, locale, dock }) {
+function PromptStashCell({ sessionId, inputActions, useInput, controller, locale, dock, pasteBridge }) {
   const h = React.createElement
   const input = useInput(state => state)
   useLocaleRevision(React)
   const lang = locale?.getSnapshot?.()
   const text = PROMPT_STASH_LABELS[/^en/i.test(lang?.locale ?? lang?.active ?? lang?.language) ? 'en' : 'zh']
   const revision = React.useSyncExternalStore(controller.subscribe, controller.snapshot)
+  React.useSyncExternalStore(
+    callback => (pasteBridge?.subscribe ? pasteBridge.subscribe(callback) : () => {}),
+    () => (pasteBridge?.snapshot ? `${pasteBridge.isEnabled?.() ? '1' : '0'}:${pasteEntriesSignature(pasteBridge.snapshot(sessionId))}` : ''),
+  )
+  const currentPasteEntries = pasteBridge?.snapshot ? pasteBridge.snapshot(sessionId) : []
+  const currentPasteCount = currentPasteEntries.length
   const [open, setOpen] = React.useState(true)
   const { entries, entryCount, error } = React.useMemo(() => {
     const { entries, error } = controller.view(sessionId)
@@ -250,7 +407,8 @@ function PromptStashCell({ sessionId, inputActions, useInput, controller, locale
   }
   const [pending, setPending] = React.useState(null)
   const ref = React.useRef(null)
-  const blocked = promptStashBlock(input)
+  const blocked = promptStashBlock(input, { pasteCount: currentPasteCount })
+  const hasCurrentContent = Boolean(input?.draft?.trim?.()) || currentPasteCount > 0
   const execute = (command, id) => {
     setPending(null)
     return controller.run(sessionId, command, input, inputActions, id)
@@ -268,23 +426,23 @@ function PromptStashCell({ sessionId, inputActions, useInput, controller, locale
     const listener = event => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.shiftKey || event.altKey ||
           !(event.ctrlKey || event.metaKey) || event.key?.toLowerCase() !== 's' ||
-          !event.target?.closest?.('[contenteditable="true"]') || (!input?.draft && !entryCount)) return
+          !event.target?.closest?.('[contenteditable="true"]') || (!hasCurrentContent && !entryCount)) return
       event.preventDefault()
       event.stopPropagation()
       if (!event.repeat) controller.run(sessionId, 'shortcut', input, inputActions)
     }
     card.addEventListener('keydown', listener, true)
     return () => card.removeEventListener('keydown', listener, true)
-  }, [controller, dock, input, inputActions, sessionId, entryCount])
+  }, [controller, dock, input, inputActions, sessionId, entryCount, hasCurrentContent])
   const button = (label, onClick, props = {}) => h('button', { type: 'button', onClick, ...props }, label)
   const icon = path => h('svg', { width:16, height:16, viewBox:'0 0 24 24', fill:'none', stroke:'currentColor', strokeWidth:1.6, strokeLinecap:'round', strokeLinejoin:'round', 'aria-hidden':true }, h('path', { d:path }))
   const box = icon(stashArchivePath)
   if (!dock) {
-    const label = blocked ? text[blocked] : input.draft ? text.stash : entryCount ? text.restore : text.empty
+    const label = blocked ? text[blocked] : hasCurrentContent ? text.stash : entryCount ? text.restore : text.empty
     return h('span', { ref, className: 'tk-stash' }, h('style', null, PROMPT_STASH_CSS),
-      button(h(React.Fragment, null, box, !input.draft && entryCount ? (en ? 'Restore' : '恢复') : (en ? 'Stash' : '暂存')),
-      () => execute(input.draft ? 'stash' : 'restore'), {
-        className: 'tk-stash-action', 'aria-label': label, title: `${label} (Ctrl/Cmd+S)`, disabled: !!blocked || (!input.draft && !entryCount),
+      button(h(React.Fragment, null, box, !hasCurrentContent && entryCount ? (en ? 'Restore' : '恢复') : (en ? 'Stash' : '暂存')),
+      () => execute(hasCurrentContent ? 'stash' : 'restore'), {
+        className: 'tk-stash-action', 'aria-label': label, title: `${label} (Ctrl/Cmd+S)`, disabled: !!blocked || (!hasCurrentContent && !entryCount),
       }))
   }
   if (!entryCount && !error) return null
@@ -299,17 +457,38 @@ function PromptStashCell({ sessionId, inputActions, useInput, controller, locale
       button(icon(open ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'), toggle, {className:'tk-stash-icon', 'aria-label':count, 'aria-expanded':open})),
     entries?.length > 0 && h('div', { className: 'tk-stash-list' },
       pending === 'clear' && h('div', { className: 'tk-stash-row' }, button(text.confirm, () => execute('clear')), button(text.cancel, () => setPending(null))),
-      entries.map(entry => h('div', { key: entry.id, className: 'tk-stash-row' },
-        button(h(React.Fragment, null, h('time', {title:new Date(entry.createdAt).toLocaleString()}, age(entry.createdAt)), h('span', null, entry.text)), () => input.draft ? setPending(entry.id) : execute('restore', entry.id), {
-          className: 'tk-stash-grow tk-stash-entry', title: blocked ? text[blocked] : entry.text, disabled: !!blocked,
-          'aria-label': `${text.restore}: ${entry.text}`,
-        }),
-        pending === entry.id ? h(React.Fragment, null,
-          button(text.swap, () => execute('swap', entry.id), { disabled: !!blocked }), button(text.cancel, () => setPending(null)))
-          : button(icon(stashTrashPath), () => execute('delete', entry.id), { className:'tk-stash-icon', title:text.remove, 'aria-label': `${text.remove}: ${entry.text}` }))))))
+      entries.map(entry => {
+        const pasteCount = Array.isArray(entry.pasteEntries) ? entry.pasteEntries.length : 0
+        const displayText = entry.text.trim()
+          ? entry.text
+          : (entry.pasteEntries?.[0]?.title || entry.pasteEntries?.[0]?.filename || text.pasteOnlyFallback)
+        const hoverTitle = blocked
+          ? text[blocked]
+          : (pasteCount > 0 ? `${displayText} (${text.pasteTag(pasteCount)})` : displayText)
+        return h('div', { key: entry.id, className: 'tk-stash-row' },
+          button(
+            h(
+              React.Fragment,
+              null,
+              h('time', { title: new Date(entry.createdAt).toLocaleString() }, age(entry.createdAt)),
+              h('span', null, displayText),
+              pasteCount > 0 && h('span', { className: 'tk-stash-paste-tag' }, text.pasteTag(pasteCount)),
+            ),
+            () => (hasCurrentContent ? setPending(entry.id) : execute('restore', entry.id)),
+            {
+              className: 'tk-stash-grow tk-stash-entry',
+              title: hoverTitle,
+              disabled: !!blocked,
+              'aria-label': `${text.restore}: ${displayText}`,
+            },
+          ),
+          pending === entry.id ? h(React.Fragment, null,
+            button(text.swap, () => execute('swap', entry.id), { disabled: !!blocked }), button(text.cancel, () => setPending(null)))
+            : button(icon(stashTrashPath), () => execute('delete', entry.id), { className:'tk-stash-icon', title:text.remove, 'aria-label': `${text.remove}: ${displayText}` }))
+      }))))
 }
 
-export function installPromptStash(ctx, settingsStore) {
+export function installPromptStash(ctx, settingsStore, pasteBridge = null) {
   const slots = serviceOf(ctx, 'slots')
   if (!slots?.register || !settingsStore) return () => {}
   const locale = serviceOf(ctx, 'locale')
@@ -321,7 +500,7 @@ export function installPromptStash(ctx, settingsStore) {
       return
     }
     if (release) return
-    const controller = createPromptStash(globalThis.window)
+    const controller = createPromptStash(globalThis.window, pasteBridge)
     const disposers = [controller.dispose]
     release = () => { for (const dispose of disposers.splice(0).reverse()) dispose?.() }
     try {
@@ -329,7 +508,7 @@ export function installPromptStash(ctx, settingsStore) {
         const name = dock ? 'conversation.input.dock' : 'conversation.input.left'
         const register = () => slots.register({ name, id: 'tweakeroo-prompt-stash', order: dock ? 30 : 20 },
           props => props.sessionId && props.useInput && props.inputActions?.setDraft
-            ? React.createElement(PromptStashCell, { ...props, key: props.sessionId, controller, locale, dock }) : null)
+            ? React.createElement(PromptStashCell, { ...props, key: props.sessionId, controller, locale, dock, pasteBridge }) : null)
         disposers.push(slots.inject ? slots.inject(name, register) : register())
       }
     } catch (error) {

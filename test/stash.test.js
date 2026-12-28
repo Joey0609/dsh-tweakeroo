@@ -252,12 +252,12 @@ test('stash: rotating drafts is scoped to the mounted editor and leaves saved en
   controller.dispose()
 })
 
-test('stash: busy composer, whitespace, attachments, file references and Paste Dock block both directions', () => {
+test('stash: busy composer, whitespace without paste cards, attachments and file references block both directions', () => {
   const { input, run, entries, controller } = fixture()
   input.draft = 'safe'
   run('stash')
   for (const patch of [{ phase: 'edit' }, { draft: ' ' }, { attachmentIds: ['image'] }, { occurrences: [{}] },
-    { attachments: [{}] }, { draft: 'before【字段12】after' }, { draft: '[paste: log.txt (90L)]' }]) {
+    { attachments: [{}] }]) {
     const state = { ...input, ...patch }
     assert.ok(promptStashBlock(state))
     for (const cmd of ['stash', 'swap', 'restore', 'shortcut']) {
@@ -267,9 +267,13 @@ test('stash: busy composer, whitespace, attachments, file references and Paste D
       assert.equal(entries()[0].text, 'safe')
     }
   }
+  // Paste Dock tokens are now allowed in plain text drafts
+  assert.equal(promptStashBlock({ phase: 'plain', draft: 'before【字段12】after' }), null)
+  // Empty/whitespace draft with active paste cards is also allowed
+  assert.equal(promptStashBlock({ phase: 'plain', draft: '' }, { pasteCount: 1 }), null)
 })
 
-test('stash: a remaining Paste Dock card blocks stash after its inline marker is removed', () => {
+test('stash: standalone fallback without pasteBridge still blocks when a DOM Paste Dock card is live', () => {
   const { controller, input, run } = fixture()
   const unbind = controller.bindCard('a', { querySelector: selector => selector.includes('paste-dock') })
   input.draft = 'keep'
@@ -277,6 +281,144 @@ test('stash: a remaining Paste Dock card blocks stash after its inline marker is
   assert.equal(input.draft, 'keep')
   unbind()
   assert.equal(run('stash'), true)
+})
+
+test('stash: supports stashing, restoring, swapping, rotating, and cleaning up Paste Dock cards via bridge', () => {
+  const storage = new Map()
+  const win = new EventTarget()
+  win.localStorage = {
+    get length() { return storage.size },
+    key: i => [...storage.keys()][i] ?? null,
+    getItem: key => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+    removeItem: key => storage.delete(key),
+  }
+
+  let pasteEnabled = true
+  const activeCards = new Map()
+  const deletedFiles = []
+  let lastRestoreOptions = null
+  const stashRefCheckers = new Set()
+  const pasteBridge = {
+    isEnabled: () => pasteEnabled,
+    snapshot: (sessionId) => activeCards.get(sessionId) || [],
+    replaceEntries(sessionId, list, options) {
+      lastRestoreOptions = options || null
+      if (!list || list.length === 0) activeCards.delete(sessionId)
+      else activeCards.set(sessionId, list.slice())
+      return true
+    },
+    registerStashRefChecker(fn) {
+      stashRefCheckers.add(fn)
+      return () => stashRefCheckers.delete(fn)
+    },
+    isFileReferencedInStash(fp) {
+      for (const fn of stashRefCheckers) {
+        if (fn(fp)) return true
+      }
+      return false
+    },
+    isFileActive(fp) {
+      for (const list of activeCards.values()) {
+        if (list.some(item => item.filePath === fp)) return true
+      }
+      return false
+    },
+    deleteFiles(paths) { deletedFiles.push(...paths) },
+  }
+
+  const controller = createPromptStash(win, pasteBridge)
+  const input = { draft: '', phase: 'plain', attachmentIds: [], occurrences: [] }
+  const actions = { setDraft: text => { input.draft = text } }
+  const card1 = { id: 'c1', fieldIndex: 1, badge: '【字段1】', filePath: 'C:\\paste\\p1.txt', filename: 'p1.txt', ext: 'txt', title: '片段一', chars: 900, lines: 20, preview: '片段一' }
+  const card2 = { id: 'c2', fieldIndex: 2, badge: '【字段2】', filePath: 'C:\\paste\\p2.txt', filename: 'p2.txt', ext: 'txt', title: '片段二', chars: 1200, lines: 30, preview: '片段二' }
+
+  // 1. Stash draft + paste card -> saves lightweight metadata, clears active cards without deleting temp files
+  input.draft = '请分析 【字段1】'
+  activeCards.set('a', [card1])
+  assert.equal(controller.run('a', 'stash', input, actions), true)
+  assert.equal(input.draft, '')
+  assert.deepEqual(activeCards.get('a') || [], [])
+  assert.deepEqual(deletedFiles, [])
+  assert.equal(pasteBridge.isFileReferencedInStash(card1.filePath), true)
+  assert.equal(controller.view('a').entries.length, 1)
+  assert.equal(controller.view('a').entries[0].pasteEntries.length, 1)
+  assert.equal(controller.view('a').entries[0].pasteEntries[0].filePath, card1.filePath)
+
+  // 2. Stash card-only draft (empty composer text, only paste card)
+  input.draft = ''
+  activeCards.set('a', [card2])
+  assert.equal(controller.run('a', 'stash', input, actions), true)
+  assert.equal(controller.view('a').entries.length, 2)
+  assert.equal(controller.view('a').entries[0].text, '')
+  assert.equal(controller.view('a').entries[0].pasteEntries[0].filePath, card2.filePath)
+
+  // 3. Refuses restore when Paste Dock is disabled
+  pasteEnabled = false
+  assert.equal(controller.run('a', 'restore', input, actions), false)
+  assert.equal(controller.view('a').error, 'pasteDisabled')
+  assert.equal(controller.view('a').entries.length, 2)
+  pasteEnabled = true
+
+  // 4. Shortcut restores top card-only entry and then rotates to draft+card1 cleanly
+  assert.equal(controller.run('a', 'shortcut', input, actions), true)
+  assert.equal(input.draft, '')
+  assert.deepEqual(activeCards.get('a').map(c => c.filePath), [card2.filePath])
+
+  assert.equal(controller.run('a', 'shortcut', input, actions), true)
+  assert.equal(input.draft, '请分析 【字段1】')
+  assert.deepEqual(activeCards.get('a').map(c => c.filePath), [card1.filePath])
+
+  // Missing temp file callback surfaces pasteMissing notice and clears rotation
+  lastRestoreOptions?.onMissingFiles?.([card1.filePath])
+  assert.equal(controller.view('a').error, 'pasteMissing')
+
+  // Synchronous onMissingFiles during restore refreshes subscribers AFTER write and preserves pasteMissing notice
+  let syncNotifyCount = 0
+  let syncNotifySnapshot = null
+  const unsubSyncCheck = controller.subscribe(() => {
+    syncNotifyCount += 1
+    syncNotifySnapshot = controller.view('a')
+  })
+  const origReplace = pasteBridge.replaceEntries
+  pasteBridge.replaceEntries = (sessionId, list, options) => {
+    origReplace(sessionId, [], options)
+    options?.onMissingFiles?.([card2.filePath])
+    return true
+  }
+  input.draft = ''
+  activeCards.delete('a')
+  assert.equal(controller.run('a', 'restore', input, actions), true)
+  assert.equal(controller.view('a').error, 'pasteMissing')
+  assert.equal(syncNotifyCount, 1, 'synchronous onMissingFiles must fire one post-write UI notification')
+  assert.equal(syncNotifySnapshot.error, 'pasteMissing')
+  assert.equal(syncNotifySnapshot.entries.length, 0, 'notified UI snapshot must reflect committed post-write list')
+  unsubSyncCheck()
+  pasteBridge.replaceEntries = origReplace
+
+  // 5. Deleting a stashed entry cleans up its unused temp file, but never deletes an active card's file
+  input.draft = 're-stash'
+  activeCards.set('a', [card2])
+  assert.equal(controller.run('a', 'stash', input, actions), true)
+  const remaining = controller.view('a').entries
+  assert.equal(remaining.length, 1)
+  assert.equal(remaining[0].pasteEntries[0].filePath, card2.filePath)
+  assert.equal(controller.run('a', 'delete', input, actions, remaining[0].id), true)
+  assert.deepEqual(deletedFiles, [card2.filePath])
+
+  // 6. Capacity eviction (>10) deletes unused temp file of the evicted oldest stash entry
+  const cardOld = { ...card1, id: 'old', filePath: 'C:\\paste\\old.txt' }
+  activeCards.set('a', [cardOld])
+  input.draft = 'oldest'
+  assert.equal(controller.run('a', 'stash', input, actions), true)
+  for (let i = 0; i < 10; i++) {
+    input.draft = `plain-${i}`
+    assert.equal(controller.run('a', 'stash', input, actions), true)
+  }
+  assert.equal(controller.view('a').entries.length, 10)
+  assert.ok(deletedFiles.includes('C:\\paste\\old.txt'))
+  controller.dispose()
+  assert.equal(pasteBridge.isFileReferencedInStash('C:\\paste\\old.txt'), false)
 })
 
 test('stash: nonempty restore requires explicit swap, full-stack swap keeps every other draft', () => {

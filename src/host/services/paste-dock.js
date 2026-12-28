@@ -241,6 +241,9 @@ export function createPasteDockService(dshHome = join(homedir(), '.dsh')) {
     if (typeof text !== 'string') {
       throw new Error('invalid text')
     }
+    if (!existsSync(resolved)) {
+      throw new Error('paste file not found')
+    }
     writeFileSync(resolved, text, 'utf8')
     return {
       filePath: resolved,

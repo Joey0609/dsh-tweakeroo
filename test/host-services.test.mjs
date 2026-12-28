@@ -754,6 +754,100 @@ test('prompt-polish defaults OFF, refines drafts via DSH llm.prepareCall/stream,
   disposeEngine()
   store.dispose()
 
+  // Native Ctrl+Z undoable replacement helpers & Prompt Polish undoable Apply/Undo flow
+  const { estimateDetectLength, replaceDraftUndoable } = loadClientModule()
+  assert.equal(estimateDetectLength({ draft: 'hello world', occurrences: [], phase: 'plain' }), 11)
+  assert.equal(
+    estimateDetectLength({
+      draft: '/goal @src/app.ts fix',
+      phase: 'claimed',
+      claim: { name: 'goal', token: '/goal ' },
+      occurrences: [{ offset: 6, length: 11 }],
+    }),
+    7, // 1 (/goal) + 1 (' ') + 1 (@src/app.ts) + 4 (' fix')
+  )
+  // Refuses busy phase without mutating
+  let mutatedBusy = false
+  assert.equal(
+    replaceDraftUndoable({ setDraft() { mutatedBusy = true } }, { draft: 'a', phase: 'sending' }, 'b'),
+    false,
+  )
+  assert.equal(mutatedBusy, false)
+  // Falls back cleanly to setDraft when insertText returns false (e.g. QuoteNode shortened detectLength)
+  let fallbackVal = ''
+  assert.equal(
+    replaceDraftUndoable(
+      {
+        captureInsertion: () => ({ start: 0, end: 0, draftRev: 2 }),
+        insertText: () => false,
+        setDraft: (t) => { fallbackVal = t },
+      },
+      { draft: '> quoted\n\nhello', draftRev: 2, phase: 'plain', occurrences: [] },
+      'polished',
+    ),
+    true,
+  )
+  assert.equal(fallbackVal, 'polished')
+
+  // Full undoable Polish Apply + Ctrl+Z / Ctrl+Y + Undo button flow
+  const undoStore = createPromptPolishStore()
+  const undoSlotsMap = new Map()
+  const undoSlots = {
+    register: (spec, comp) => {
+      undoSlotsMap.set(spec.name, comp)
+      return () => { undoSlotsMap.delete(spec.name) }
+    },
+    inject: (_name, fn) => fn(),
+  }
+  const disposeUndoPolish = installPromptPolishEngine({ slots: undoSlots }, undoStore, fakeFetch)
+  undoStore.update({ enabled: true })
+  const UndoBtn = undoSlotsMap.get('conversation.input.right')
+  const UndoOverlay = undoSlotsMap.get('conversation.input.overlay')
+
+  let liveText = '密码改为默认随机6位'
+  let liveRev = 4
+  const undoHist = []
+  const redoHist = []
+  let setDraftFallbacks = 0
+  const undoInputActions = {
+    captureInsertion: () => ({ start: liveText.length, end: liveText.length, draftRev: liveRev }),
+    insertText(text, span) {
+      if (span.draftRev !== liveRev || span.start < 0 || span.end > liveText.length) return false
+      undoHist.push(liveText)
+      redoHist.length = 0
+      liveText = liveText.slice(0, span.start) + text + liveText.slice(span.end)
+      liveRev += 1
+      return true
+    },
+    setDraft(text) {
+      setDraftFallbacks += 1
+      liveText = text
+      liveRev += 1
+    },
+  }
+  const getUndoInput = (sel) => sel({ draft: liveText, draftRev: liveRev, phase: 'plain', occurrences: [] })
+  const btnTree1 = UndoBtn({ sessionId: 'sess-undo-polish', useInput: getUndoInput, inputActions: undoInputActions })
+  findNodes(btnTree1, (n) => n.type === 'button')[0].props.onClick({ preventDefault() {}, stopPropagation() {} })
+  await new Promise((r) => setTimeout(r, 20))
+  const ovTree1 = UndoOverlay({ sessionId: 'sess-undo-polish', useInput: getUndoInput, inputActions: undoInputActions })
+  const ovBtns1 = findNodes(ovTree1, (n) => n.type === 'button')
+  ovBtns1[ovBtns1.length - 1].props.onClick()
+  assert.equal(setDraftFallbacks, 0, 'Apply must use undoable insertText instead of setDraft')
+  assert.equal(liveText, '请实现自动生成6位随机数字密码并支持最低4位校验。')
+  assert.deepEqual(undoHist, ['密码改为默认随机6位'], 'original draft pushed onto native undo stack')
+
+  // Clicking toolbar Undo button also records an undoable step (so Ctrl+Z / Ctrl+Y still works)
+  const btnTreeAfterApply = UndoBtn({ sessionId: 'sess-undo-polish', useInput: getUndoInput, inputActions: undoInputActions })
+  const toolbarBtnsAfterApply = findNodes(btnTreeAfterApply, (n) => n.type === 'button')
+  assert.equal(toolbarBtnsAfterApply.length, 2, 'toolbar shows Undo chip alongside Polish button')
+  toolbarBtnsAfterApply[0].props.onClick({ preventDefault() {}, stopPropagation() {} })
+  assert.equal(setDraftFallbacks, 0, 'toolbar Undo must also use undoable insertText')
+  assert.equal(liveText, '密码改为默认随机6位')
+  assert.equal(undoHist.length, 2)
+
+  disposeUndoPolish()
+  undoStore.dispose()
+
   // Clean-room host service test
   assert.equal(stripOuterCodeFence('```markdown\nHello world\n```'), 'Hello world')
   assert.ok(buildPolishSystemPrompt('engineering', 'Prefer Chinese').includes('Prefer Chinese'))
@@ -1102,6 +1196,48 @@ test('host routes enforce JSON content-type, local-only context rules, and defau
       'content-type': 'application/json',
     }, { removeTimeContext: false })
     assert.equal(cross.status, 403)
+
+    // PASTE_DOCK_ROUTE returns explicit status codes: 400 invalid path, 404 missing file (including late update after delete), 413 oversized payload
+    const localJsonHeaders = {
+      host: '127.0.0.1:3000',
+      origin: 'http://127.0.0.1:3000',
+      'content-type': 'application/json',
+    }
+    const savedPaste = await invoke(PASTE_DOCK_ROUTE, 'POST', localJsonHeaders, { action: 'save', text: 'hello paste' })
+    assert.equal(savedPaste.status, 200)
+    const filePath = savedPaste.body.item.filePath
+    const delPaste = await invoke(PASTE_DOCK_ROUTE, 'POST', localJsonHeaders, { action: 'delete', filePath })
+    assert.equal(delPaste.status, 200)
+    const lateUpdate = await invoke(PASTE_DOCK_ROUTE, 'POST', localJsonHeaders, { action: 'update', filePath, text: 'ghost' })
+    assert.equal(lateUpdate.status, 404)
+    assert.equal(existsSync(filePath), false)
+    const missingRead = await invoke(PASTE_DOCK_ROUTE, 'POST', localJsonHeaders, { action: 'read', filePath })
+    assert.equal(missingRead.status, 404)
+    const badPath = await invoke(PASTE_DOCK_ROUTE, 'POST', localJsonHeaders, { action: 'read', filePath: join(tempDir, 'escape.txt') })
+    assert.equal(badPath.status, 400)
+    const tooLarge = await invoke(PASTE_DOCK_ROUTE, 'POST', localJsonHeaders, { action: 'save', text: 'x'.repeat(4 * 1024 * 1024 + 128) })
+    assert.equal(tooLarge.status, 413)
+
+    // Multi-chunk oversized stream settles cleanly once with 413 and ignores trailing chunks
+    const chunkReq = new EventEmitter()
+    chunkReq.method = 'POST'
+    chunkReq.socket = { remoteAddress: '127.0.0.1' }
+    chunkReq.headers = localJsonHeaders
+    let chunkWrites = 0
+    let chunkStatus = 0
+    const chunkDone = routes.get(PASTE_DOCK_ROUTE).handler(chunkReq, {
+      writeHead(code) { chunkStatus = code },
+      end() { chunkWrites += 1 },
+    })
+    const twoMb = Buffer.alloc(2 * 1024 * 1024, 97)
+    chunkReq.emit('data', twoMb)
+    chunkReq.emit('data', twoMb)
+    chunkReq.emit('data', Buffer.from('overflow'))
+    chunkReq.emit('data', Buffer.from('trailing-after-reject'))
+    chunkReq.emit('end')
+    await chunkDone
+    assert.equal(chunkStatus, 413)
+    assert.equal(chunkWrites, 1)
   } finally {
     rmSync(tempDir, { recursive: true, force: true })
   }
