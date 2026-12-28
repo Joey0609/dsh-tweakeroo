@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createNotifySoundStore, installNotifySoundEngine, sendDesktopNotification, supportsTaskbarFlash } from '../src/client/features/notify-sound.js'
 import { flashScript } from '../src/host/services/taskbar-flash.js'
 import { EventEmitter } from 'node:events'
-import { createDesktopActivator } from '../src/host/services/desktop-activate.js'
+import { activationScript, createDesktopActivator } from '../src/host/services/desktop-activate.js'
 import { registerHttpRoutes } from '../src/host/core/http-router.js'
 
 test('taskbar flashes independently, only on background event transitions', () => {
@@ -224,4 +224,44 @@ test('activation only dispatches the fixed Desktop launch through an authenticat
   assert.deepEqual(args,['dsh://open'])
   assert.equal(options.shell,false)
   assert.deepEqual(options.env,{ APPDATA:'AppData' })
+})
+
+test('activationScript validates PID and raises occluded windows; tray-hidden falls back to dsh://open then raises', async () => {
+  assert.throws(() => activationScript('1; exit'))
+  assert.throws(() => activationScript(0))
+  const script = activationScript(4321, 1500)
+  assert.match(script, /\$parentPid = 4321\s/)
+  assert.match(script, /\$waitMs = 1500\s/)
+  assert.match(script, /HWND_TOPMOST/)
+  assert.match(script, /HWND_NOTOPMOST/)
+  assert.match(script, /WS_EX_TOPMOST/)
+  assert.match(script, /AttachThreadInput/)
+  assert.match(script, /finally/)
+
+  const exe = 'D:\\Program Files\\DeepSeek Harness\\DeepSeek Harness.exe'
+  const runtime = { execPath: exe, platform: 'win32', versions: { electron: '44' }, env: { APPDATA: 'AppData' } }
+  const launched = []
+  const launch = (...args) => {
+    launched.push(args)
+    const child = new EventEmitter()
+    child.unref = () => {}
+    queueMicrotask(() => child.emit('spawn'))
+    return child
+  }
+
+  // Case 1: visible/occluded window raised directly -> no extra Electron launch.
+  const raises = []
+  const activateFocused = createDesktopActivator(runtime, launch, async (wait) => { raises.push(wait); return 'FOCUSED' })
+  assert.equal(await activateFocused(), true)
+  assert.deepEqual(raises, [0])
+  assert.equal(launched.length, 0)
+
+  // Case 2: tray-hidden -> launches dsh://open then polls up to 1500ms to bring it to front.
+  const seq = ['HIDDEN', 'FOCUSED']
+  const trayRaises = []
+  const activateTray = createDesktopActivator(runtime, launch, async (wait) => { trayRaises.push(wait); return seq.shift() })
+  assert.equal(await activateTray(), true)
+  assert.deepEqual(trayRaises, [0, 1500])
+  assert.equal(launched.length, 1)
+  assert.deepEqual(launched[0][1], ['dsh://open'])
 })
