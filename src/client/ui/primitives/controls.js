@@ -493,6 +493,7 @@ export function createBasicPrimitives(R) {
             key: opt.value,
             ref: (el) => { btnRefs.current[idx] = el },
             type: 'button',
+            'aria-pressed': active,
             disabled: Boolean(disabled),
             onClick: () => {
               if (!disabled && opt.value !== value) onChange(opt.value)
@@ -548,7 +549,7 @@ export function createBasicPrimitives(R) {
     })
   }
 
-  function SettingRow({ title, description, notice, badge, control, demoId, onToggleDetails }) {
+  function SettingRow({ title, description, notice, badge, control, demoId, onToggleDetails, wrapControl }) {
     const titleText = h('span', { style: { fontSize: 13.5, fontWeight: 500, lineHeight: '20px' } }, title)
     return h(
       'div',
@@ -565,12 +566,13 @@ export function createBasicPrimitives(R) {
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 16,
+          ...(wrapControl ? { flexWrap: 'wrap', rowGap: 8 } : {}),
           padding: '13px 16px',
         },
       },
       h(
         'div',
-        { style: { display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: 1 } },
+        { style: { display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: wrapControl ? '1 1 120px' : 1 } },
         h(
           'div',
           { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },

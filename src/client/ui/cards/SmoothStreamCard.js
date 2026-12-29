@@ -10,7 +10,7 @@ export function createSmoothStreamCard(R, ui, smoothStore) {
     useLocaleRevision(R)
     const s = smoothStore && typeof R.useSyncExternalStore === 'function'
       ? R.useSyncExternalStore(smoothStore.subscribe, smoothStore.getSnapshot)
-      : (smoothStore ? smoothStore.getSnapshot() : { enabled: false, preset: 'balanced' })
+      : (smoothStore ? smoothStore.getSnapshot() : { enabled: false })
 
     const patch = R.useCallback((partial) => {
       smoothStore?.update(partial)
@@ -27,22 +27,7 @@ export function createSmoothStreamCard(R, ui, smoothStore) {
       },
       h(Divider),
       h(SettingRow, {
-        title: t('smooth.preset.title'),
-        description: t('smooth.preset.desc'),
-        control: h(SegmentedControl, {
-          value: s.preset ?? 'balanced',
-          options: [
-            { value: 'realtime', label: t('smooth.preset.realtime') },
-            { value: 'balanced', label: t('smooth.preset.balanced') },
-            { value: 'silky', label: t('smooth.preset.silky') },
-          ],
-          onChange: (preset) => patch({ preset }),
-        }),
-      }),
-      h(Divider),
-      h(SettingRow, {
         title: t('smooth.fade.title'),
-        description: t('smooth.fade.desc'),
         control: h(ToggleSwitch, {
           checked: s.logarithmicFade !== false,
           ariaLabel: t('smooth.fade.title'),
@@ -52,9 +37,8 @@ export function createSmoothStreamCard(R, ui, smoothStore) {
       h(Divider),
       h(SettingRow, {
         title: t('smooth.scroll.title'),
-        description: t('smooth.scroll.desc'),
         control: h(ToggleSwitch, {
-          checked: s.controlScroll === true,
+          checked: s.controlScroll !== false,
           ariaLabel: t('smooth.scroll.title'),
           onChange: (controlScroll) => patch({ controlScroll }),
         }),
@@ -62,7 +46,7 @@ export function createSmoothStreamCard(R, ui, smoothStore) {
       h(Divider),
       h(SettingRow, {
         title: t('smooth.thinkRunning.title'),
-        description: t('smooth.thinkRunning.desc'),
+        wrapControl: true,
         control: h(SegmentedControl, {
           value: s.thinkRunning ?? 'expanded',
           options: [
@@ -75,12 +59,12 @@ export function createSmoothStreamCard(R, ui, smoothStore) {
       h(Divider),
       h(SettingRow, {
         title: t('smooth.thinkSettled.title'),
-        description: t('smooth.thinkSettled.desc'),
+        wrapControl: true,
         control: h(SegmentedControl, {
           value: s.thinkSettled ?? 'collapsed',
           options: [
-            { value: 'expanded', label: t('smooth.fold.keepExpanded') },
-            { value: 'collapsed', label: t('smooth.fold.autoCollapse') },
+            { value: 'expanded', label: t('smooth.fold.expanded') },
+            { value: 'collapsed', label: t('smooth.fold.collapsed') },
           ],
           onChange: (thinkSettled) => patch({ thinkSettled }),
         }),
@@ -88,7 +72,7 @@ export function createSmoothStreamCard(R, ui, smoothStore) {
       h(Divider),
       h(SettingRow, {
         title: t('smooth.motion.title'),
-        description: t('smooth.motion.desc'),
+        wrapControl: true,
         control: h(SegmentedControl, {
           value: s.motionPreference ?? 'auto',
           options: [

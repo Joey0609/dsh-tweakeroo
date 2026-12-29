@@ -43,7 +43,7 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
   { id: 'prompt-polish', tab: 'general', titleKey: 'polish.title', descKey: 'polish.desc', keywords: 'prompt polish refine enhance rewrite draft 提示词 润色 优化 增强 改写 草稿' },
   { id: 'effort-slider', tab: 'general', titleKey: 'general.effort.title', descKey: 'general.effort.desc', keywords: 'effort slider starfield 推理 等级 滑块 滑条 星空' },
   { id: 'model-groups', tab: 'general', titleKey: 'general.modelGroups.title', descKey: 'general.modelGroups.desc', keywords: 'model groups accordion collapse provider favorite star pin 模型 列表 分组 折叠 收起 展开 手风琴 收藏 置顶 星标 供应商' },
-  { id: 'smooth-stream', tab: 'general', titleKey: 'smooth.enabled.title', descKey: 'smooth.enabled.desc', keywords: 'smooth stream typewriter fade scroll 丝滑 流式 打字机 渐变' },
+  { id: 'smooth-stream', tab: 'general', titleKey: 'smooth.enabled.title', descKey: 'smooth.enabled.desc', keywords: 'smooth stream typewriter fade scroll reasoning fold 丝滑 流式 打字机 渐变 思考过程 折叠' },
   { id: 'archive-cleaner', tab: 'general', titleKey: 'archive.enabled.title', descKey: 'archive.enabled.desc', keywords: 'archive cleaner expired auto delete 归档 清理 过期 定时' },
   { id: 'lan-access', tab: 'general', titleKey: 'lan.title', descKey: 'lan.desc', keywords: 'lan wifi qr code port 3081 password device 局域网 二维码 扫码 端口 密码 设备 手机' },
   { id: 'lan-port', group: 'lan-access', tab: 'general', titleKey: 'lan.portTitle', descKey: 'lan.portDesc', keywords: 'lan port 3081 3082 3090 fallback 局域网 端口 回退' },
@@ -83,7 +83,7 @@ const DETAIL_LABELS = {
   'prompt-polish': ['polish.styleTitle', 'polish.modelTitle', 'polish.customTitle'],
   'effort-slider': ['general.effort.accent', 'general.effort.knob', 'general.effort.starfield'],
   'model-groups': ['general.modelGroups.favorites', 'general.modelGroups.remember', 'general.modelGroups.resetStates'],
-  'smooth-stream': ['smooth.preset.title', 'smooth.fade.title', 'smooth.scroll.title', 'smooth.thinkRunning.title', 'smooth.thinkSettled.title', 'smooth.motion.title'],
+  'smooth-stream': ['smooth.fade.title', 'smooth.scroll.title', 'smooth.thinkRunning.title', 'smooth.thinkSettled.title', 'smooth.motion.title'],
   'archive-cleaner': ['archive.dryRun.title', 'archive.grace.title', 'archive.interval.title'],
 }
 

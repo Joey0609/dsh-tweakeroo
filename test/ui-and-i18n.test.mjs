@@ -201,6 +201,13 @@ test('settings search filters across all tabs by zh/en title, description, and a
   const polishHits = filterSettingsSearch('润色')
   assert.ok(polishHits.some((item) => item.id === 'prompt-polish' && item.tab === 'general'))
 
+  for (const label of ['文字渐入', '平滑展开', '思考中', '思考结束后']) {
+    assert.ok(filterSettingsSearch(label).some(item => item.id === 'smooth-stream' && item.targetTitle === label))
+  }
+  for (const term of ['平滑节奏预设', '分段', 'Smoothing Preset']) {
+    assert.ok(!filterSettingsSearch(term).some(item => item.id === 'smooth-stream'))
+  }
+
   const lanHits = filterSettingsSearch('3081')
   assert.ok(lanHits.some((item) => item.id === 'lan-access' && item.tab === 'general'))
 

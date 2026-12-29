@@ -139,11 +139,12 @@ function streamDemoSeek(root, en) {
   const deliveries = [0, 32, 85, 120, 175]
   const samples = []
   const revealed = []
+  const clock = {}
   let target = 0, shown = 0
   for (let frame = 0; frame <= 222; frame++) {
     const delivery = deliveries.indexOf(frame)
     if (delivery >= 0) target += chunks[delivery].length
-    const next = advanceRevealCount(shown, target, 1000 / 60, 'silky')
+    const next = advanceRevealCount(shown, target, 1000 / 60, clock)
     while (revealed.length < next) revealed.push(frame)
     shown = next
     samples.push({ target, shown, frame })

@@ -51,6 +51,7 @@ const CLIENT_MODULES = [
   'src/client/features/prompts/followup-suggestions.js',
   'src/client/ui/primitives/select.js',
   'src/client/features/prompts/selection-followup.js',
+  'src/client/features/stream-pacing.js',
   'src/client/features/smooth-stream.js',
   'src/client/features/notify-sound.js',
 
