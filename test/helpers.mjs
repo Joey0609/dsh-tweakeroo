@@ -32,7 +32,7 @@ export function createFakeReact() {
   }
 }
 
-export function loadClientModule() {
+export function loadClientModule(react = createFakeReact()) {
   const code = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
   let registered = null
   const prevWindow = globalThis.window
@@ -52,8 +52,7 @@ export function loadClientModule() {
   assert.ok(registered, 'client.js must register with window.__ModuleLoader__.load')
   assert.equal(registered.id, 'dsh-tweakeroo')
   assert.equal(typeof registered.factory, 'function')
-  const fakeReact = createFakeReact()
-  return registered.factory((id) => (id === 'react' ? fakeReact : {}))
+  return registered.factory((id) => (id === 'react' ? react : {}))
 }
 
 export function makeSession(id, updatedAt, extra = {}) {

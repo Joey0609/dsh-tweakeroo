@@ -211,7 +211,10 @@ function createSmoothedAssistantWrapper(Inner, smoothStore) {
     const node = props?.node
     const data = node?.data
     const blocks = Array.isArray(data?.blocks) ? data.blocks : null
-    const streaming = data?.status === 'streaming'
+    // DSH's assistant-step contract uses running/settled/interrupted (0.3+).
+    // Keep the old streaming spelling for compatibility.
+    const streaming = data?.status === 'running' || data?.status === 'streaming'
+    const stepId = JSON.stringify([props?.sessionId ?? '', node?.key ?? node?.id ?? '', props?.groupPart ?? ''])
     const tailIndex = blocks && blocks.length > 0 ? blocks.length - 1 : -1
     const tailBlock = tailIndex >= 0 ? blocks[tailIndex] : null
     const isTextTail = tailBlock && (tailBlock.kind === 'text' || tailBlock.kind === 'reasoning') && typeof tailBlock.text === 'string'
@@ -222,20 +225,20 @@ function createSmoothedAssistantWrapper(Inner, smoothStore) {
 
     const shownRef = React.useRef(targetText.length)
     const targetLenRef = React.useRef(targetText.length)
-    const tailIdRef = React.useRef(`${node?.id ?? ''}:${tailIndex}`)
+    const tailIdRef = React.useRef(`${stepId}:${tailIndex}`)
     const [, setTick] = React.useState(0)
     const rootRef = React.useRef(null)
     const scrollerRef = React.useRef(null)
     const rafRunningRef = React.useRef(false)
     const activeFadeBucketRef = React.useRef(-1)
-    const prevStreamingRef = React.useRef(streaming)
+    const streamedStepRef = React.useRef(null)
     const fadeStartRef = React.useRef(0)
     const fadeTextNodeRef = React.useRef(null)
     const fadeWakeRef = React.useRef(null)
     const lastFadeShownRef = React.useRef(-1)
 
     targetLenRef.current = targetText.length
-    const currentTailId = `${node?.id ?? ''}:${tailIndex}`
+    const currentTailId = `${stepId}:${tailIndex}`
     if (tailIdRef.current !== currentTailId) {
       tailIdRef.current = currentTailId
       shownRef.current = activeSmoothing ? 0 : targetText.length
@@ -369,36 +372,54 @@ function createSmoothedAssistantWrapper(Inner, smoothStore) {
       }
     }, [fadeEnabled])
 
-    // 3. Thinking disclosure fold policy on stream start/end.
+    // 3. Use the native per-reasoning-block disclosure Hook rather than clicking
+    // DOM controls. The assistant renderer forwards it only to ReasoningRow
+    // (including groupPart='reasoning'); tool/other disclosure controls are untouched.
+    // A row may mount after streaming begins. Apply its preference once per phase
+    // so later chunks and manual clicks never repeatedly force the same state.
+    const phase = !prefs.enabled ? null
+      : streaming ? 'running'
+        : streamedStepRef.current === stepId ? 'settled' : null
     React.useEffect(() => {
-      const wasStreaming = prevStreamingRef.current
-      prevStreamingRef.current = streaming
-      if (!prefs.enabled || !rootRef.current) return
-      const desired = streaming
-        ? (!wasStreaming ? prefs.thinkRunning : null)
-        : (wasStreaming ? prefs.thinkSettled : null)
-      if (!desired) return
-      const triggers = rootRef.current.querySelectorAll('button[aria-expanded]')
-      for (const btn of triggers) {
-        const isExpanded = btn.getAttribute('aria-expanded') === 'true'
-        if ((desired === 'expanded' && !isExpanded) || (desired === 'collapsed' && isExpanded)) {
-          btn.click()
-        }
+      if (!prefs.enabled || streamedStepRef.current !== stepId) streamedStepRef.current = null
+      if (prefs.enabled && streaming) streamedStepRef.current = stepId
+    }, [prefs.enabled, streaming, stepId])
+    const desired = phase === 'running' ? prefs.thinkRunning : prefs.thinkSettled
+    const nativeUseDisclosure = props?.useDisclosure
+    const policyUseDisclosure = React.useMemo(() => {
+      if (typeof nativeUseDisclosure !== 'function') return nativeUseDisclosure
+      return function usePolicyDisclosure() {
+        const disclosure = nativeUseDisclosure()
+        const applied = React.useRef(null)
+        React.useEffect(() => {
+          if (phase === null) {
+            applied.current = null
+            return
+          }
+          if (applied.current?.stepId === stepId && applied.current.phase === phase) return
+          if (typeof disclosure?.setExpanded !== 'function') return
+          applied.current = { stepId, phase }
+          const open = desired === 'expanded'
+          if (disclosure.expanded !== open) disclosure.setExpanded(open)
+        }, [phase, stepId, desired, disclosure?.expanded, disclosure?.setExpanded])
+        return disclosure
       }
-    }, [streaming, prefs.enabled, prefs.thinkRunning, prefs.thinkSettled])
+    }, [nativeUseDisclosure, phase, stepId, desired])
 
     const effectiveProps = React.useMemo(() => {
-      if (!activeSmoothing || shownRef.current >= targetText.length || !blocks) return props
+      const withDisclosure = policyUseDisclosure === nativeUseDisclosure ? props
+        : { ...props, useDisclosure: policyUseDisclosure }
+      if (!activeSmoothing || shownRef.current >= targetText.length || !blocks) return withDisclosure
       const nextBlocks = blocks.slice()
       nextBlocks[tailIndex] = { ...tailBlock, text: targetText.slice(0, shownRef.current) }
       return {
-        ...props,
+        ...withDisclosure,
         node: {
           ...node,
           data: { ...data, blocks: nextBlocks },
         },
       }
-    }, [props, activeSmoothing, blocks, tailIndex, tailBlock, targetText, shownRef.current, node, data])
+    }, [props, activeSmoothing, blocks, tailIndex, tailBlock, targetText, shownRef.current, node, data, nativeUseDisclosure, policyUseDisclosure])
 
     return h(
       'div',
