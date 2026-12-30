@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createFakeReact } from './helpers.mjs'
 import { createBasicPrimitives } from '../src/client/ui/primitives/controls.js'
 import { createGeneralTab } from '../src/client/ui/tabs/GeneralTab.js'
-import { SETTINGS_SEARCH_INDEX, filterSettingsSearch } from '../src/client/ui/SettingsApp.js'
+import { createSettingsPanel, SETTINGS_SEARCH_INDEX, filterSettingsSearch } from '../src/client/ui/SettingsApp.js'
 import { createFeatureDemoButton, featureDemoPlacement } from '../src/client/ui/demos/tooltip.js'
 import { FEATURE_SCENES, mountFeatureDemo } from '../src/client/ui/demos/player.js'
 import { WORKSPACE_PIN_IDLE, WORKSPACE_PIN_HOVER, workspacePinSvg } from '../src/client/features/workspace/pin-ui.js'
@@ -67,6 +67,59 @@ test('every General root has one demo in both languages; child rows have none', 
       texts.length = 0
       visit(GeneralTab({ state: { suggestionOptions: { mode: 'cache' }, selectionOptions: { mode: 'cache' } }, disclose: id => ({ id, open: false }) }))
       assert.equal(texts.filter(s => s === t('followups.warning')).length, 2)
+    } finally {
+      cleanup()
+    }
+  }
+})
+
+test('native full-access confirmation hides the complete legacy setting and search entry', tctx => {
+  const R = { ...createFakeReact(), useId: () => 'demo-id', useLayoutEffect() {} }
+  const ui = createBasicPrimitives(R)
+  const oldHost = {}
+  const newHost = { permissionModes: {} }
+  const render = ctx => createGeneralTab(R, ui, {}, undefined, ctx)({
+    state: {}, hasConnectors: true, hasSessionSearch: true, disclose: id => ({ id, open: false }),
+  }).children[0].children.filter(Boolean)
+  const oldRows = render(oldHost)
+  const newRows = render(newHost)
+  const oldIndex = oldRows.findIndex(row => row.props.demoId === 'full-access')
+  assert.ok(oldIndex > 0)
+  assert.equal(oldRows[oldIndex].props.control.type, ui.ToggleSwitch)
+  assert.equal(oldRows[oldIndex - 1].type, ui.Divider)
+  assert.equal(oldRows[oldIndex + 1].type, ui.Divider)
+  assert.deepEqual(newRows.map(row => [row.type, row.props.demoId]),
+    oldRows.filter((_, i) => i !== oldIndex && i !== oldIndex - 1).map(row => [row.type, row.props.demoId]))
+
+  const originalReact = globalThis.React
+  tctx.after(() => {
+    if (originalReact === undefined) delete globalThis.React
+    else globalThis.React = originalReact
+  })
+  function searchPanel(ctx, query) {
+    globalThis.React = { ...R, useState: init => R.useState(init === '' ? query : init) }
+    const panel = createSettingsPanel({ getSnapshot: () => ({}) }, undefined, ctx)()
+    const keys = []
+    function visit(node) {
+      if (Array.isArray(node)) return node.forEach(visit)
+      if (!node?.children) return
+      if (node.type === 'button' && node.props.key) keys.push(node.props.key)
+      visit(node.children)
+    }
+    visit(panel)
+    return keys
+  }
+  for (const locale of ['zh', 'en']) {
+    const cleanup = bindLocale({ locale: { register() {}, getSnapshot: () => ({ locale }) } })
+    try {
+      for (const term of ['general.fullAccess.title', 'general.fullAccess.desc', 'demo.full-access']) {
+        const query = t(term)
+        assert.ok(filterSettingsSearch(query, t, true, true, false).some(row => row.id === 'full-access'))
+        assert.ok(!filterSettingsSearch(query, t, true, true, true).some(row => row.id === 'full-access'))
+      }
+      assert.ok(searchPanel(oldHost, t('general.fullAccess.title')).includes('full-access'))
+      assert.ok(!searchPanel(newHost, t('general.fullAccess.title')).includes('full-access'))
+      assert.ok(filterSettingsSearch(t('general.cacheHit.title'), t, true, true, true).some(row => row.id === 'cache-hit'))
     } finally {
       cleanup()
     }
