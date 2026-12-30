@@ -143,7 +143,7 @@ export function installMessageTime(ctx, settingsStore) {
       return
     }
     const register = () => slots.register({ name, id: 'tweakeroo-message-time', order: 30 }, Component)
-    try { active.set(name, slots.inject ? slots.inject(name, register) : register()) } catch { /* older host */ }
+    active.set(name, slots.inject(name, register))
   }
   function sync() {
     const value = settingsStore.getSnapshot()

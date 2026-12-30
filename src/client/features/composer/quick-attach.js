@@ -223,11 +223,7 @@ export function installQuickAttachButton(ctx, settingsStore) {
         return () => {}
       }
     }
-    if (typeof slots.inject === 'function') {
-      disposeSlotReg = slots.inject('conversation.input.left', registerNow)
-    } else {
-      disposeSlotReg = registerNow()
-    }
+    disposeSlotReg = slots.inject('conversation.input.left', registerNow)
   }
 
   function uninstallSlot() {

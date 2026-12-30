@@ -260,7 +260,7 @@ export function installFollowupSuggestions(ctx, settingsStore, fetchFn, R = Reac
           R.createElement('span', { style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } }, text),
           R.createElement('kbd', { style: { flex: 'none', font: 'inherit', fontSize: 11, lineHeight: '16px', border: '1px solid currentColor', borderRadius: 5, paddingInline: 4 } }, 'Tab'))
       }
-      return slots.inject ? slots.inject(name, register) : register()
+      return slots.inject(name, register)
     }, [sessionId, text])
     return null
   }
@@ -376,7 +376,7 @@ export function installFollowupSuggestions(ctx, settingsStore, fetchFn, R = Reac
     const enabled = readSettings(settingsStore).enabled
     if (enabled && !disposeRegistration) {
       const register = () => slots.register({ name: 'conversation.chat.turnTail', id: 'tweakeroo-followup-suggestions', order: 50 }, FollowupTail)
-      try { disposeRegistration = typeof slots.inject === 'function' ? slots.inject('conversation.chat.turnTail', register) : register() } catch { disposeRegistration = null }
+      disposeRegistration = slots.inject('conversation.chat.turnTail', register)
     } else if (!enabled && disposeRegistration) {
       cancelRows()
       try { disposeRegistration() } catch { /* ignore */ }

@@ -509,7 +509,7 @@ export function installPromptStash(ctx, settingsStore, pasteBridge = null) {
         const register = () => slots.register({ name, id: 'tweakeroo-prompt-stash', order: dock ? 30 : 20 },
           props => props.sessionId && props.useInput && props.inputActions?.setDraft
             ? React.createElement(PromptStashCell, { ...props, key: props.sessionId, controller, locale, dock, pasteBridge }) : null)
-        disposers.push(slots.inject ? slots.inject(name, register) : register())
+        disposers.push(slots.inject(name, register))
       }
     } catch (error) {
       release()

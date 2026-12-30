@@ -20,7 +20,6 @@ export const SUGGESTIONS_ROUTE = '/plugins/tweakeroo/followup-suggestions'
 export const SELECTION_ROUTE = '/plugins/tweakeroo/selection-followup'
 export const INSTRUCTIONS_ROUTE = '/plugins/tweakeroo/instructions'
 export const STORAGE_ROUTE = '/plugins/tweakeroo/storage-inspector'
-export const SESSION_SEARCH_ROUTE = '/plugins/tweakeroo/session-search'
 export const TASKBAR_BADGE_ROUTE = '/plugins/tweakeroo/taskbar-badge'
 
 function sendJson(res, status, body) {
@@ -98,7 +97,6 @@ export function registerHttpRoutes(webServer, {
   followupSvc,
   instructionsSvc,
   storageInspectorSvc,
-  sessionSearchSvc,
   aboutDshSvc,
   taskbarBadgeSvc,
   activateDesktop = createDesktopActivator(),
@@ -212,14 +210,6 @@ export function registerHttpRoutes(webServer, {
     })
     if (!signal.aborted) res.end(JSON.stringify(result) + '\n')
   }, { local: true })
-  if (sessionSearchSvc) post(SESSION_SEARCH_ROUTE, async (body, signal, res) => {
-    if (body.action !== 'search' || body.streamFormat !== 'ndjson') return sessionSearchSvc.handle(body, signal)
-    res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
-    const result = await sessionSearchSvc.handle(body, signal, group => {
-      if (!signal.aborted && !res.destroyed) res.write(JSON.stringify({ progress: { group } }) + '\n')
-    })
-    if (!signal.aborted && !res.destroyed) res.end(JSON.stringify(result) + '\n')
-  }, { local: true, maxBytes: 8192 })
   post(SUGGESTIONS_ROUTE, (body, signal) => followupSvc.suggest(body, signal))
   post(SELECTION_ROUTE, async (body, signal, res) => {
     const framed = body.streamFormat === 'ndjson'
@@ -234,7 +224,7 @@ export function registerHttpRoutes(webServer, {
   // 1. General host settings
   add(SETTINGS_ROUTE, async (req, res, method) => {
     if (method === 'GET') {
-      sendJson(res, 200, { ok: true, settings: getSettings(), capabilities: { sessionSearch: !!sessionSearchSvc } })
+      sendJson(res, 200, { ok: true, settings: getSettings() })
       return
     }
     if (method === 'POST') {

@@ -87,11 +87,14 @@ test('smart list is opt-in and releases registration on disable and unload', () 
   const { storage } = createMemoryStorage()
   const store = createSettingsStore(storage)
   let active = 0
-  const slots = { register(meta) {
-    assert.equal(meta.name, 'conversation.input.overlay')
-    active++
-    return () => active--
-  } }
+  const slots = {
+    inject(name, mount) { assert.equal(name, 'conversation.input.overlay'); return mount() },
+    register(meta) {
+      assert.equal(meta.name, 'conversation.input.overlay')
+      active++
+      return () => active--
+    },
+  }
   const dispose = installSmartList({ slots }, store)
   assert.equal(active, 0)
   store.setSetting('enterForNewline', true)

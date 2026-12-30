@@ -15,23 +15,10 @@ const DEFAULT_VIEW_STATE = Object.freeze({
   archivedFilter: 'default',
 })
 
-function normalizeSessionSearch(value) {
-  return {
-    enabled: value?.enabled === true,
-    includeUser: value?.includeUser !== false,
-    includeAssistant: value?.includeAssistant === true,
-    includeTools: value?.includeTools === true,
-    includeArchived: value?.includeArchived === true,
-    highlight: value?.highlight !== false,
-    currentWorkspace: value?.currentWorkspace === true,
-  }
-}
-
 const DEFAULT_TWEAKS = Object.freeze({
   ...readTweakSwitches(),
   workspaceAppearanceMap: Object.freeze({}),
   workspaceEmojiSlots: Object.freeze([]),
-  sessionSearch: Object.freeze(normalizeSessionSearch()),
   workspaceRecentSort: false,
   workspaceRunningFirst: false,
   workspacePinButton: false,
@@ -123,7 +110,6 @@ export function parseTweakerooSettings(raw) {
         : DEFAULT_TWEAKS.workspacePinButton,
       removeTimeContext: timeContextMode === 'remove',
       timeContextMode,
-      sessionSearch: normalizeSessionSearch(parsed.sessionSearch),
       tempWorkspaceSession: typeof parsed.tempWorkspaceSession === 'boolean'
         ? parsed.tempWorkspaceSession
         : DEFAULT_TWEAKS.tempWorkspaceSession,
@@ -212,7 +198,6 @@ export function createSettingsStore(storage, win, fetchFn) {
       workspaceEmojiSlots: partial.workspaceEmojiSlots === undefined ? current.workspaceEmojiSlots
         : normalizeWorkspaceEmojiSlots(partial.workspaceEmojiSlots),
       composerEasterEggs: typeof partial.composerEasterEggs === 'boolean' ? partial.composerEasterEggs : current.composerEasterEggs,
-      sessionSearch: partial.sessionSearch ? normalizeSessionSearch(partial.sessionSearch) : current.sessionSearch,
       suggestionOptions: partial.suggestionOptions ? followupOptions(partial.suggestionOptions) : current.suggestionOptions,
       selectionOptions: partial.selectionOptions ? followupOptions(partial.selectionOptions, true) : current.selectionOptions,
       followupSuggestions: typeof partial.followupSuggestions === 'boolean' ? partial.followupSuggestions : current.followupSuggestions,
@@ -252,7 +237,6 @@ export function createSettingsStore(storage, win, fetchFn) {
       && TWEAK_OPTIONS.every(([key]) => next[key] === current[key])
       && next.composerEasterEggs === current.composerEasterEggs
       && next.workspaceRunningFirst === current.workspaceRunningFirst
-      && JSON.stringify(next.sessionSearch) === JSON.stringify(current.sessionSearch)
       && next.workspacePinButton === current.workspacePinButton
       && next.removeTimeContext === current.removeTimeContext
       && next.timeContextMode === current.timeContextMode
@@ -303,7 +287,7 @@ export function createSettingsStore(storage, win, fetchFn) {
       applyPartial({ [key]: value })
       return
     }
-    if (key === 'suggestionOptions' || key === 'selectionOptions' || key === 'sessionSearch') {
+    if (key === 'suggestionOptions' || key === 'selectionOptions') {
       applyPartial({ [key]: { ...current[key], ...value } })
       return
     }

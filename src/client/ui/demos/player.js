@@ -36,7 +36,6 @@ export const FEATURE_SCENES = Object.freeze({
   'enter-newline': createGeneralScene,
   'context-panel': createGeneralScene,
   'time-context': createGeneralScene,
-  'session-search': createGeneralScene,
   'followup-suggestions': createGeneralScene,
   'selection-followup': createGeneralScene,
   instructions: createGeneralScene,

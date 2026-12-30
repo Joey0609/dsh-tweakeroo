@@ -925,11 +925,7 @@ export function installPromptPolishEngine(ctx, polishStore, fetchFn) {
         return () => {}
       }
     }
-    if (typeof slots.inject === 'function') {
-      disposeOverlayReg = slots.inject('conversation.input.overlay', registerNow)
-    } else {
-      disposeOverlayReg = registerNow()
-    }
+    disposeOverlayReg = slots.inject('conversation.input.overlay', registerNow)
   }
 
   function uninstallOverlaySheet() {
@@ -957,11 +953,7 @@ export function installPromptPolishEngine(ctx, polishStore, fetchFn) {
         return () => {}
       }
     }
-    if (typeof slots.inject === 'function') {
-      disposeToolbarReg = slots.inject('conversation.input.right', registerNow)
-    } else {
-      disposeToolbarReg = registerNow()
-    }
+    disposeToolbarReg = slots.inject('conversation.input.right', registerNow)
   }
 
   function uninstallToolbarButton() {

@@ -124,7 +124,6 @@ import { installComposerEasterEggs, matchComposerEasterEgg } from './features/co
 import { installConnectorMonitor } from './features/connector-monitor.js'
 import { installCacheHitPrecision } from './features/composer/cache-hit.js'
 import { installContextPanel } from './features/composer/context-panel.js'
-import { bindSessionSearch } from './features/workspace/session-search.js'
 import { installSessionFind } from './features/workspace/session-find.js'
 import { installArchiveDelete } from './features/workspace/archive-delete.js'
 import { installFullAccessShortcut, hostHasNativeFullAccessConfirmation } from './features/composer/full-access.js'
@@ -171,7 +170,6 @@ function apply(ctx) {
 
   ctx.effect(() => {
     const disposeSort = installWorkspaceRecencySort(ctx, settingsStore, pinnedStore)
-    const disposeSearch = bindSessionSearch(ctx, settingsStore, hostSync.sessionSearchAvailable)
     const disposeFind = installSessionFind(ctx, settingsStore)
     const disposeArchiveDelete = installArchiveDelete(ctx, React, settingsStore)
     const disposeButtons = installWorkspacePinButtons(settingsStore, pinnedStore)
@@ -225,7 +223,6 @@ function apply(ctx) {
       safeDispose(disposeTempBtn)
       safeDispose(disposeButtons)
       safeDispose(disposeSort)
-      safeDispose(disposeSearch)
       safeDispose(disposeFind)
       safeDispose(disposeArchiveDelete)
       safeDispose(() => presetsStore.dispose())

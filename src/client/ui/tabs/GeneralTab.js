@@ -10,7 +10,6 @@ import { createLanAccessCard } from '../cards/LanAccessCard.js'
 import { createPromptPolishCard } from '../cards/PromptPolishCard.js'
 import { createPromptPresetsCard } from '../cards/PromptPresetsCard.js'
 import { createFollowupCard } from '../cards/FollowupCard.js'
-import { createSessionSearchCard } from '../cards/SessionSearchCard.js'
 import { TWEAK_OPTIONS } from '../../core/tweak-options.js'
 import { createEffortShapeSlider } from '../primitives/EffortShapeSlider.js'
 import { InstructionsTab } from './InstructionsTab.js'
@@ -89,12 +88,11 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
   const PromptPolishCard = createPromptPolishCard(R, ui, polishStore)
   const PromptPresetsCard = createPromptPresetsCard(R, ui, presetsStore)
   const FollowupCard = createFollowupCard(R, ui, settingsStore)
-  const SessionSearchCard = createSessionSearchCard(R, ui, settingsStore)
   const EffortShapeSlider = createEffortShapeSlider(R)
   // Keep edits across tab changes without writing drafts to preferences.
   const instructionDraft = { current: null }
 
-  return function GeneralTab({ state, disclose, hasConnectors, hasSessionSearch }) {
+  return function GeneralTab({ state, disclose, hasConnectors }) {
     useLocaleRevision(R)
     const nativeFullAccess = hostHasNativeFullAccessConfirmation(ctx)
     const directAccess = R.useSyncExternalStore?.(subscribeFullAccess, skipFullAccess) ?? false
@@ -360,7 +358,6 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
         }),
       ),
 
-      hasSessionSearch && h(SessionSearchCard, { disclosure: disclose('session-search'), options: state.sessionSearch }),
       h(FollowupCard, { disclosure: disclose('followup-suggestions'), state }),
       h(FollowupCard, { disclosure: disclose('selection-followup'), state, selection: true }),
       h(ExpandableCard, { disclosure: instructions, title: t('tab.instructions') },

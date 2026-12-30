@@ -38,7 +38,7 @@ export function createGeneralScene(stage, id, en) {
     'connector-monitor': connectorMonitor,
     'session-find': sessionFind,
     'context-panel': contextPreview,
-    'quick-attach': attach, 'time-context': time, 'session-search': search, 'followup-suggestions': suggestions,
+    'quick-attach': attach, 'time-context': time, 'followup-suggestions': suggestions,
     'selection-followup': selection, instructions, 'archive-cleaner': archive, 'smart-list': smartList,
     'taskbar-badge': taskbarBadge,
   }
@@ -442,30 +442,6 @@ export function createGeneralScene(stage, id, en) {
       slide(first + last)
       pointer(100 + 80 * (ease(p, .08, .28) + ease(p, .46, .64)), 28, press(p, .28) + press(p, .64), 1 - ease(p, .71, .85))
       reveal(full, 1 - first); reveal(compact, first - last); reveal(removed, last)
-    }
-  }
-
-  function search() {
-    const query = en ? 'palette' : '配色'
-    const field = at(root, 12, 10, `${box}width:336px;padding:7px 12px;display:flex;gap:9px;align-items:center`)
-    const lens = add(field, 'position:relative;width:12px;height:12px;border:1.5px solid currentColor;border-radius:50%;opacity:.7')
-    at(lens, 8, 10, 'width:6px;height:1.5px;transform:rotate(45deg);background:currentColor')
-    const input = add(field, `min-height:19px;border-right:1px solid ${accent}`)
-    const rows = [en ? 'Design review' : '设计评审', en ? 'UI mockups' : '界面草图'].map((title, i) => {
-      const row = at(root, 12, 54 + i * 59, 'width:336px;padding:6px 12px;border-radius:9px', title)
-      const snippet = add(row, `display:flex;white-space:pre;margin-top:3px;${muted}`)
-      add(snippet, '', i ? 'UI-' : en ? 'Try a warmer ' : '试试更暖的')
-      add(snippet, 'background:#fbbf2455;border-radius:3px', query)
-      add(snippet, '', i ? '.png' : en ? ' for the page.' : '方案。')
-      return row
-    })
-    return p => {
-      const text = query.slice(0, Math.ceil(query.length * ease(p, .05, .33)))
-      if (input.textContent !== text) input.textContent = text
-      reveal(rows[0], ease(p, .29, .44)); reveal(rows[1], ease(p, .4, .55))
-      const move = ease(p, .46, .72)
-      rows[1].style.background = move > .75 ? tint : ''
-      pointer(140 + 44 * move, 30 + 102 * move, 0, 1 - ease(p, .76, .9))
     }
   }
 

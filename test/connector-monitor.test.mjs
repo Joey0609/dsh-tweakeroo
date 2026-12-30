@@ -62,7 +62,10 @@ test('monitor is opt-in, deduplicates snapshots, redacts errors and bounds per-s
 
 test('connector slot follows preferences and releases on teardown', () => {
   let sync, enabled = false, count = 0
-  const slots = { register({ name }) { assert.equal(name, 'connectors.actions'); count++; return () => count-- } }
+  const slots = {
+    inject(name, mount) { assert.equal(name, 'connectors.actions'); return mount() },
+    register({ name }) { assert.equal(name, 'connectors.actions'); count++; return () => count-- },
+  }
   const stop = installConnectorMonitor({ slots }, { getSnapshot: () => ({ connectorMonitor: enabled }), subscribe(fn) { sync = fn; return () => {} } })
   assert.equal(count, 0)
   enabled = true; sync(); sync(); assert.equal(count, 1)

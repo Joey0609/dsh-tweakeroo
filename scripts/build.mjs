@@ -33,8 +33,6 @@ const CLIENT_MODULES = [
   'src/client/features/composer/prompt-stash.js',
   'src/client/features/composer/composer-tools.js',
   'src/client/features/workspace/temp-workspace.js',
-  'src/client/features/workspace/search-jump.js',
-  'src/client/features/workspace/session-search.js',
   'src/client/features/workspace/session-find.js',
   'src/client/features/workspace/archive-delete.js',
   'src/client/features/composer/quick-attach.js',
@@ -82,7 +80,6 @@ const CLIENT_MODULES = [
   'src/client/ui/cards/PromptPolishCard.js',
   'src/client/ui/cards/PromptPresetsCard.js',
   'src/client/ui/cards/FollowupCard.js',
-  'src/client/ui/cards/SessionSearchCard.js',
 
   // 5. Top-level settings tabs & shell
   'src/client/ui/tabs/GeneralTab.js',

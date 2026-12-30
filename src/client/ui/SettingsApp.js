@@ -21,7 +21,6 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
     id, tab: 'general', titleKey: `general.${key}.title`, descKey: `general.${key}.desc`, keywords,
   })),
   { id: 'full-access', tab: 'general', titleKey: 'general.fullAccess.title', descKey: 'general.fullAccess.desc', keywords: '权限 确认 弹窗 风险 提示 跳过 full access permission confirmation dialog' },
-  { id: 'session-search', tab: 'general', titleKey: 'history.name', descKey: 'history.desc', keywords: '聊天 历史 全文 搜索 查找 对话 会话 绘画 图片 search sessions history sidebar find messages' },
   { id: 'instructions', tab: 'general', titleKey: 'tab.instructions', descKey: 'instructions.index', keywords: 'AGENTS.md .agents .dsh Markdown 全局 共享 指令文件 规则 编辑 预览 rules editor' },
   { id: 'followup-suggestions', tab: 'general', titleKey: 'followups.title', descKey: 'followups.cost', keywords: '智能 后续 追问 建议 followup suggestions next prompt' },
   { id: 'selection-followup', tab: 'general', titleKey: 'selection.title', descKey: 'selection.index', keywords: '划词 追问 选中 selection followup floating question' },
@@ -75,7 +74,6 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
 // Also match the labels that disappear when a group is closed.
 const FOLLOWUP_LABELS = ['followups.mode', 'followups.cache', 'followups.compact', 'followups.custom', 'followups.model', 'followups.effort', 'followups.maxTokens', 'followups.timeout']
 const DETAIL_LABELS = {
-  'session-search': ['history.includeUser', 'history.includeAssistant', 'history.includeTools', 'history.includeArchived', 'history.highlight', 'history.scope', 'history.rebuild'],
   'followup-suggestions': ['followups.position', 'followups.tail', 'followups.input', 'followups.count', 'followups.contextSide', ...FOLLOWUP_LABELS],
   'selection-followup': ['followups.context', 'followups.contextTotal', ...FOLLOWUP_LABELS],
   'attach-cards': ['general.attachCards.styleLabel'],
@@ -109,14 +107,13 @@ function getSearchEntries(translate) {
 /**
  * Filter registered settings search entries by whitespace-separated tokens.
  */
-export function filterSettingsSearch(query, translate = t, hasConnectors = true, hasSessionSearch = false, nativeFullAccess = false) {
+export function filterSettingsSearch(query, translate = t, hasConnectors = true, nativeFullAccess = false) {
   const raw = typeof query === 'string' ? query.trim().toLowerCase() : ''
   if (!raw) return []
   const tokens = raw.split(/\s+/).filter(Boolean)
   const results = []
   for (const { item, title, desc, labels, haystack } of getSearchEntries(translate)) {
     if (item.id === 'connector-monitor' && !hasConnectors) continue
-    if (item.id === 'session-search' && !hasSessionSearch) continue
     if (item.id === 'full-access' && nativeFullAccess) continue
     if (tokens.every((tok) => haystack.includes(tok))) {
       const targetTitle = labels.find(label => label.toLowerCase() === raw)
@@ -213,12 +210,8 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
     const hasConnectors = React.useSyncExternalStore
       ? React.useSyncExternalStore(connectors.subscribe, connectors.getSnapshot)
       : connectors.getSnapshot()
-    const search = hostSync?.sessionSearchAvailable
-    const hasSessionSearch = search && React.useSyncExternalStore
-      ? React.useSyncExternalStore(search.subscribe, search.getSnapshot)
-      : search?.getSnapshot() ?? false
     const nativeFullAccess = hostHasNativeFullAccessConfirmation(ctx)
-    const searchResults = isSearching ? filterSettingsSearch(trimmedQuery, t, hasConnectors, hasSessionSearch, nativeFullAccess) : []
+    const searchResults = isSearching ? filterSettingsSearch(trimmedQuery, t, hasConnectors, nativeFullAccess) : []
 
     // Use the host's existing scroll column; adding another would trap wheel events.
     useLayout(() => {
@@ -331,7 +324,7 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
             ),
           ),
       )
-      : ({ about: h(AboutDshTab), context: h(ContextRulesTab, { state }), notify: h(NotifySoundTab), general: h(GeneralTab, { state, disclose, hasConnectors, hasSessionSearch }) })[activeTab]
+      : ({ about: h(AboutDshTab), context: h(ContextRulesTab, { state }), notify: h(NotifySoundTab), general: h(GeneralTab, { state, disclose, hasConnectors }) })[activeTab]
 
     return h(
       'div',

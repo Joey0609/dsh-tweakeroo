@@ -192,7 +192,7 @@ export function installComposerTools(ctx, store) {
   let release
   function sync() {
     if (store.getSnapshot().composerFullscreen) {
-      if (!release) release = slots.inject ? slots.inject(name, register) : register()
+      if (!release) release = slots.inject(name, register)
     } else {
       release?.()
       release = undefined

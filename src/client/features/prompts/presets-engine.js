@@ -1241,11 +1241,7 @@ export function installPromptPresetsEngine(ctx, presetsStore) {
         return () => {}
       }
     }
-    if (typeof slots.inject === 'function') {
-      disposeSlotReg = slots.inject('conversation.input.left', registerNow)
-    } else {
-      disposeSlotReg = registerNow()
-    }
+    disposeSlotReg = slots.inject('conversation.input.left', registerNow)
   }
 
   function uninstallSlot() {

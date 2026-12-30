@@ -14,7 +14,8 @@ import { bindLocale, t } from '../src/client/core/i18n.js'
 test('General roots and Context preferences have localized demos; child rows have none', () => {
   const expected = SETTINGS_SEARCH_INDEX.filter(item => item.tab === 'general' && !item.group).map(item => item.id).sort()
   const context = ['context-panel', 'time-context']
-  assert.equal(expected.length, 31)
+  assert.equal(expected.length, 30)
+  assert.ok(!expected.includes('session-search'))
   for (const id of context) assert.deepEqual(SETTINGS_SEARCH_INDEX.filter(item => item.id === id).map(item => item.tab), ['context'])
   assert.deepEqual(Object.keys(FEATURE_SCENES).sort(), [...expected, 'taskbar-badge', ...context].sort())
   const R = { ...createFakeReact(), useId: () => 'demo-id', useLayoutEffect() {} }
@@ -38,15 +39,10 @@ test('General roots and Context preferences have localized demos; child rows hav
       visit(node.children)
     }
     try {
-      visit(GeneralTab({ state: { connectorMonitor: true, sessionSearch: { enabled: true } }, hasConnectors: false, hasSessionSearch: false, disclose: id => ({ id, open: false }) }))
+      visit(GeneralTab({ state: { connectorMonitor: true }, hasConnectors: false, disclose: id => ({ id, open: false }) }))
       assert.ok(!texts.includes(t('general.connectorMonitor.title')))
-      assert.ok(!texts.includes(t('history.name')))
-      assert.deepEqual(buttons.map(node => node.props['data-tweakeroo-demo']).sort(), expected.filter(id => !['connector-monitor', 'session-search'].includes(id)))
-      for (const term of ['history.name', 'history.rebuild', 'history.includeTools', 'demo.session-search']) {
-        assert.ok(!filterSettingsSearch(t(term), t, true, false).some(row => row.id === 'session-search'))
-        assert.ok(filterSettingsSearch(t(term), t, true, true).some(row => row.id === 'session-search'))
-      }
-      assert.ok(filterSettingsSearch('ctrl+f', t, true, false).some(row => row.id === 'session-find'))
+      assert.deepEqual(buttons.map(node => node.props['data-tweakeroo-demo']).sort(), expected.filter(id => id !== 'connector-monitor'))
+      assert.ok(filterSettingsSearch('ctrl+f', t).some(row => row.id === 'session-find'))
       buttons.length = texts.length = 0
       visit(ContextTab({ state: { contextPanel: false } }))
       assert.deepEqual(buttons.map(node => node.props['data-tweakeroo-demo']), context)
@@ -61,7 +57,7 @@ test('General roots and Context preferences have localized demos; child rows hav
         assert.equal(button.props['aria-expanded'], false)
       }
       buttons.length = texts.length = 0
-      visit(GeneralTab({ state: {}, hasConnectors: true, hasSessionSearch: true, disclose: id => ({ id, open: false }) }))
+      visit(GeneralTab({ state: {}, hasConnectors: true, disclose: id => ({ id, open: false }) }))
       assert.deepEqual(buttons.map(node => node.props['data-tweakeroo-demo']).sort(), expected)
       for (const button of buttons) {
         const id = button.props['data-tweakeroo-demo']
@@ -77,8 +73,8 @@ test('General roots and Context preferences have localized demos; child rows hav
           assert.ok(summary.length < t(item.descKey).length)
           assert.ok(!texts.includes(t(item.descKey)))
         }
-        assert.ok(filterSettingsSearch(summary, t, true, true).some(row => row.id === id && row.desc === summary))
-        assert.ok(filterSettingsSearch(t(item.descKey), t, true, true).some(row => row.id === id))
+        assert.ok(filterSettingsSearch(summary, t).some(row => row.id === id && row.desc === summary))
+        assert.ok(filterSettingsSearch(t(item.descKey), t).some(row => row.id === id))
         assert.notEqual(summary, `demo.${id}`)
       }
       texts.length = 0
@@ -96,7 +92,7 @@ test('native full-access confirmation hides the complete legacy setting and sear
   const oldHost = {}
   const newHost = { permissionModes: {} }
   const render = ctx => createGeneralTab(R, ui, {}, undefined, ctx)({
-    state: {}, hasConnectors: true, hasSessionSearch: true, disclose: id => ({ id, open: false }),
+    state: {}, hasConnectors: true, disclose: id => ({ id, open: false }),
   }).children[0].children.filter(Boolean)
   const oldRows = render(oldHost)
   const newRows = render(newHost)
@@ -131,12 +127,12 @@ test('native full-access confirmation hides the complete legacy setting and sear
     try {
       for (const term of ['general.fullAccess.title', 'general.fullAccess.desc', 'demo.full-access']) {
         const query = t(term)
-        assert.ok(filterSettingsSearch(query, t, true, true, false).some(row => row.id === 'full-access'))
-        assert.ok(!filterSettingsSearch(query, t, true, true, true).some(row => row.id === 'full-access'))
+        assert.ok(filterSettingsSearch(query, t, true, false).some(row => row.id === 'full-access'))
+        assert.ok(!filterSettingsSearch(query, t, true, true).some(row => row.id === 'full-access'))
       }
       assert.ok(searchPanel(oldHost, t('general.fullAccess.title')).includes('full-access'))
       assert.ok(!searchPanel(newHost, t('general.fullAccess.title')).includes('full-access'))
-      assert.ok(filterSettingsSearch(t('general.cacheHit.title'), t, true, true, true).some(row => row.id === 'cache-hit'))
+      assert.ok(filterSettingsSearch(t('general.cacheHit.title'), t, true, true).some(row => row.id === 'cache-hit'))
     } finally {
       cleanup()
     }
@@ -329,7 +325,6 @@ test('new General scenes animate offline, rewind cleanly and leave a legible red
     ['enter-newline', '再运行测试', 'Then run tests'],
     ['context-panel', '技能注入', 'Skill Injections', .6],
     ['time-context', '未注入时间信息', 'No date included'],
-    ['session-search', '界面草图', 'UI mockups'],
     ['selection-followup', '存活时间', 'how long a cache entry lasts'],
     ['followup-suggestions', '给我一个示例', 'Show an example'],
     ['instructions', '已保存', 'Saved'],

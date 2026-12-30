@@ -32,8 +32,6 @@ test('client.js registers cleanly with DSH __ModuleLoader__ contract as dsh-twea
   assert.equal(typeof apply, 'function')
 })
 
-const sessionSearch = { enabled: false, includeUser: true, includeAssistant: false, includeTools: false, includeArchived: false, highlight: true, currentWorkspace: false }
-
 const portableDefaults = {
   workspaceAppearanceMap: {}, workspaceEmojiSlots: [], workspaceColors: false, workspaceIcons: false, promptStash: false,
   composerFullscreen: false, messageTimestamp: false,
@@ -47,12 +45,10 @@ test('v1.4 opt-ins, workspace icons and existing toggles survive partial updates
   store.setSetting('composerEasterEggs', true)
   store.setSetting('workspaceAppearanceMap', appearance)
   for (const key of Object.keys(flags)) store.setSetting(key, true)
-  store.setSetting('sessionSearch', { enabled: true })
   const saved = parseTweakerooSettings(storage.getItem(TWEAKEROO_SETTINGS_STORAGE_KEY))
   for (const key of Object.keys(flags)) assert.equal(saved[key], true, key)
   assert.deepEqual(saved.workspaceAppearanceMap, appearance)
   assert.equal(saved.composerEasterEggs, true)
-  assert.equal(saved.sessionSearch.enabled, true)
   store.dispose()
 })
 
@@ -118,7 +114,6 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
   assert.deepEqual(parseTweakerooSettings(null), {
     ...portableDefaults,
     archiveDelete: false,
-    sessionSearch,
     ...followupDefaults,
     workspaceRecentSort: false,
     workspaceRunningFirst: false,
@@ -141,7 +136,6 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
   assert.deepEqual(parseTweakerooSettings('not-json'), {
     ...portableDefaults,
     archiveDelete: false,
-    sessionSearch,
     ...followupDefaults,
     workspaceRecentSort: false,
     workspaceRunningFirst: false,
@@ -184,7 +178,6 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
     {
       ...portableDefaults,
       ...followupDefaults,
-      sessionSearch,
       workspaceRecentSort: true,
       workspaceRunningFirst: true,
       workspacePinButton: true,

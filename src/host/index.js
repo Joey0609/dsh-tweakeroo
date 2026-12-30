@@ -4,7 +4,6 @@ import { dirname, isAbsolute } from 'node:path'
 import { createInstructionsService } from './services/instructions.js'
 import { createConnectorMonitor } from './services/connector-monitor.js'
 import { createStorageInspectorService } from './services/storage-inspector.js'
-import { createSessionSearchService, supportsSessionSearch } from './services/session-search.js'
 import { createFollowupService } from './services/followups.js'
 import {
   DEFAULT_ARCHIVE_CLEANER,
@@ -166,12 +165,6 @@ export function apply(ctx, config = {}) {
 
   let workspaceRegistry, sessions, sessionQuery, sessionPersistence, projectionCache, tokenMeter, compaction
   const runtimeVersion = detectRunningDshVersion(ctx)
-  const sessionSearchSvc = supportsSessionSearch(runtimeVersion) ? createSessionSearchService({
-    getSessionQuery: () => workspaceRegistry && sessionQuery,
-    getSessionPersistence: () => sessionPersistence,
-    getWorkspaces: () => workspaceRegistry.list(),
-    getArchivedSessionIds: () => workspaceRegistry.archivedSessionIds,
-  }) : null
   const fileAccess = {
     dshHome: config?.dshHome || process.env.DSH_HOME || dirname(defaultSettingsPath()),
     getWorkspaces: async () => (workspaceRegistry?.list() ?? [])
@@ -198,7 +191,6 @@ export function apply(ctx, config = {}) {
     taskbarBadgeSvc.dispose()
     followupSvc.dispose()
     storageInspectorSvc.dispose()
-    sessionSearchSvc?.dispose()
     archiveCleanerSvc.dispose()
     lanAccessSvc.dispose()
   }, 'tweakeroo: host-services')
@@ -264,7 +256,6 @@ export function apply(ctx, config = {}) {
         followupSvc,
         instructionsSvc,
         storageInspectorSvc,
-        sessionSearchSvc,
         aboutDshSvc,
         taskbarBadgeSvc,
       })

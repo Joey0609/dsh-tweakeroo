@@ -509,9 +509,7 @@ function createSmoothedAssistantWrapper(Inner, smoothStore) {
     const node = props?.node
     const data = node?.data
     const blocks = Array.isArray(data?.blocks) ? data.blocks : null
-    // DSH's assistant-step contract uses running/settled/interrupted (0.3+).
-    // Keep the old streaming spelling for compatibility.
-    const streaming = data?.status === 'running' || data?.status === 'streaming'
+    const streaming = data?.status === 'running'
     const stepId = JSON.stringify([props?.sessionId ?? '', node?.key ?? node?.id ?? '', props?.groupPart ?? ''])
     const tailIndex = blocks && blocks.length > 0 ? blocks.length - 1 : -1
     const tailBlock = tailIndex >= 0 ? blocks[tailIndex] : null
