@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as tick } from 'node:timers/promises'
-import { createFakeReact } from './helpers.mjs'
+import { createFakeReact, fakeMutationObserver } from './helpers.mjs'
 import { handleFollowupKey, installFollowupSuggestions } from '../src/client/features/prompts/followup-suggestions.js'
 import { installSelectionFollowup, renderSelectionMarkdown } from '../src/client/features/prompts/selection-followup.js'
 import { StorageTab, StorageFileActions } from '../src/client/ui/tabs/StorageTab.js'
@@ -605,7 +605,8 @@ test('native selection pill only calls the model after explicit send; a session 
     }
   }
   const requests = []
-  const win = Object.assign(new EventTarget(), { innerWidth: 800, innerHeight: 600, fetch: async (_, init) => {
+  const observers = []
+  const win = Object.assign(new EventTarget(), { innerWidth: 800, innerHeight: 600, ResizeObserver: fakeMutationObserver(observers), fetch: async (_, init) => {
     requests.push(JSON.parse(init.body)); return new Response('answer')
   } })
   const doc = Object.assign(new EventTarget(), { body: new Element('body'), head: new Element('head'), getElementById: () => null, createElement: tag => new Element(tag) })
@@ -629,9 +630,22 @@ test('native selection pill only calls the model after explicit send; a session 
   const prefs = { selectionFollowup: true, selectionOptions: { maxTokens: 3500, effort: 'low' } }
   const dispose = installSelectionFollowup({ slots, sessions, modelDirectories }, { getSnapshot: () => prefs }, createFakeReact())
   const action = slots['conversation.chat.selection-actions']
-  action({ sessionId: 'abc', readText: () => 'quote', clearSelection() {}, dismiss() {} }).props.onClick()
+  const ask = action({ sessionId: 'abc', readText: () => 'quote', clearSelection() {}, dismiss() {} })
+  assert.equal(ask.props.className, 'dsh-twk-sf-action')
+  ask.props.onClick()
   const panel = doc.body.children[0]
   assert.equal(panel.hidden, false)
+  const css = doc.head.children.find(el => el.id === 'dsh-tweakeroo-selection-followup-style').textContent
+  assert.match(css, /\.dsh-twk-sf-action \{[^}]*padding:5px 10px;[^}]*font:var\(--dsw-font-xs-13,/)
+  assert.match(css, /\.dsh-twk-sf \{[^}]*overflow:visible;[^}]*border:0;[^}]*box-shadow:[^}]*var\(--sf-blue\)/)
+  assert.match(css, /\.dsh-twk-sf:has\(\[data-resize\][^{]+\{ box-shadow:[^}]*var\(--sf-blue\)/)
+  assert.match(css, /\[data-answer\] \{[^}]*flex:1 1 auto;[^}]*overflow:auto/)
+  assert.equal(panel.style.height || '', '')
+  assert.equal(panel.style.minHeight, '')
+  assert.equal(panel.style.maxHeight, '560px')
+  panel.offsetHeight = 296
+  win.dispatchEvent(new Event('resize'))
+  assert.equal(panel.style.top, '292px')
   const pin = panel.querySelector('[data-pin]')
   assert.equal(pin.getAttribute('aria-pressed'), 'false')
   pin.dispatchEvent(new Event('click'))
@@ -694,20 +708,59 @@ test('native selection pill only calls the model after explicit send; a session 
   assert.equal(requests[0].contextMode, 'selection')
   assert.deepEqual(requests[1].history, [{ role: 'user', text: 'one' }, { role: 'assistant', text: 'answer' }])
   assert.deepEqual(prefs.selectionOptions, { maxTokens: 3500, effort: 'low' })
-  // Dragging the header moves the window.
+  // The growing answer keeps the panel and its footer on screen.
+  panel.offsetHeight = 560
+  observers[0].trigger()
+  assert.deepEqual([panel.style.width, panel.style.top, panel.style.minHeight], ['420px', '28px', ''])
+  // Dragging the header moves the window without leaving the viewport.
   const startLeft = parseFloat(panel.style.left)
   const startTop = parseFloat(panel.style.top)
-  panel.querySelector('[data-header]').dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { button: 0, clientX: 100, clientY: 100 }))
-  doc.dispatchEvent(Object.assign(new Event('pointermove', { bubbles: true }), { clientX: 70, clientY: 120 }))
-  doc.dispatchEvent(new Event('pointerup', { bubbles: true }))
+  const pointer = (el, type, clientX, clientY, pointerId = 1) => el.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { button: 0, clientX, clientY, pointerId }))
+  pointer(panel.querySelector('[data-header]'), 'pointerdown', 100, 100)
+  pointer(doc, 'pointermove', 70, 90)
+  pointer(doc, 'pointerup', 70, 90)
   assert.equal(parseFloat(panel.style.left), startLeft - 30)
-  assert.equal(parseFloat(panel.style.top), startTop + 20)
+  assert.equal(parseFloat(panel.style.top), startTop - 10)
+  assert.equal(panel.style.minHeight, '')
+  const handles = panel.children.filter(el => el.getAttribute('data-resize'))
+  assert.deepEqual(handles.map(el => el.style.cursor).sort(), ['e', 'n', 'ne', 'nw', 's', 'se', 'sw', 'w'].map(dir => `${dir}-resize`))
+  const corner = handles.find(el => el.getAttribute('data-resize') === 'nw')
+  pointer(corner, 'pointerdown', 100, 100)
+  pointer(doc, 'pointermove', 60, 50, 2)
+  assert.equal(panel.style.width, '420px')
+  pointer(doc, 'pointermove', 60, 50)
+  pointer(doc, 'pointercancel', 60, 50)
+  pointer(doc, 'pointermove', 0, 0)
+  const bounds = () => [panel.style.left, panel.style.top, panel.style.width, panel.style.minHeight]
+  assert.deepEqual(bounds(), ['298px', '12px', '460px', '566px'])
+  assert.equal(panel.style.maxHeight, '566px')
+  for (const [target, reason] of [[corner, 'lostpointercapture'], [win, 'blur']]) {
+    pointer(corner, 'pointerdown', 100, 100)
+    pointer(target, reason, 100, 100)
+    pointer(doc, 'pointermove', 0, 0)
+    assert.deepEqual(bounds(), ['298px', '12px', '460px', '566px'], reason)
+  }
+  Object.assign(win, { innerWidth: 375, innerHeight: 460 })
+  win.dispatchEvent(new Event('resize'))
+  assert.deepEqual(bounds(), ['12px', '12px', '351px', '436px'])
+  assert.equal(panel.style.maxHeight, '436px')
+  Object.assign(win, { innerWidth: 800, innerHeight: 600 })
+  win.dispatchEvent(new Event('resize'))
+  assert.deepEqual(bounds(), ['298px', '12px', '460px', '566px'])
   // Opening a second selection keeps the asked window open and opens a new window; cache mode locks both model & effort.
   prefs.selectionOptions.mode = 'cache'
   action({ sessionId: 'abc', readText: () => 'quote2', clearSelection() {}, dismiss() {} }).props.onClick()
   const openPanels = doc.body.children.filter(el => el.attrs?.role === 'dialog')
   assert.equal(openPanels.length, 2)
   const panel2 = openPanels[1]
+  assert.deepEqual([panel2.style.width, panel2.style.minHeight], ['420px', ''])
+  panel2.offsetHeight = 296
+  win.dispatchEvent(new Event('resize'))
+  const leftEdge = panel2.children.find(el => el.getAttribute('data-resize') === 'w')
+  pointer(leftEdge, 'pointerdown', 100, 100)
+  pointer(doc, 'pointermove', 50, 100)
+  pointer(doc, 'pointerup', 50, 100)
+  assert.deepEqual([panel2.style.width, panel2.style.minHeight, panel2.style.top], ['470px', '', '292px'])
   const footer2 = panel2.querySelector('[data-actions]')
   const [m2, e2, c2] = footer2.querySelector('[data-options]').children.map(w => w.children[0])
   assert.equal(m2.disabled, true)
@@ -724,9 +777,14 @@ test('native selection pill only calls the model after explicit send; a session 
   // Session switch auto-closes only the unasked/unpinned window; pinned or asked windows require manual close.
   changeSession()
   assert.equal(panel2.hidden, true)
+  assert.equal(observers[1].target, null)
   assert.equal(panel.hidden, false)
+  pointer(corner, 'pointerdown', 100, 100)
   panel.querySelector('[data-close]').dispatchEvent(new Event('click'))
+  pointer(doc, 'pointermove', 0, 0)
+  assert.deepEqual(bounds(), ['298px', '12px', '460px', '566px'])
   assert.equal(panel.hidden, true)
+  assert.equal(observers[0].target, null)
   dispose()
   assert.equal(slots['conversation.chat.selection-actions'], undefined)
 })
