@@ -3,20 +3,25 @@ import assert from 'node:assert/strict'
 import { createFakeReact } from './helpers.mjs'
 import { createBasicPrimitives } from '../src/client/ui/primitives/controls.js'
 import { createGeneralTab } from '../src/client/ui/tabs/GeneralTab.js'
-import { SETTINGS_SEARCH_INDEX, filterSettingsSearch } from '../src/client/ui/SettingsApp.js'
+import { createContextRulesTab } from '../src/client/ui/tabs/ContextRulesTab.js'
+import { createSettingsPanel, SETTINGS_SEARCH_INDEX, filterSettingsSearch } from '../src/client/ui/SettingsApp.js'
 import { createFeatureDemoButton, featureDemoPlacement } from '../src/client/ui/demos/tooltip.js'
 import { FEATURE_SCENES, mountFeatureDemo } from '../src/client/ui/demos/player.js'
 import { WORKSPACE_PIN_IDLE, WORKSPACE_PIN_HOVER, workspacePinSvg } from '../src/client/features/workspace/pin-ui.js'
 import { workspaceEmojiAddPath, workspaceEmojiChoices } from '../src/client/features/workspace/appearance.js'
 import { bindLocale, t } from '../src/client/core/i18n.js'
 
-test('every General root has one demo in both languages; child rows have none', () => {
+test('General roots and Context preferences have localized demos; child rows have none', () => {
   const expected = SETTINGS_SEARCH_INDEX.filter(item => item.tab === 'general' && !item.group).map(item => item.id).sort()
-  assert.equal(expected.length, 33)
-  assert.deepEqual(Object.keys(FEATURE_SCENES).sort(), [...expected, 'taskbar-badge'].sort())
+  const context = ['context-panel', 'time-context']
+  assert.equal(expected.length, 31)
+  assert.ok(!expected.includes('session-search'))
+  for (const id of context) assert.deepEqual(SETTINGS_SEARCH_INDEX.filter(item => item.id === id).map(item => item.tab), ['context'])
+  assert.deepEqual(Object.keys(FEATURE_SCENES).sort(), [...expected, 'taskbar-badge', ...context].sort())
   const R = { ...createFakeReact(), useId: () => 'demo-id', useLayoutEffect() {} }
   const ui = createBasicPrimitives(R)
   const GeneralTab = createGeneralTab(R, ui, {})
+  const ContextTab = createContextRulesTab(R, ui, {})
   for (const locale of ['zh', 'en']) {
     const cleanup = bindLocale({ locale: { register() {}, getSnapshot: () => ({ locale }) } })
     const buttons = []
@@ -34,17 +39,25 @@ test('every General root has one demo in both languages; child rows have none', 
       visit(node.children)
     }
     try {
-      visit(GeneralTab({ state: { connectorMonitor: true, sessionSearch: { enabled: true } }, hasConnectors: false, hasSessionSearch: false, disclose: id => ({ id, open: false }) }))
+      visit(GeneralTab({ state: { connectorMonitor: true }, hasConnectors: false, disclose: id => ({ id, open: false }) }))
       assert.ok(!texts.includes(t('general.connectorMonitor.title')))
-      assert.ok(!texts.includes(t('history.name')))
-      assert.deepEqual(buttons.map(node => node.props['data-tweakeroo-demo']).sort(), expected.filter(id => !['connector-monitor', 'session-search'].includes(id)))
-      for (const term of ['history.name', 'history.rebuild', 'history.includeTools', 'demo.session-search']) {
-        assert.ok(!filterSettingsSearch(t(term), t, true, false).some(row => row.id === 'session-search'))
-        assert.ok(filterSettingsSearch(t(term), t, true, true).some(row => row.id === 'session-search'))
-      }
-      assert.ok(filterSettingsSearch('ctrl+f', t, true, false).some(row => row.id === 'session-find'))
+      assert.deepEqual(buttons.map(node => node.props['data-tweakeroo-demo']).sort(), expected.filter(id => id !== 'connector-monitor'))
+      assert.ok(filterSettingsSearch('ctrl+f', t).some(row => row.id === 'session-find'))
       buttons.length = texts.length = 0
-      visit(GeneralTab({ state: {}, hasConnectors: true, hasSessionSearch: true, disclose: id => ({ id, open: false }) }))
+      visit(ContextTab({ state: { contextPanel: false } }))
+      assert.deepEqual(buttons.map(node => node.props['data-tweakeroo-demo']), context)
+      assert.ok(!texts.includes(t('demo.context-panel')), 'keep the panel preference on one line')
+      for (const button of buttons) {
+        const id = button.props['data-tweakeroo-demo']
+        const summary = t(`demo.${id}`)
+        assert.notEqual(summary, `demo.${id}`)
+        const hit = filterSettingsSearch(summary, t).find(row => row.id === id)
+        assert.equal(hit?.tab, 'context')
+        assert.equal(button.props['aria-label'], t('demo.label', { title: hit.title }))
+        assert.equal(button.props['aria-expanded'], false)
+      }
+      buttons.length = texts.length = 0
+      visit(GeneralTab({ state: {}, hasConnectors: true, disclose: id => ({ id, open: false }) }))
       assert.deepEqual(buttons.map(node => node.props['data-tweakeroo-demo']).sort(), expected)
       for (const button of buttons) {
         const id = button.props['data-tweakeroo-demo']
@@ -60,13 +73,66 @@ test('every General root has one demo in both languages; child rows have none', 
           assert.ok(summary.length < t(item.descKey).length)
           assert.ok(!texts.includes(t(item.descKey)))
         }
-        assert.ok(filterSettingsSearch(summary, t, true, true).some(row => row.id === id && row.desc === summary))
-        assert.ok(filterSettingsSearch(t(item.descKey), t, true, true).some(row => row.id === id))
+        assert.ok(filterSettingsSearch(summary, t).some(row => row.id === id && row.desc === summary))
+        assert.ok(filterSettingsSearch(t(item.descKey), t).some(row => row.id === id))
         assert.notEqual(summary, `demo.${id}`)
       }
       texts.length = 0
       visit(GeneralTab({ state: { suggestionOptions: { mode: 'cache' }, selectionOptions: { mode: 'cache' } }, disclose: id => ({ id, open: false }) }))
       assert.equal(texts.filter(s => s === t('followups.warning')).length, 2)
+    } finally {
+      cleanup()
+    }
+  }
+})
+
+test('native full-access confirmation hides the complete legacy setting and search entry', tctx => {
+  const R = { ...createFakeReact(), useId: () => 'demo-id', useLayoutEffect() {} }
+  const ui = createBasicPrimitives(R)
+  const oldHost = {}
+  const newHost = { permissionModes: {} }
+  const render = ctx => createGeneralTab(R, ui, {}, undefined, ctx)({
+    state: {}, hasConnectors: true, disclose: id => ({ id, open: false }),
+  }).children[0].children.filter(Boolean)
+  const oldRows = render(oldHost)
+  const newRows = render(newHost)
+  const oldIndex = oldRows.findIndex(row => row.props.demoId === 'full-access')
+  assert.ok(oldIndex > 0)
+  assert.equal(oldRows[oldIndex].props.control.type, ui.ToggleSwitch)
+  assert.equal(oldRows[oldIndex - 1].type, ui.Divider)
+  assert.equal(oldRows[oldIndex + 1].type, ui.Divider)
+  assert.deepEqual(newRows.map(row => [row.type, row.props.demoId]),
+    oldRows.filter((_, i) => i !== oldIndex && i !== oldIndex - 1).map(row => [row.type, row.props.demoId]))
+
+  const originalReact = globalThis.React
+  tctx.after(() => {
+    if (originalReact === undefined) delete globalThis.React
+    else globalThis.React = originalReact
+  })
+  function searchPanel(ctx, query) {
+    globalThis.React = { ...R, useState: init => R.useState(init === '' ? query : init) }
+    const panel = createSettingsPanel({ getSnapshot: () => ({}) }, undefined, ctx)()
+    const keys = []
+    function visit(node) {
+      if (Array.isArray(node)) return node.forEach(visit)
+      if (!node?.children) return
+      if (node.type === 'button' && node.props.key) keys.push(node.props.key)
+      visit(node.children)
+    }
+    visit(panel)
+    return keys
+  }
+  for (const locale of ['zh', 'en']) {
+    const cleanup = bindLocale({ locale: { register() {}, getSnapshot: () => ({ locale }) } })
+    try {
+      for (const term of ['general.fullAccess.title', 'general.fullAccess.desc', 'demo.full-access']) {
+        const query = t(term)
+        assert.ok(filterSettingsSearch(query, t, true, false).some(row => row.id === 'full-access'))
+        assert.ok(!filterSettingsSearch(query, t, true, true).some(row => row.id === 'full-access'))
+      }
+      assert.ok(searchPanel(oldHost, t('general.fullAccess.title')).includes('full-access'))
+      assert.ok(!searchPanel(newHost, t('general.fullAccess.title')).includes('full-access'))
+      assert.ok(filterSettingsSearch(t('general.cacheHit.title'), t, true, true).some(row => row.id === 'cache-hit'))
     } finally {
       cleanup()
     }
@@ -191,12 +257,52 @@ test('demo opens with a complete stage and no synchronous geometry reads; first 
   assert.equal(host.children.length, 0)
 })
 
-test('a full 60 Hz loop never replaces the clock text, and other labels only change at transitions', () => {
-  for (const [id, expected] of [['message-timestamp', 0], ['cache-hit', 2], ['full-access', 2], ['model-groups', 4], ['session-find', 6], ['taskbar-badge', 2]]) {
+test('only the context preview gets a taller stage and its pointer tracks the dock after resize', () => {
+  const { host, step, pending, motion } = makeDemoHost()
+  host.style.minHeight = '80px'
+  const stop = mountFeatureDemo(host, 'context-panel', true)
+  const stage = host.firstElementChild
+  const pointer = stage.firstElementChild
+  assert.equal(stage.style.width, '100%')
+  assert.ok(!stage.style.transform, 'do not shrink the small legend text')
+  assert.equal(stage.style.height, '288px')
+  assert.equal(host.style.minHeight, stage.style.height)
+  step(0)
+  step(4400 * .17)
+  assert.equal(pointer.style.transform, 'translate3d(217px,265px,0)')
+  step(4400 * .2)
+  const [composer, , panel] = stage.children[1].children
+  const grid = panel.children.at(-1)
+  assert.equal(grid.children.length, 8 * 4)
+  assert.match(grid.style.cssText, /gap:4px 6px;grid-auto-rows:18px/)
+  assert.equal(composer.style.opacity, '0', 'the two sets of text must not overlap at mid-entry')
+  step(4400 * .3)
+  const held = panel.style
+  panel.style = new Proxy(held, { set() { assert.fail('do not repaint the held report') } })
+  step(4400 * .7)
+  panel.style = held
+  host.clientWidth = 360
+  host.ownerDocument.defaultView.dispatchEvent(new Event('resize'))
+  step(4400 * .88)
+  assert.equal(pointer.style.transform, 'translate3d(307px,265px,0)')
+  motion.matches = true
+  motion.dispatchEvent(new Event('change'))
+  assert.equal(pointer.style.opacity, '0')
+  assert.equal(pending(), null)
+  stop()
+  assert.equal(host.style.minHeight, '80px')
+  const stopTime = mountFeatureDemo(host, 'time-context', true)
+  assert.match(host.firstElementChild.style.cssText, /height:180px/)
+  assert.equal(host.style.minHeight, '80px')
+  stopTime()
+})
+
+test('a full 60 Hz loop keeps clock and meter text stable; other labels only change at transitions', () => {
+  for (const [id, expected, frames = 150] of [['context-panel', 0, 264], ['message-timestamp', 0], ['cache-hit', 2], ['full-access', 2], ['model-groups', 4], ['session-find', 6], ['taskbar-badge', 2]]) {
     const { host, step, textWrites } = makeDemoHost()
     const stop = mountFeatureDemo(host, id, false)
     const initial = textWrites()
-    for (let frame = 0; frame <= 150; frame++) step(frame * 1000 / 60)
+    for (let frame = 0; frame <= frames; frame++) step(frame * 1000 / 60)
     assert.equal(textWrites() - initial, expected, id)
     stop()
   }
@@ -218,8 +324,8 @@ test('new General scenes animate offline, rewind cleanly and leave a legible red
     ['connector-monitor', '已连接 · 12 个工具', 'Connected · 12 tools'],
     ['session-find', '2/2', '2/2'],
     ['enter-newline', '再运行测试', 'Then run tests'],
+    ['context-panel', '技能注入', 'Skill Injections', .6],
     ['time-context', '未注入时间信息', 'No date included'],
-    ['session-search', '界面草图', 'UI mockups'],
     ['selection-followup', '存活时间', 'how long a cache entry lasts'],
     ['followup-suggestions', '给我一个示例', 'Show an example'],
     ['instructions', '已保存', 'Saved'],
@@ -266,6 +372,15 @@ test('new General scenes animate offline, rewind cleanly and leave a legible red
     step(duration * (still ?? .9))
     const result = visible(host)
     if (id === 'message-timestamp') assert.ok(!result.includes('22:06:18'))
+    if (id === 'context-panel') {
+      assert.match(before, /61%/)
+      assert.doesNotMatch(before, /tok/)
+      assert.ok(result.includes(english ? 'Context: 61.3% used' : '上下文已用 61.3%'))
+      assert.match(result, /≈78,464 \/ 128,000 tok/)
+      assert.deepEqual(result.match(/≈[\d,]+ tok/g), ['≈6,200 tok', '≈12,400 tok', '≈4,700 tok', '≈9,400 tok',
+        '≈2,400 tok', '≈15,700 tok', '≈27,664 tok', '≈49,536 tok'])
+      assert.match(result, /38\.7%\s+≈49,536 tok/)
+    }
     assert.ok(result.includes(english ? en : zh), `${id}: ${result}`)
     assert.notEqual(result, before, id)
     if (id === 'prompt-stash') {

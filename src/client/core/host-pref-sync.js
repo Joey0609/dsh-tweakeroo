@@ -44,6 +44,7 @@ function isAllDefaultPrefSnapshot(key, rawValue) {
         && !(Array.isArray(parsed.workspaceEmojiSlots) && parsed.workspaceEmojiSlots.some(Boolean))
         && !(typeof parsed.activeSessionColor === 'string' && /^#[a-f0-9]{6}$/i.test(parsed.activeSessionColor))
         && parsed.preciseCacheHit !== true
+        && parsed.contextPanel !== true
         && parsed.archiveDelete !== true
         && parsed.connectorMonitor !== true
         && parsed.sessionFind !== true
@@ -108,6 +109,7 @@ function mergeHostTimeContextIntoSettingsRaw(raw, hostSettings) {
     quickAttachButton: base.quickAttachButton === true,
     smartList: base.smartList === true,
     preciseCacheHit: base.preciseCacheHit === true,
+    contextPanel: base.contextPanel === true,
     archiveDelete: base.archiveDelete === true,
     connectorMonitor: base.connectorMonitor === true,
     sessionFind: base.sessionFind === true,
@@ -126,16 +128,6 @@ function mergeHostTimeContextIntoSettingsRaw(raw, hostSettings) {
 export function createHostSyncedStorage(rawStorage, rawWin, fetchFn) {
   const memoryFallback = new Map()
   const storageListeners = new Set()
-  // Runtime capability, never persisted or inferred from a saved search switch.
-  const searchListeners = new Set()
-  let hasSessionSearch = false
-  const sessionSearchAvailable = {
-    getSnapshot: () => hasSessionSearch,
-    subscribe(fn) {
-      searchListeners.add(fn)
-      return () => searchListeners.delete(fn)
-    },
-  }
   const pendingPatch = new Map()
   const userDirtyKeys = new Set()
   let hydrated = false
@@ -298,8 +290,6 @@ export function createHostSyncedStorage(rawStorage, rawWin, fetchFn) {
           noteHydrateFailure()
           return
         }
-        const available = payload.capabilities?.sessionSearch === true
-        if (hasSessionSearch && !available) setSearchAvailable(false)
         lastHydrateFailAt = 0
         retryCount = 0
         clearRetryTimer()
@@ -341,7 +331,6 @@ export function createHostSyncedStorage(rawStorage, rawWin, fetchFn) {
         }
 
         hydrated = true
-        if (!hasSessionSearch && available) setSearchAvailable(true)
         for (const [k, v] of Object.entries(seedPatch)) {
           if (!pendingPatch.has(k)) pendingPatch.set(k, v)
         }
@@ -358,13 +347,6 @@ export function createHostSyncedStorage(rawStorage, rawWin, fetchFn) {
     return inflightHydrate
   }
 
-  function setSearchAvailable(value) {
-    hasSessionSearch = value
-    for (const fn of [...searchListeners]) {
-      try { fn() } catch { /* isolate listener failures */ }
-    }
-  }
-
   function dispose() {
     disposed = true
     if (flushTimer !== null) {
@@ -373,7 +355,6 @@ export function createHostSyncedStorage(rawStorage, rawWin, fetchFn) {
     }
     clearRetryTimer()
     storageListeners.clear()
-    searchListeners.clear()
     pendingPatch.clear()
     userDirtyKeys.clear()
   }
@@ -381,7 +362,6 @@ export function createHostSyncedStorage(rawStorage, rawWin, fetchFn) {
   return {
     storage: syncedStorage,
     win: syncedWin,
-    sessionSearchAvailable,
     hydrateFromHost,
     flushPending,
     dispose,

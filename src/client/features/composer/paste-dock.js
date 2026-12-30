@@ -12,6 +12,7 @@ import { t } from '../../core/i18n.js'
 export const TWEAKEROO_PASTE_DOCK_KEY = 'dsh-tweakeroo:paste-dock'
 const PASTE_DOCK_API = '/plugins/tweakeroo/paste-dock'
 export const DSH_DRAFT_SUBMITTED_TAG = 'dsh-draft-submitted'
+export const PASTE_REMOVE_PATH = 'M6 4.8L8.4 2.4a.85.85 0 0 1 1.2 1.2L7.2 6l2.4 2.4a.85.85 0 0 1-1.2 1.2L6 7.2 3.6 9.6a.85.85 0 0 1-1.2-1.2L4.8 6 2.4 3.6a.85.85 0 0 1 1.2-1.2Z'
 export const MAX_PASTE_BYTES = Math.floor(3.5 * 1024 * 1024)
 
 export const DEFAULT_PASTE_DOCK_SETTINGS = Object.freeze({
@@ -258,12 +259,8 @@ export function computeExpandEditSpan(detectText, badge, content, fallbackFullDr
   return { start: detectText.length, end: detectText.length, text: appendText }
 }
 
-export function readLiveDraft(keyboard, fallbackDraft = '') {
-  try {
-    const snapshotDraft = keyboard?.snapshot?.draft
-    if (typeof snapshotDraft === 'string') return snapshotDraft
-  } catch { /* fall back to React draft */ }
-  return typeof fallbackDraft === 'string' ? fallbackDraft : ''
+export function readLiveDraft(keyboard) {
+  return keyboard?.snapshot?.draft ?? ''
 }
 
 export function wrapKeyboardForSubmit(kb, onBeforeSubmit, onAfterSubmit) {
@@ -376,28 +373,6 @@ export function expandEntryIntoDraft(draft, badge, content) {
   return `${cur}\n\n${text}`
 }
 
-export function resolveDraftClearAction(submitRecord, now = Date.now()) {
-  if (!submitRecord || (now - submitRecord.at) >= 5000) {
-    return { clearEntries: false, deleteFiles: false }
-  }
-  return {
-    clearEntries: true,
-    deleteFiles: submitRecord.mode !== 'file-path',
-  }
-}
-
-function readTargetInputState(target) {
-  try {
-    if (target?.state && typeof target.state.getSnapshot === 'function') {
-      return target.state.getSnapshot()
-    }
-    if (target?.snapshot && typeof target.snapshot === 'object') {
-      return target.snapshot
-    }
-  } catch { /* ignore */ }
-  return null
-}
-
 /**
  * Track a DSH submit using native Lexical `dsh-draft-submitted` tags and the
  * `SubmitMachine` phase lifecycle (`sending` / `submitting` / `adjudicating`).
@@ -418,7 +393,6 @@ export function trackPasteSubmitLifecycle(target, options = {}) {
   } = options
   let settled = false
   let enteredBusy = false
-  let hasNativeSignals = false
   let hasEditorListener = false
   let failMicrotaskQueued = false
   const unsubs = []
@@ -441,9 +415,7 @@ export function trackPasteSubmitLifecycle(target, options = {}) {
     if (settled) return
     settled = true
     cleanup()
-    const restoreDraft = typeof currentDraft === 'string'
-      ? currentDraft === expandedDraft && expandedDraft !== preDraft
-      : expandedDraft !== preDraft
+    const restoreDraft = currentDraft === expandedDraft && expandedDraft !== preDraft
     try { onFailure?.({ mode, preDraft, expandedDraft, restoreDraft }) } catch { /* isolate */ }
   }
 
@@ -468,8 +440,7 @@ export function trackPasteSubmitLifecycle(target, options = {}) {
           const snapshotDraft = st.draft
           queueMicrotask(() => {
             if (settled) return
-            const latest = readTargetInputState(target)
-            fail(latest?.draft ?? snapshotDraft)
+            fail(target.snapshot?.draft ?? snapshotDraft)
           })
         }
       } else {
@@ -480,7 +451,6 @@ export function trackPasteSubmitLifecycle(target, options = {}) {
 
   try {
     if (target?.editor && typeof target.editor.registerUpdateListener === 'function') {
-      hasNativeSignals = true
       hasEditorListener = true
       const offEditor = target.editor.registerUpdateListener((payload) => {
         if (settled) return
@@ -494,45 +464,30 @@ export function trackPasteSubmitLifecycle(target, options = {}) {
 
   try {
     if (target?.state && typeof target.state.subscribe === 'function') {
-      hasNativeSignals = true
       const offState = target.state.subscribe(() => {
-        observeState(readTargetInputState(target))
+        observeState(target.snapshot)
       })
       if (typeof offState === 'function') unsubs.push(offState)
     }
   } catch { /* ignore */ }
 
   const afterSubmit = (caughtErr) => {
-    if (settled) return { status: 'settled', hasNativeSignals }
-    if (caughtErr) {
-      const st = readTargetInputState(target)
-      fail(st?.draft)
-      return { status: 'failed', hasNativeSignals }
+    if (settled) return { status: 'settled' }
+    const st = target?.snapshot
+    if (!caughtErr && isBusySubmitPhase(st?.phase)) {
+      enteredBusy = true
+      return { status: 'pending' }
     }
-    const st = readTargetInputState(target)
-    if (st && typeof st.phase === 'string') {
-      hasNativeSignals = true
-      if (isBusySubmitPhase(st.phase)) {
-        enteredBusy = true
-        return { status: 'pending', hasNativeSignals }
-      }
-      if (typeof st.draft === 'string' && st.draft === '' && expandedDraft.trim() !== '') {
-        succeed()
-        return { status: 'succeeded', hasNativeSignals }
-      }
-      fail(st.draft)
-      return { status: 'failed', hasNativeSignals }
-    }
-    if (st && typeof st.draft === 'string' && st.draft === '' && expandedDraft.trim() !== '') {
+    if (!caughtErr && st?.phase && st.draft === '' && expandedDraft.trim() !== '') {
       succeed()
-      return { status: 'succeeded', hasNativeSignals }
+      return { status: 'succeeded' }
     }
-    return { status: hasNativeSignals ? 'pending' : 'legacy', hasNativeSignals }
+    fail(st?.draft)
+    return { status: 'failed' }
   }
 
   return {
     get settled() { return settled },
-    get hasNativeSignals() { return hasNativeSignals },
     afterSubmit,
     cancel: () => {
       if (settled) return
@@ -542,22 +497,14 @@ export function trackPasteSubmitLifecycle(target, options = {}) {
   }
 }
 
-/**
- * Expand paste placeholders immediately before a composer submit.
- *
- * The React `useInput` draft can lag one render behind the live Lexical
- * projection. A fast interjection (Ctrl/Cmd+Enter or queue-row Steer) can
- * therefore submit the placeholder `【字段N】` before React refreshes the
- * wrapper. Read `keyboard.snapshot.draft` synchronously when available and
- * only fall back to the React draft for older hosts.
- */
-export function expandPasteDraftBeforeSubmit(keyboard, inputActions, fallbackDraft, entries, submitMode = 'inline') {
-  const liveDraft = readLiveDraft(keyboard, fallbackDraft)
+// Read the live draft before a fast interjection, even before React re-renders.
+export function expandPasteDraftBeforeSubmit(keyboard, inputActions, entries, submitMode = 'inline') {
+  const liveDraft = readLiveDraft(keyboard)
   const expanded = expandPastePlaceholders(liveDraft, entries, submitMode)
   if (expanded !== liveDraft && inputActions && typeof inputActions.setDraft === 'function') {
     inputActions.setDraft(expanded)
   }
-  return expanded
+  return { preDraft: liveDraft, appliedExpandedDraft: readLiveDraft(keyboard) || expanded }
 }
 
 export function serializePasteEntryMeta(entry) {
@@ -737,7 +684,8 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
   let restoreComposerSwap = null
   let activeComposerEl = null
   let lastSessionKey = null
-  let modalState = null // { overlay, sessionKey, entryId, onKeyDown }
+  let modalState = null
+  let exitingOverlay = null
   let lastPasteText = ''
   let lastPasteAt = 0
   let hydrateTokenSeq = 0
@@ -745,11 +693,10 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
   // Per-session entries, composer bridges, paste commit queues, submit trackers & undoable expand records
   const MAX_UNDO_EXPAND_RECORDS = 30
   const entriesBySession = new Map() // sessionKey -> Array<entry>
-  const bridgesBySession = new Map() // sessionKey -> { sessionKey, inputActions, getKeyboard, getDraft, setLocalDraft }
+  const bridgesBySession = new Map() // sessionKey -> { sessionKey, inputActions, getKeyboard, getDraft }
   const pasteQueueBySession = new Map() // sessionKey -> Promise
   const pendingTrackersBySession = new Map() // sessionKey -> tracker
   const activeSubmitSessions = new Set() // sessionKey awaiting async read hydration before submit
-  const legacySubmitBySession = new Map() // sessionKey -> { at, mode, entryIds, entries } (only when host lacks native signals)
   const undoExpandRecordsBySession = new Map() // sessionKey -> Array<{ entry, beforeState, afterState, beforeDetectText, afterDetectText, status }>
   const undoListenersBySession = new Map() // sessionKey -> { editor, dispose, lastDetectText }
   const entryListeners = new Set()
@@ -832,7 +779,7 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
     const dispose = editor.registerUpdateListener(({ editorState, prevEditorState, tags } = {}) => {
       if (disposed) return
       const currText = readDetectTextFromEditorState(editorState)
-        ?? readLiveDraft(getBridge(sessionKey)?.getKeyboard?.(), '')
+        ?? readLiveDraft(getBridge(sessionKey)?.getKeyboard?.())
       const prevText = readDetectTextFromEditorState(prevEditorState) ?? listenerState.lastDetectText
       listenerState.lastDetectText = currText
 
@@ -914,14 +861,27 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
     return entriesBySession.get(sessionKey) || []
   }
 
-  function closeModal() {
-    if (!modalState) return
-    const { overlay, onKeyDown } = modalState
-    modalState = null
-    if (onKeyDown) {
-      document.removeEventListener('keydown', onKeyDown, true)
+  function closeModal(immediate = false) {
+    if (immediate && exitingOverlay) {
+      exitingOverlay.remove()
+      exitingOverlay = null
     }
-    overlay.remove()
+    if (!modalState) return
+    const { overlay, onKeyDown, motion } = modalState
+    modalState = null
+    document.removeEventListener('keydown', onKeyDown, true)
+    if (immediate || !motion.length || win?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+      overlay.remove()
+      return
+    }
+    overlay.inert = true
+    exitingOverlay = overlay
+    const finish = () => {
+      overlay.remove()
+      if (exitingOverlay === overlay) exitingOverlay = null
+    }
+    for (const animation of motion) animation.reverse()
+    motion[0].finished.then(finish, finish)
   }
 
   function setEntries(sessionKey, nextList) {
@@ -983,7 +943,6 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
       if (typeof actions.setDraft === 'function') {
         const nextDraft = `${draft}${textToInsert}`
         actions.setDraft(nextDraft)
-        bridge.setLocalDraft?.(nextDraft)
         return true
       }
     }
@@ -999,7 +958,6 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
       if (idx !== -1) {
         const next = cur.slice(0, idx) + replacement + cur.slice(idx + badge.length)
         bridge.inputActions.setDraft(next)
-        bridge.setLocalDraft?.(next)
         return true
       }
       return false
@@ -1034,7 +992,7 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
     if (bridge && bridge.inputActions && typeof bridge.getDraft === 'function') {
       const actions = bridge.inputActions
       const keyboard = bridge.getKeyboard?.()
-      const liveState = readTargetInputState(keyboard)
+      const liveState = keyboard?.snapshot
       if (isBusySubmitPhase(liveState?.phase)) return { ok: false, undoable: false }
       const cur = bridge.getDraft()
       const editor = keyboard?.editor
@@ -1075,9 +1033,7 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
           }
           if (applied) {
             const afterState = typeof editor?.getEditorState === 'function' ? editor.getEditorState() : null
-            const fallbackExpanded = expandEntryIntoDraft(cur, badge, content)
-            const afterDetectText = readDetectTextFromEditorState(afterState) ?? readLiveDraft(keyboard, fallbackExpanded)
-            bridge.setLocalDraft?.(readLiveDraft(keyboard, fallbackExpanded))
+            const afterDetectText = readDetectTextFromEditorState(afterState) ?? readLiveDraft(keyboard)
             const stateChanged = (!beforeState || !afterState || beforeState !== afterState)
               && (detectText !== afterDetectText || (beforeState && afterState && beforeState !== afterState))
             const canTrackUndo = stateChanged && ensureUndoListener(sessionKey, editor, afterDetectText)
@@ -1112,7 +1068,6 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
       if (typeof actions.setDraft === 'function') {
         const next = expandEntryIntoDraft(cur, badge, content)
         actions.setDraft(next)
-        bridge.setLocalDraft?.(next)
         return { ok: true, undoable: false }
       }
     }
@@ -1135,7 +1090,6 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
 
   function restoreEntriesFromStash(sessionKey, metaList, options = {}) {
     cancelPendingTracker(sessionKey)
-    legacySubmitBySession.delete(sessionKey)
     flushUndoExpandRecords(sessionKey)
     if (!Array.isArray(metaList) || metaList.length === 0) {
       setEntries(sessionKey, [])
@@ -1224,7 +1178,7 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
   })
 
   function openPreviewModal(sessionKey, entry) {
-    closeModal()
+    closeModal(true)
     const overlay = document.createElement('div')
     overlay.setAttribute(MODAL_ATTR, '1')
     overlay.style.cssText = [
@@ -1260,9 +1214,20 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
     title.textContent = `${entry.filename} (${t('paste.meta', { chars: formatCharCount(entry.chars), lines: entry.lines })})`
     const closeBtn = document.createElement('button')
     closeBtn.type = 'button'
-    closeBtn.textContent = t('paste.close')
-    closeBtn.style.cssText = 'padding:4px 10px;border-radius:7px;border:1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.28));background:transparent;color:inherit;cursor:pointer;font-size:12px;'
-    closeBtn.addEventListener('click', closeModal)
+    closeBtn.setAttribute('aria-label', t('paste.close'))
+    closeBtn.title = t('paste.close')
+    closeBtn.style.cssText = 'display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:7px;background:transparent;color:inherit;cursor:pointer;'
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('viewBox', '0 0 12 12')
+    svg.setAttribute('aria-hidden', 'true')
+    svg.style.cssText = 'width:18px;height:18px;fill:currentColor;stroke:none;'
+    const cross = document.createElementNS(svg.namespaceURI, 'path')
+    cross.setAttribute('d', PASTE_REMOVE_PATH)
+    svg.appendChild(cross)
+    closeBtn.appendChild(svg)
+    closeBtn.addEventListener('mouseenter', () => { closeBtn.style.background = 'var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12))' })
+    closeBtn.addEventListener('mouseleave', () => { closeBtn.style.background = 'transparent' })
+    closeBtn.addEventListener('click', () => closeModal())
     header.appendChild(title)
     header.appendChild(closeBtn)
 
@@ -1402,7 +1367,13 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
     panel.appendChild(footer)
     overlay.appendChild(panel)
     document.body.appendChild(overlay)
-    modalState = { overlay, sessionKey, entryId: entry.id, onKeyDown }
+    const motion = []
+    modalState = { overlay, sessionKey, entryId: entry.id, onKeyDown, motion }
+    if (overlay.animate && !win?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+      const timing = { duration: 180, easing: 'cubic-bezier(.2,0,.2,1)', fill: 'both' }
+      motion.push(overlay.animate({ opacity: [0, 1] }, timing))
+      motion.push(panel.animate({ transform: ['translateY(8px) scale(.975)', 'none'] }, timing))
+    }
   }
 
   function renderDockReactElement(R, sessionKey, list) {
@@ -1529,20 +1500,22 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
                 right: 6,
                 width: 18,
                 height: 18,
+                boxSizing: 'border-box',
                 padding: 0,
                 border: 'none',
-                borderRadius: '50%',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
+                borderRadius: 5,
+                display: 'grid',
+                placeItems: 'center',
                 background: 'rgba(115,115,125,0.72)',
                 color: '#ffffff',
-                fontSize: 12,
-                lineHeight: 1,
                 cursor: 'pointer',
               },
             },
-            '×',
+            h('svg', {
+              width: 12, height: 12, viewBox: '0 0 12 12',
+              fill: 'currentColor', stroke: 'none',
+              'aria-hidden': 'true',
+            }, h('path', { d: PASTE_REMOVE_PATH })),
           ),
         ),
       ),
@@ -1566,10 +1539,6 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
     const h = R.createElement
     return function TweakerooPasteDockComposerWrapper(props) {
       const sessionKey = props?.sessionId || '__default__'
-      const draft = typeof props?.useInput === 'function'
-        ? (props.useInput((s) => s?.draft) ?? '')
-        : ''
-
       const [, setRev] = R.useState ? R.useState(0) : [0, () => {}]
       if (typeof R.useEffect === 'function') {
         R.useEffect(() => {
@@ -1579,14 +1548,11 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
         }, [])
       }
 
-      const draftRef = R.useRef ? R.useRef(draft) : { current: draft }
-      const prevDraftRef = R.useRef ? R.useRef({ sessionKey, draft }) : { current: { sessionKey, draft } }
       const keyboardRef = R.useRef ? R.useRef(props?.keyboard) : { current: props?.keyboard }
       const inputActionsRef = R.useRef ? R.useRef(props?.inputActions) : { current: props?.inputActions }
-      draftRef.current = draft
       keyboardRef.current = props?.keyboard
       inputActionsRef.current = props?.inputActions
-      const hasInputActions = Boolean(props?.inputActions)
+      const hasInputActions = Boolean(props?.inputActions && props?.keyboard)
 
       const bridgeRef = R.useRef ? R.useRef(null) : { current: null }
       if (!bridgeRef.current || bridgeRef.current.sessionKey !== sessionKey) {
@@ -1594,8 +1560,7 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
           sessionKey,
           get inputActions() { return inputActionsRef.current },
           getKeyboard: () => keyboardRef.current,
-          getDraft: () => readLiveDraft(keyboardRef.current, draftRef.current || ''),
-          setLocalDraft: (next) => { draftRef.current = next },
+          getDraft: () => readLiveDraft(keyboardRef.current),
         }
       }
       if (hasInputActions) {
@@ -1622,23 +1587,6 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
             closeModal()
           }
         }, [sessionKey])
-
-        // Legacy fallback ONLY for hosts without native `dsh-draft-submitted` or `phase` signals.
-        R.useEffect(() => {
-          const prev = prevDraftRef.current
-          const sameSession = prev && prev.sessionKey === sessionKey
-          const prevNonEmpty = sameSession && (prev.draft || '').trim() !== ''
-          prevDraftRef.current = { sessionKey, draft }
-          const legacyRecord = legacySubmitBySession.get(sessionKey)
-          if (!legacyRecord) return
-          if (prevNonEmpty && draft.trim() === '') {
-            legacySubmitBySession.delete(sessionKey)
-            const action = resolveDraftClearAction(legacyRecord)
-            if (action.clearEntries) {
-              clearCommittedEntries(sessionKey, legacyRecord.entries, legacyRecord.entryIds, action.deleteFiles)
-            }
-          }
-        }, [sessionKey, draft])
       }
 
       const wrappedKeyboard = typeof R.useMemo === 'function'
@@ -1647,7 +1595,7 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
             if (activeSubmitSessions.has(sessionKey)) return true
             const existingTracker = pendingTrackersBySession.get(sessionKey)
             if (existingTracker && !existingTracker.settled) return true
-            return isBusySubmitPhase(readTargetInputState(target)?.phase)
+            return isBusySubmitPhase(target.snapshot?.phase)
           }
 
           const prepareSubmit = (target) => {
@@ -1659,28 +1607,15 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
               .filter((p) => p && typeof p.then === 'function')
 
             const expandAndTrack = () => {
-              if (disposed || isBusySubmitPhase(readTargetInputState(target)?.phase)) return { skip: true }
-              const existingTracker = pendingTrackersBySession.get(sessionKey)
-              if (existingTracker && !existingTracker.settled) return { skip: true }
+              if (disposed || isSubmitInFlight(target)) return { skip: true }
               const readyList = getEntries(sessionKey)
               if (readyList.length === 0) return null
               const modeSetting = pasteStore.getSnapshot().submitMode
-              const preDraft = readLiveDraft(target, draftRef.current || '')
-              const expandedDraft = expandPastePlaceholders(preDraft, readyList, modeSetting)
               const actions = inputActionsRef.current
-              let appliedExpandedDraft = expandedDraft
-              if (expandedDraft !== preDraft && actions && typeof actions.setDraft === 'function') {
-                actions.setDraft(expandedDraft)
-                const afterSet = readLiveDraft(target, expandedDraft)
-                if (typeof afterSet === 'string' && afterSet !== '') {
-                  appliedExpandedDraft = afterSet
-                }
-              }
-              draftRef.current = appliedExpandedDraft
+              const { preDraft, appliedExpandedDraft } = expandPasteDraftBeforeSubmit(target, actions, readyList, modeSetting)
               const submittedEntries = readyList.slice()
               const submittedIds = new Set(submittedEntries.map((item) => item.id))
               cancelPendingTracker(sessionKey)
-              legacySubmitBySession.delete(sessionKey)
               const tracker = trackPasteSubmitLifecycle(target, {
                 preDraft,
                 expandedDraft: appliedExpandedDraft,
@@ -1689,26 +1624,23 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
                   if (pendingTrackersBySession.get(sessionKey) === tracker) {
                     pendingTrackersBySession.delete(sessionKey)
                   }
-                  legacySubmitBySession.delete(sessionKey)
                   clearCommittedEntries(sessionKey, submittedEntries, submittedIds, mode !== 'file-path')
                 },
                 onFailure: ({ restoreDraft }) => {
                   if (pendingTrackersBySession.get(sessionKey) === tracker) {
                     pendingTrackersBySession.delete(sessionKey)
                   }
-                  legacySubmitBySession.delete(sessionKey)
                   if (restoreDraft) {
                     const liveActions = getBridge(sessionKey)?.inputActions ?? actions
-                    const liveDraft = readLiveDraft(target, draftRef.current || '')
+                    const liveDraft = readLiveDraft(target)
                     if (liveDraft === appliedExpandedDraft && liveActions && typeof liveActions.setDraft === 'function') {
                       liveActions.setDraft(preDraft)
-                      draftRef.current = preDraft
                     }
                   }
                 },
               })
               pendingTrackersBySession.set(sessionKey, tracker)
-              return { tracker, mode: modeSetting, entries: submittedEntries, entryIds: submittedIds }
+              return tracker
             }
 
             if (pendingHydrations.length > 0) {
@@ -1720,22 +1652,7 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
             return expandAndTrack()
           }
 
-          const finalizeSubmit = (token, _target, caughtErr) => {
-            if (!token || !token.tracker) return
-            const outcome = token.tracker.afterSubmit(caughtErr)
-            if (outcome.status === 'legacy') {
-              if (pendingTrackersBySession.get(sessionKey) === token.tracker) {
-                pendingTrackersBySession.delete(sessionKey)
-              }
-              token.tracker.cancel()
-              legacySubmitBySession.set(sessionKey, {
-                at: Date.now(),
-                mode: token.mode,
-                entries: token.entries,
-                entryIds: token.entryIds,
-              })
-            }
-          }
+          const finalizeSubmit = (tracker, _target, caughtErr) => tracker?.afterSubmit(caughtErr)
 
           return wrapKeyboardForSubmit(props?.keyboard, prepareSubmit, finalizeSubmit)
         }, [props?.keyboard, sessionKey])
@@ -1873,7 +1790,6 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
       activeSubmitSessions.clear()
       entriesBySession.clear()
       flushAllUndoExpandRecords()
-      legacySubmitBySession.clear()
       pasteQueueBySession.clear()
       emitEntries()
       closeModal()
@@ -1916,12 +1832,11 @@ export function installPasteDockEngine(ctx, pasteStore, stashBridge = null) {
     activeSubmitSessions.clear()
     entriesBySession.clear()
     flushAllUndoExpandRecords()
-    legacySubmitBySession.clear()
     pasteQueueBySession.clear()
     entryListeners.clear()
     activeComposerEl = null
     lastSessionKey = null
-    closeModal()
+    closeModal(true)
   }
   if (win) win.__dshTweakerooPasteDockCleanup = cleanup
   return cleanup

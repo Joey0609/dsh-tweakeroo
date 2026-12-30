@@ -13,6 +13,7 @@ import { connectorAvailability } from '../features/connector-monitor.js'
 import { createContextRulesTab } from './tabs/ContextRulesTab.js'
 import { StorageTab } from './tabs/StorageTab.js'
 import { createAboutDshTab } from './tabs/about/AboutDshTab.js'
+import { hostHasNativeFullAccessConfirmation } from '../features/composer/full-access.js'
 
 export const SETTINGS_SEARCH_INDEX = Object.freeze([
   // General tab
@@ -20,7 +21,6 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
     id, tab: 'general', titleKey: `general.${key}.title`, descKey: `general.${key}.desc`, keywords,
   })),
   { id: 'full-access', tab: 'general', titleKey: 'general.fullAccess.title', descKey: 'general.fullAccess.desc', keywords: '权限 确认 弹窗 风险 提示 跳过 full access permission confirmation dialog' },
-  { id: 'session-search', tab: 'general', titleKey: 'history.name', descKey: 'history.desc', keywords: '聊天 历史 全文 搜索 查找 对话 会话 绘画 图片 search sessions history sidebar find messages' },
   { id: 'instructions', tab: 'general', titleKey: 'tab.instructions', descKey: 'instructions.index', keywords: 'AGENTS.md .agents .dsh Markdown 全局 共享 指令文件 规则 编辑 预览 rules editor' },
   { id: 'followup-suggestions', tab: 'general', titleKey: 'followups.title', descKey: 'followups.cost', keywords: '智能 后续 追问 建议 followup suggestions next prompt' },
   { id: 'selection-followup', tab: 'general', titleKey: 'selection.title', descKey: 'selection.index', keywords: '划词 追问 选中 selection followup floating question' },
@@ -36,7 +36,6 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
   { id: 'connector-monitor', tab: 'general', titleKey: 'general.connectorMonitor.title', descKey: 'general.connectorMonitor.desc', keywords: 'mcp connector status logs terminal server plugin 连接器 状态 日志 运行 终端 服务器 插件' },
   { id: 'session-find', tab: 'general', titleKey: 'general.sessionFind.title', descKey: 'general.sessionFind.desc', keywords: 'ctrl+f ctrl f find in session search conversation highlight next previous 当前会话 对话 查找 搜索 高亮 跳转 快捷键' },
   { id: 'attach-cards', tab: 'general', titleKey: 'general.attachCards.title', descKey: 'general.attachCards.desc', keywords: 'claude attachment cards drop overlay pdf doc xls zip json preview 附件 卡片 拖拽 遮罩 预览' },
-  { id: 'time-context', tab: 'general', titleKey: 'general.timeCtx.title', descKey: 'general.timeCtx.desc', keywords: 'time-context date wrapper compact prompt inject 时间 日期 上下文 注入 简化 压缩 移除' },
   { id: 'temp-workspace', tab: 'general', titleKey: 'general.tempWs.title', descKey: 'general.tempWs.desc', keywords: 'temp workspace chat folder 无工作区 临时 对话 目录' },
   { id: 'paste-dock', tab: 'general', titleKey: 'general.paste.title', descKey: 'general.paste.desc', keywords: 'paste dock attachment txt 大段 粘贴 附件 卡片' },
   { id: 'prompt-presets', tab: 'general', titleKey: 'presets.title', descKey: 'presets.desc', keywords: 'prompt presets template snippet library toolbar 提示词 预设 模板 快捷 输入框 按钮' },
@@ -61,9 +60,10 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
   { id: 'sound-question', tab: 'notify', titleKey: 'notify.sounds.question', descKey: 'notify.sounds.questionDesc', keywords: 'sound audio question 提示音 声音 提问' },
   { id: 'sound-volume', tab: 'notify', titleKey: 'notify.sounds.volume', descKey: 'notify.sounds.volumeDesc', keywords: 'volume audio loud 音量 提示音' },
   { id: 'sound-library', tab: 'notify', titleKey: 'notify.sounds.libraryTitle', descKey: 'notify.sounds.libraryDesc', keywords: 'custom sound upload mp3 wav ogg 自定义 音频 上传 提示音库' },
-  // Context Rules tab
-  { id: 'context-time', tab: 'context', titleKey: 'general.timeCtx.title', descKey: 'context.timeCtx.desc', keywords: 'time-context date compact prompt inject 时间 日期 上下文 注入 简化 移除' },
-  { id: 'context-runtime', tab: 'context', titleKey: 'context.runtimeHeading', descKey: 'context.noRuntimeDesc', keywords: 'runtime context injection 运行时 上下文 注入' },
+  // Context management
+  { id: 'context-panel', tab: 'context', titleKey: 'context.panelTitle', descKey: 'demo.context-panel', keywords: '增强 上下文管理 面板 百分比 占用 用量 令牌 context management panel enhanced usage percentage token meter breakdown' },
+  { id: 'time-context', tab: 'context', titleKey: 'general.timeCtx.title', descKey: 'context.timeCtx.desc', keywords: 'time-context date wrapper compact prompt inject 时间 日期 上下文 注入 简化 压缩 移除' },
+  { id: 'context-runtime', tab: 'context', titleKey: 'context.runtimeHeading', descKey: 'context.noRuntimeDesc', keywords: 'runtime context injection 运行时 上下文注入' },
   { id: 'context-sections', tab: 'context', titleKey: 'context.systemHeading', descKey: 'context.noSystemDesc', keywords: 'system prompt sections context 系统 提示词 分段 上下文' },
   { id: 'context-custom', tab: 'context', titleKey: 'context.customHeading', descKey: 'context.ruleTextPlaceholder', keywords: 'custom rules prompt append prepend 自定义 注入 规则' },
   // About DSH tab
@@ -75,7 +75,6 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
 const FOLLOWUP_LABELS = ['followups.mode', 'followups.cache', 'followups.compact', 'followups.custom', 'followups.model', 'followups.effort', 'followups.maxTokens', 'followups.timeout']
 const DETAIL_LABELS = {
   'active-session-highlight': ['general.activeSessionColor.title', 'general.activeSessionColor.reset'],
-  'session-search': ['history.includeUser', 'history.includeAssistant', 'history.includeTools', 'history.includeArchived', 'history.highlight', 'history.scope', 'history.rebuild'],
   'followup-suggestions': ['followups.position', 'followups.tail', 'followups.input', 'followups.count', 'followups.contextSide', ...FOLLOWUP_LABELS],
   'selection-followup': ['followups.context', 'followups.contextTotal', ...FOLLOWUP_LABELS],
   'attach-cards': ['general.attachCards.styleLabel'],
@@ -109,14 +108,14 @@ function getSearchEntries(translate) {
 /**
  * Filter registered settings search entries by whitespace-separated tokens.
  */
-export function filterSettingsSearch(query, translate = t, hasConnectors = true, hasSessionSearch = false) {
+export function filterSettingsSearch(query, translate = t, hasConnectors = true, nativeFullAccess = false) {
   const raw = typeof query === 'string' ? query.trim().toLowerCase() : ''
   if (!raw) return []
   const tokens = raw.split(/\s+/).filter(Boolean)
   const results = []
   for (const { item, title, desc, labels, haystack } of getSearchEntries(translate)) {
     if (item.id === 'connector-monitor' && !hasConnectors) continue
-    if (item.id === 'session-search' && !hasSessionSearch) continue
+    if (item.id === 'full-access' && nativeFullAccess) continue
     if (tokens.every((tok) => haystack.includes(tok))) {
       const targetTitle = labels.find(label => label.toLowerCase() === raw)
       results.push({ ...item, title, desc, targetTitle: targetTitle || title })
@@ -212,11 +211,8 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
     const hasConnectors = React.useSyncExternalStore
       ? React.useSyncExternalStore(connectors.subscribe, connectors.getSnapshot)
       : connectors.getSnapshot()
-    const search = hostSync?.sessionSearchAvailable
-    const hasSessionSearch = search && React.useSyncExternalStore
-      ? React.useSyncExternalStore(search.subscribe, search.getSnapshot)
-      : search?.getSnapshot() ?? false
-    const searchResults = isSearching ? filterSettingsSearch(trimmedQuery, t, hasConnectors, hasSessionSearch) : []
+    const nativeFullAccess = hostHasNativeFullAccessConfirmation(ctx)
+    const searchResults = isSearching ? filterSettingsSearch(trimmedQuery, t, hasConnectors, nativeFullAccess) : []
 
     // Use the host's existing scroll column; adding another would trap wheel events.
     useLayout(() => {
@@ -329,7 +325,7 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
             ),
           ),
       )
-      : ({ about: h(AboutDshTab), context: h(ContextRulesTab), notify: h(NotifySoundTab), general: h(GeneralTab, { state, disclose, hasConnectors, hasSessionSearch }) })[activeTab]
+      : ({ about: h(AboutDshTab), context: h(ContextRulesTab, { state }), notify: h(NotifySoundTab), general: h(GeneralTab, { state, disclose, hasConnectors }) })[activeTab]
 
     return h(
       'div',

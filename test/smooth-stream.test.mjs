@@ -123,9 +123,9 @@ test('native running status applies policy on first late reasoning row, each lat
   assert.equal(f.calls.length, 3)
 })
 
-test('legacy streaming alias, reversed preferences and interrupted terminal state', t => {
+test('interrupted steps switch from collapsed to expanded with reversed preferences', t => {
   const f = fixture(t, { thinkRunning: 'collapsed', thinkSettled: 'expanded' })
-  let p = f.render('streaming', [{ kind: 'reasoning', text: 'first' }])
+  let p = f.render('running', [{ kind: 'reasoning', text: 'first' }])
   assert.equal(f.row(p, 'first').expanded, false)
   assert.deepEqual(f.calls, [])
   p = f.render('interrupted', p.node.data.blocks)

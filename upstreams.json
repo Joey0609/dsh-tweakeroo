@@ -1,6 +1,6 @@
 {
   "schema": "dsh-tweakeroo-upstreams/v1",
-  "description": "Development inventory of redistributed or adapted implementation, templates and assets. Design-only references belong in README.md. License notices ship in THIRD_PARTY_NOTICES.md.",
+  "description": "Development inventory of redistributed or adapted implementation, templates and assets. Design-only references belong in README.md. THIRD_PARTY_NOTICES.md indexes the licenses included in the package.",
   "upstreams": [
     {
       "name": "dsh-prompt-stash", "owner": "Wine-Red",
@@ -44,7 +44,7 @@
       "trackedVersion": "0.4.41",
       "license": "MIT",
       "localFiles": ["src/client/features/prompts/builtin-presets.js"],
-      "featuresAdopted": ["24 adapted built-in prompt templates"]
+      "featuresAdopted": ["24 built-in prompt texts reused verbatim"]
     },
     {
       "name": "dsh-about",
@@ -75,6 +75,21 @@
       "license": "MIT",
       "localFiles": ["src/client/ui/demos/composer.js"],
       "featuresAdopted": ["FileTypeIcon SVG paths in offline attachment demos"]
+    },
+    {
+      "name": "dsh-context",
+      "owner": "bowenliang123",
+      "repo": "https://github.com/bowenliang123/dsh-context",
+      "npm": "dsh-context",
+      "trackedVersion": "0.101.1",
+      "license": "Apache-2.0",
+      "localFiles": [
+        "src/client/features/composer/context-meter.js",
+        "src/client/features/composer/context-panel.js",
+        "src/host/services/context-weights.js",
+        "src/host/services/context-surface.js"
+      ],
+      "featuresAdopted": ["Seven context categories and share rounding", "Compaction headroom indicator, chart colors and stripe pattern"]
     }
   ]
 }

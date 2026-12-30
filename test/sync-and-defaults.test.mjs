@@ -32,8 +32,6 @@ test('client.js registers cleanly with DSH __ModuleLoader__ contract as dsh-twea
   assert.equal(typeof apply, 'function')
 })
 
-const sessionSearch = { enabled: false, includeUser: true, includeAssistant: false, includeTools: false, includeArchived: false, highlight: true, currentWorkspace: false }
-
 const portableDefaults = {
   workspaceAppearanceMap: {}, workspaceEmojiSlots: [], activeSessionColor: '', activeSessionHighlight: false, workspaceColors: false, workspaceIcons: false, promptStash: false,
   composerFullscreen: false, messageTimestamp: false,
@@ -47,12 +45,10 @@ test('v1.4 opt-ins, workspace icons and existing toggles survive partial updates
   store.setSetting('composerEasterEggs', true)
   store.setSetting('workspaceAppearanceMap', appearance)
   for (const key of Object.keys(flags)) store.setSetting(key, true)
-  store.setSetting('sessionSearch', { enabled: true })
   const saved = parseTweakerooSettings(storage.getItem(TWEAKEROO_SETTINGS_STORAGE_KEY))
   for (const key of Object.keys(flags)) assert.equal(saved[key], true, key)
   assert.deepEqual(saved.workspaceAppearanceMap, appearance)
   assert.equal(saved.composerEasterEggs, true)
-  assert.equal(saved.sessionSearch.enabled, true)
   store.dispose()
 })
 
@@ -118,7 +114,6 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
   assert.deepEqual(parseTweakerooSettings(null), {
     ...portableDefaults,
     archiveDelete: false,
-    sessionSearch,
     ...followupDefaults,
     workspaceRecentSort: false,
     workspaceRunningFirst: false,
@@ -130,6 +125,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
     smartList: false,
     composerEasterEggs: false,
     preciseCacheHit: false,
+    contextPanel: false,
     connectorMonitor: false,
     sessionFind: false,
     enterForNewline: false,
@@ -140,7 +136,6 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
   assert.deepEqual(parseTweakerooSettings('not-json'), {
     ...portableDefaults,
     archiveDelete: false,
-    sessionSearch,
     ...followupDefaults,
     workspaceRecentSort: false,
     workspaceRunningFirst: false,
@@ -152,6 +147,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
     smartList: false,
     composerEasterEggs: false,
     preciseCacheHit: false,
+    contextPanel: false,
     connectorMonitor: false,
     sessionFind: false,
     enterForNewline: false,
@@ -170,6 +166,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
       smartList: true,
       composerEasterEggs: true,
       preciseCacheHit: true,
+      contextPanel: true,
       archiveDelete: true,
       connectorMonitor: true,
       sessionFind: true,
@@ -181,7 +178,6 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
     {
       ...portableDefaults,
       ...followupDefaults,
-      sessionSearch,
       workspaceRecentSort: true,
       workspaceRunningFirst: true,
       workspacePinButton: true,
@@ -192,6 +188,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
       smartList: true,
       composerEasterEggs: true,
       preciseCacheHit: true,
+      contextPanel: true,
       archiveDelete: true,
       connectorMonitor: true,
       sessionFind: true,
@@ -223,6 +220,20 @@ test('client settings store syncs removeTimeContext with host route', async () =
   assert.equal(store.getSnapshot().removeTimeContext, false)
   assert.ok(calls.some(c => c.method === 'POST' && JSON.parse(c.body).removeTimeContext === false))
   store.dispose()
+})
+
+test('contextPanel preference defaults off and persists through updates and reload', () => {
+  const storage = Object.assign(createMemoryStorage().storage, { __isHostSynced: true })
+  const store = createSettingsStore(storage)
+  assert.equal(store.getSnapshot().contextPanel, false)
+  store.setSetting('contextPanel', true)
+  assert.equal(store.getSnapshot().contextPanel, true)
+  assert.equal(parseTweakerooSettings(storage.getItem(TWEAKEROO_SETTINGS_STORAGE_KEY)).contextPanel, true)
+  store.dispose()
+
+  const restored = createSettingsStore(storage)
+  assert.equal(restored.getSnapshot().contextPanel, true)
+  restored.dispose()
 })
 
 test('client apply never accesses uninjected Cordis properties (strict uiSession/remote inject guard)', () => {
@@ -333,7 +344,7 @@ test('createHostSyncedStorage syncs all client tweak settings between Desktop an
   try {
     // 1. Desktop browser already had tweaks enabled in its localStorage before upgrading
     const desktopRaw = createMemoryStorage()
-    desktopRaw.storage.setItem('dsh-tweakeroo:settings', JSON.stringify({ workspaceRecentSort: true, quickAttachButton: true, smartList: true, enterForNewline: true, workspaceEmojiSlots: ['', '🚀'], activeSessionHighlight: true, activeSessionColor: '#345678' }))
+    desktopRaw.storage.setItem('dsh-tweakeroo:settings', JSON.stringify({ workspaceRecentSort: true, quickAttachButton: true, smartList: true, enterForNewline: true, contextPanel: true, workspaceEmojiSlots: ['', '🚀'], activeSessionHighlight: true, activeSessionColor: '#345678' }))
     desktopRaw.storage.setItem('dsh-tweakeroo:prompt-presets', JSON.stringify({ enabled: true, customPresets: [{ id: 'custom:1', name: 'MyPreset', category: 'custom', body: 'Hello' }] }))
     desktopRaw.storage.setItem('dsh-tweakeroo:pinned-workspaces', JSON.stringify(['ws-top']))
 
@@ -359,6 +370,7 @@ test('createHostSyncedStorage syncs all client tweak settings between Desktop an
     assert.equal(lanSettings.getSnapshot().smartList, true)
     assert.deepEqual(lanSettings.getSnapshot().workspaceEmojiSlots, ['', '🚀'])
     assert.equal(lanSettings.getSnapshot().enterForNewline, true)
+    assert.equal(lanSettings.getSnapshot().contextPanel, true)
     assert.equal(lanSettings.getSnapshot().activeSessionHighlight, true)
     assert.equal(lanSettings.getSnapshot().activeSessionColor, '#345678')
     assert.equal(lanPresets.getSnapshot().enabled, true, 'LAN inherits prompt-presets enabled')

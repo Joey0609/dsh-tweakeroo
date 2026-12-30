@@ -123,10 +123,10 @@ import { installWorkspaceAppearance, installActiveSessionHighlight } from './fea
 import { installComposerEasterEggs, matchComposerEasterEgg } from './features/composer/easter-eggs.js'
 import { installConnectorMonitor } from './features/connector-monitor.js'
 import { installCacheHitPrecision } from './features/composer/cache-hit.js'
-import { bindSessionSearch } from './features/workspace/session-search.js'
+import { installContextPanel } from './features/composer/context-panel.js'
 import { installSessionFind } from './features/workspace/session-find.js'
 import { installArchiveDelete } from './features/workspace/archive-delete.js'
-import { installFullAccessShortcut } from './features/composer/full-access.js'
+import { installFullAccessShortcut, hostHasNativeFullAccessConfirmation } from './features/composer/full-access.js'
 import { installFollowupSuggestions } from './features/prompts/followup-suggestions.js'
 import { installSelectionFollowup } from './features/prompts/selection-followup.js'
 import {
@@ -166,11 +166,10 @@ function apply(ctx) {
   void hostSync.hydrateFromHost()
 
   ctx.effect(() => bindLocale(ctx), 'tweakeroo: locale')
-  ctx.effect(() => installFullAccessShortcut(serviceOf(ctx, 'slots'), React), 'tweakeroo: permission slot')
+  ctx.effect(() => installFullAccessShortcut(serviceOf(ctx, 'slots'), React, hostHasNativeFullAccessConfirmation(ctx)), 'tweakeroo: permission slot')
 
   ctx.effect(() => {
     const disposeSort = installWorkspaceRecencySort(ctx, settingsStore, pinnedStore)
-    const disposeSearch = bindSessionSearch(ctx, settingsStore, hostSync.sessionSearchAvailable)
     const disposeFind = installSessionFind(ctx, settingsStore)
     const disposeArchiveDelete = installArchiveDelete(ctx, React, settingsStore)
     const disposeButtons = installWorkspacePinButtons(settingsStore, pinnedStore)
@@ -195,6 +194,7 @@ function apply(ctx) {
     const disposeEasterEggs = installComposerEasterEggs(ctx, settingsStore)
     const disposeMonitor = installConnectorMonitor(ctx, settingsStore)
     const disposeCacheHit = installCacheHitPrecision(ctx, settingsStore)
+    const disposeContextPanel = installContextPanel(ctx, settingsStore)
     const disposeAttachCards = installClaudeAttachmentCards(ctx, settingsStore)
     const safeDispose = (fn) => {
       if (typeof fn !== 'function') return
@@ -211,6 +211,7 @@ function apply(ctx) {
       safeDispose(disposeActiveSession)
       safeDispose(disposeAppearance)
       safeDispose(disposeMonitor)
+      safeDispose(disposeContextPanel)
       safeDispose(disposeCacheHit)
       safeDispose(disposePresets)
       safeDispose(disposePolish)
@@ -224,7 +225,6 @@ function apply(ctx) {
       safeDispose(disposeTempBtn)
       safeDispose(disposeButtons)
       safeDispose(disposeSort)
-      safeDispose(disposeSearch)
       safeDispose(disposeFind)
       safeDispose(disposeArchiveDelete)
       safeDispose(() => presetsStore.dispose())

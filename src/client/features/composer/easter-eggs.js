@@ -431,7 +431,7 @@ export function installComposerEasterEggs(ctx, store) {
       release?.()
       release = undefined
     } else if (!release) {
-      release = slots.inject ? slots.inject(name, register) : register()
+      release = slots.inject(name, register)
     }
   }
   const unsubscribe = store.subscribe(sync)

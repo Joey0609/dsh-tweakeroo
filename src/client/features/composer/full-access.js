@@ -1,10 +1,21 @@
 import { t } from '../../core/i18n.js'
+import { serviceOf } from '../../core/services.js'
 
 // Keep this opt-in local: host preference sync must not opt in other clients.
 const fullAccessKey = 'dsh-tweakeroo:skip-full-access-confirmation'
 const fullAccessId = 'danger-full-access'
 const permissionSlot = 'conversation.input.permission'
 const fullAccessListeners = new Set()
+
+// DSH 0.4.1+ injects `confirm` into the permission slot and owns the native
+// confirmation flow. Never replace its picker with the legacy skip wrapper.
+export function hostManagesFullAccess(props) {
+  return typeof props?.confirm === 'function'
+}
+
+export function hostHasNativeFullAccessConfirmation(ctx) {
+  return Boolean(serviceOf(ctx, 'permissionModes'))
+}
 
 export function skipFullAccess() {
   try { return localStorage.getItem(fullAccessKey) === 'true' } catch { return false }
@@ -36,6 +47,7 @@ export function fullAccessDisplay(selection, phase, available) {
 
 export function createPermissionPicker(R, renderNative) {
   function Picker(props) {
+    if (hostManagesFullAccess(props)) return renderNative(props)
     const selection = props.useProjection('permissions')
     const catalog = props.usePermissionCatalog(state => state.value)
     const [phase, setPhase] = R.useState('idle')
@@ -97,13 +109,14 @@ export function createPermissionPicker(R, renderNative) {
     return R.cloneElement(view, null, R.cloneElement(menu, { onSelect: choose }), ...children.slice(1))
   }
   return function TweakerooPermission(props) {
-    if (typeof props.useProjection !== 'function' || typeof props.usePermissionCatalog !== 'function'
+    if (hostManagesFullAccess(props) || typeof props.useProjection !== 'function' || typeof props.usePermissionCatalog !== 'function'
       || typeof props.select !== 'function') return R.createElement(renderNative, props)
     return R.createElement(Picker, { ...props, key: props.sessionId })
   }
 }
 
-export function installFullAccessShortcut(slots, R) {
+export function installFullAccessShortcut(slots, R, nativeManaged = false) {
+  if (nativeManaged) return () => {}
   if (!slots?.entries || !slots.inject || !slots.register || !slots.subscribe || !R?.cloneElement) return () => {}
   return slots.inject(permissionSlot, () => {
     let source, unregister, updating = false

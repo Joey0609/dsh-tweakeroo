@@ -10,11 +10,10 @@ import { createLanAccessCard } from '../cards/LanAccessCard.js'
 import { createPromptPolishCard } from '../cards/PromptPolishCard.js'
 import { createPromptPresetsCard } from '../cards/PromptPresetsCard.js'
 import { createFollowupCard } from '../cards/FollowupCard.js'
-import { createSessionSearchCard } from '../cards/SessionSearchCard.js'
 import { TWEAK_OPTIONS } from '../../core/tweak-options.js'
 import { createEffortShapeSlider } from '../primitives/EffortShapeSlider.js'
 import { InstructionsTab } from './InstructionsTab.js'
-import { skipFullAccess, subscribeFullAccess, setSkipFullAccess } from '../../features/composer/full-access.js'
+import { skipFullAccess, subscribeFullAccess, setSkipFullAccess, hostHasNativeFullAccessConfirmation } from '../../features/composer/full-access.js'
 
 const TEMP_WS_ROUTE = '/plugins/tweakeroo/temp-workspace'
 
@@ -89,13 +88,13 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
   const PromptPolishCard = createPromptPolishCard(R, ui, polishStore)
   const PromptPresetsCard = createPromptPresetsCard(R, ui, presetsStore)
   const FollowupCard = createFollowupCard(R, ui, settingsStore)
-  const SessionSearchCard = createSessionSearchCard(R, ui, settingsStore)
   const EffortShapeSlider = createEffortShapeSlider(R)
   // Keep edits across tab changes without writing drafts to preferences.
   const instructionDraft = { current: null }
 
-  return function GeneralTab({ state, disclose, hasConnectors, hasSessionSearch }) {
+  return function GeneralTab({ state, disclose, hasConnectors }) {
     useLocaleRevision(R)
+    const nativeFullAccess = hostHasNativeFullAccessConfirmation(ctx)
     const directAccess = R.useSyncExternalStore?.(subscribeFullAccess, skipFullAccess) ?? false
     const pasteState = pasteStore && typeof R.useSyncExternalStore === 'function'
       ? R.useSyncExternalStore(pasteStore.subscribe, pasteStore.getSnapshot)
@@ -322,8 +321,8 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
             onChange: (next) => settingsStore.setSetting('preciseCacheHit', next),
           }),
         }),
-        h(Divider),
-        h(SettingRow, {
+        !nativeFullAccess && h(Divider),
+        !nativeFullAccess && h(SettingRow, {
           title: t('general.fullAccess.title'),
           demoId: 'full-access',
           description: t('general.fullAccess.desc'),
@@ -377,24 +376,8 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
             onChange: next => settingsStore.setSetting('composerEasterEggs', next),
           }),
         }),
-        h(Divider),
-        h(SettingRow, {
-          title: t('general.timeCtx.title'),
-          demoId: 'time-context',
-          description: t('general.timeCtx.desc'),
-          control: h(SegmentedControl, {
-            value: state.timeContextMode || (state.removeTimeContext === true ? 'remove' : 'default'),
-            options: [
-              { value: 'default', label: t('general.timeCtx.modeDefault') },
-              { value: 'compact', label: t('general.timeCtx.modeCompact') },
-              { value: 'remove', label: t('general.timeCtx.modeRemove') },
-            ],
-            onChange: (mode) => settingsStore.setSetting('timeContextMode', mode),
-          }),
-        }),
       ),
 
-      hasSessionSearch && h(SessionSearchCard, { disclosure: disclose('session-search'), options: state.sessionSearch }),
       h(FollowupCard, { disclosure: disclose('followup-suggestions'), state }),
       h(FollowupCard, { disclosure: disclose('selection-followup'), state, selection: true }),
       h(ExpandableCard, { disclosure: instructions, title: t('tab.instructions') },

@@ -1,5 +1,5 @@
 import { resolveAttachmentBadge } from '../../features/composer/attachment-cards.js'
-import { formatFieldPlaceholder } from '../../features/composer/paste-dock.js'
+import { formatFieldPlaceholder, PASTE_REMOVE_PATH } from '../../features/composer/paste-dock.js'
 import { LOCALE_EN } from '../../locales/en.js'
 import { LOCALE_ZH } from '../../locales/zh.js'
 import { demoPointer, setDemoText } from './shared.js'
@@ -23,6 +23,7 @@ export function composerDemoGlyph(parent, size, view, stroke, d) {
   svg.style.cssText = `display:block;width:${size}px;height:${size}px;fill:none;stroke:currentColor;stroke-width:${stroke};stroke-linecap:round;stroke-linejoin:round`
   const path = parent.ownerDocument.createElementNS(svg.namespaceURI, 'path')
   path.setAttribute('d', d)
+  if (stroke === 0) path.setAttribute('fill', 'currentColor')
   svg.appendChild(path)
   parent.appendChild(svg)
 }
@@ -133,7 +134,8 @@ function composerDemoPaste(stage, en) {
   const info = composerDemoPart(card, 'display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;white-space:nowrap')
   const heading = composerDemoPart(info, 'font-size:13px;font-weight:500;line-height:18px', title)
   composerDemoPart(info, 'font-size:11.5px;line-height:16px;color:var(--dsw-alias-text-secondary,rgba(128,128,128,.85))', `${locale['paste.fieldName'].replace('{n}', '1')} · ${locale['paste.subtitle']}`)
-  composerDemoPart(card, 'position:absolute;top:6px;right:6px;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;background:rgba(115,115,125,.72);color:#fff;font-size:12px;line-height:1', '×')
+  const remove = composerDemoPart(card, 'position:absolute;top:6px;right:6px;width:18px;height:18px;border-radius:5px;display:grid;place-items:center;background:rgba(115,115,125,.72);color:#fff')
+  composerDemoGlyph(remove, 12, 12, 0, PASTE_REMOVE_PATH)
 
   // Crop the preview to its editor and footer. No real textarea, buttons or overlay.
   const panel = composerDemoPart(stage, 'position:absolute;inset:0;padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--dsw-alias-bg-layer-2,var(--ds-surface-card,var(--dsw-specific-input-major)));color:var(--dsw-alias-label-primary,var(--ds-text-primary,inherit))')

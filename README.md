@@ -14,9 +14,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-3b82f6.svg)](./LICENSE)
 [![CI](https://github.com/Joey0609/dsh-tweakeroo/actions/workflows/ci.yml/badge.svg)](https://github.com/Joey0609/dsh-tweakeroo/actions/workflows/ci.yml)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20-22c55e.svg)](https://nodejs.org/)
-[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.3.0--rc.1-7c3aed.svg)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D0.4.0--alpha.2-7c3aed.svg)](https://github.com/deepseek-ai/deepseek-harness)
 
-[快速安装](#-快速安装) · [设计与特性](#-设计与特性) · [功能动图](#-功能动图) · [功能总览](#-功能总览) · [致谢](#-致谢与上游参考)
+[快速安装](#-快速安装) · [设计与特性](#-设计与特性) · [功能动图](#-功能动图) · [功能总览](#-功能总览) · [致谢与上游参考](#-致谢与上游参考)
 
 </div>
 
@@ -62,8 +62,8 @@
 <table>
 <tbody>
 <tr>
-  <td width="50%" align="center"><strong>增强会话搜索</strong>（仅 DSH 0.4.0-alpha.1 及更早版本）<br><img src="./assets/demos/session-search.gif" alt="增强会话搜索演示" width="360"></td>
   <td width="50%" align="center"><strong>会话内快速搜索</strong><br><img src="./assets/demos/session-find.gif" alt="会话内快速搜索演示" width="360"></td>
+  <td width="50%" align="center"><strong>设置项实时搜索（示意）</strong><br><img src="./assets/demos/settings.gif" alt="设置项实时搜索演示" width="360"></td>
 </tr>
 </tbody>
 <tbody>
@@ -189,13 +189,13 @@
 </details>
 
 <details open>
-<summary><strong>上下文与设置</strong></summary>
+<summary><strong>上下文管理</strong></summary>
 
 <table>
 <tbody>
 <tr>
+  <td width="50%" align="center"><strong>增强上下文面板（示意）</strong><br><img src="./assets/demos/context-panel.gif" alt="增强上下文面板演示" width="360"></td>
   <td width="50%" align="center"><strong>时间上下文控制</strong><br><img src="./assets/demos/time-context.gif" alt="时间上下文控制演示" width="360"></td>
-  <td width="50%" align="center"><strong>设置项实时搜索（示意）</strong><br><img src="./assets/demos/settings.gif" alt="设置项实时搜索演示" width="360"></td>
 </tr>
 </tbody>
 </table>
@@ -218,7 +218,7 @@
 | **工作区自定义图标** | 基础微调 | Alt + 单击工作区，选择 24 个矢量图标或 8 个预设 Emoji。最后一行有 8 个「＋」，可分别保存自定义 Emoji，供各工作区选用。再次点击选中的 Emoji 可修改或清空该格。 | 关闭 |
 | **查看消息的准确发送时间** | 基础微调 | 点击消息旁的时间，查看发送日期和精确到秒的本地时间。再次点击恢复原样。 | 关闭 |
 | **无预设工作区启动对话** | 基础微调 | 在工作区菜单里新增「不在工作区中工作」，用临时目录直接开聊，省去新建项目的麻烦。 | 关闭 |
-| **增强会话搜索** | 基础微调 | DSH 0.4.0-alpha.1 及更早版本可点放大镜或按 `Ctrl+K` 搜索历史会话，按「我的消息 / AI / 图片文件名」筛选并跳转原文。自 0.4.0-alpha.2 起使用 DSH 原生搜索。 | 关闭 |
+| **增强会话搜索** | 基础微调 | 1.4.3 及更早版本可点放大镜或按 `Ctrl+K` 搜索历史会话，按「我的消息 / AI / 图片文件名」筛选并跳转原文。自 0.4.0-alpha.2 起使用 DSH 原生搜索。 | 关闭 |
 | **会话内快速搜索** | 基础微调 | 按 `Ctrl+F` / `⌘F` 在当前对话里查文字，`Enter` / `Shift+Enter` 跳转，`Esc` 关闭。 | 关闭 |
 | **侧边栏已归档会话增加永久删除选项** | 基础微调 | 在已归档会话的右键菜单里直接「永久删除」，不用再先取消归档。 | 关闭 |
 | **归档会话自动清理** | 基础微调 | 定期清理超过宽限期的已归档会话，可随时查看占用空间并先做一次演练预览。 | 关闭 |
@@ -278,14 +278,17 @@
 
 | 功能 | 设置位置 | 使用说明 | 默认状态 |
 | --- | --- | --- | --- |
-| **时间上下文控制** | 基础微调 | 决定给模型传完整时间、精简成单行日期，还是干脆去掉以省 Token、提高缓存命中率。 | 默认 |
-| **上下文注入规则管理** | 上下文注入 | 查看每次请求塞了哪些系统提示和运行时上下文（带 Token 估算），支持逐项开关和添加自定义规则。 | 按需启用 |
+| **增强上下文面板** | 上下文管理 | 点击输入框下方的百分比，查看各类 Token 用量、占比和剩余空间。 | 关闭 |
+| **时间上下文控制** | 上下文管理 | 决定给模型传完整时间、精简成单行日期，还是干脆去掉以省 Token、提高缓存命中率。 | 默认 |
+| **上下文注入规则管理** | 上下文管理 | 查看每次请求塞了哪些系统提示和运行时上下文（带 Token 估算），支持逐项开关和添加自定义规则。 | 按需启用 |
 | **设置项实时搜索** | 全局效率 | 设置页顶部搜索框，输入中英文关键词即可直达并高亮对应开关。 | 常驻 |
 | **版本检测与更新记录** | 关于 DSH | 查看当前 DSH 版本与运行环境，检查新版本、阅读双语更新日志，一键复制更新命令。 | 常驻 |
 
 ---
 
 ## ⚡ 快速安装
+
+需要 DeepSeek Harness **0.4.0-alpha.2 或更高版本**（`>=0.4.0-alpha.2`）。
 
 ### 方式一：通过 GitHub Release 压缩包安装（推荐）
 
@@ -325,29 +328,22 @@ npm run upstreams:check # 在源码仓库中检查复用来源与本机目录的
 
 ## 🙏 致谢与上游参考
 
-### 复用与改编
+感谢 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 团队和以下插件作者。
 
-随包分发的代码、模板与图形的具体来源及 MIT 许可见 [第三方声明](./THIRD_PARTY_NOTICES.md)。源码仓库的 `upstreams.json` 仅用于追踪这些来源，不随 npm 包发布。
+**复用与改编**
 
-- [dsh-prompt-stash](https://github.com/Wine-Red/dsh-prompt-stash) 的分会话暂存栈与恢复操作；[dsh-workspace-style](https://github.com/moonmoonCL/dsh-workspace-style) 的工作区图标定位与蒙版方案。
-- [dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream) 的流式组件接管与恢复逻辑；[dsh-codex-effort-slider](https://github.com/Microqian2th/dsh-codex-effort-slider) 的星空动效。
-- [dsh-prompt](https://github.com/FeatherHunter/dsh-prompt) 的预设模板；[dsh-about](https://github.com/YannZhou/dsh-about) 的鲸鱼图标路径和版本识别逻辑。
-- [dsh-file-upload](https://github.com/HongMing-Huang/dsh-file-upload) 的附件类型配色映射和大小格式；[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的文件图标路径用于离线演示。
+- [dsh-workspace-style](https://github.com/moonmoonCL/dsh-workspace-style)：工作区图标定位与蒙版。
+- [dsh-file-upload](https://github.com/HongMing-Huang/dsh-file-upload)：附件配色与文件大小格式。
+- [dsh-smooth-stream](https://github.com/Laplace-bit/dsh-smooth-stream)：流式消息组件的替换与恢复。
+- [dsh-about](https://github.com/YannZhou/dsh-about)：鲸鱼图标与版本识别。
 
-### 功能与交互参考
+**功能与交互参考**
 
-以下项目提供了功能设计或接口使用参考：
-
-- 侧栏搜索与定位：[dsh-session-search-plus](https://github.com/LeeKai233/dsh-session-search-plus)、[dsh-session-finder](https://www.npmjs.com/package/@shellraining/dsh-session-finder)、[dsh-find-in-sessions](https://github.com/ChengGuanjin666/dsh-find-in-sessions)。
-- [`dsh-plugin-smooth-stream`](https://github.com/SpookySandwich/dsh-plugin-smooth-stream) (SpookySandwich)
-- [`dsh-injection-manager`](https://github.com/IWHBIWHB/dsh-injection-manager) (IWHB)
-- [`dsh-auto-archive-cleaner`](https://github.com/dafeiyu-dev-coder/dsh-auto-archive-cleaner) (dafeiyu-dev-coder)
-- [`dsh-paste-dock`](https://github.com/drscrewdriver/dsh-paste-dock) (drscrewdriver)
-- [`dsh-effort-mosaic`](https://github.com/xiaobaga281/dsh-effort-mosaic) (xiaobaga281)
-- [`dsh-followup-suggestions`](https://github.com/YubaiLoving/dsh-followup-suggestions) (YubaiLoving, 1.1.0, MIT)
-- [`dsh-selection-followup`](https://github.com/M0rningBreeze/dsh-selection-followup) (M0rningBreeze, 1.5.0, MIT)
-- [`dsh-agents-visualization`](https://github.com/LINGTIAN303/dsh-agents-visualization) (LINGTIAN303, 0.2.3, MIT)
-- [`dsh-plugin-storage-inspector`](https://github.com/Siom126/dsh-plugin-storage-inspector) (Siom126, 1.1.1, MIT)
+- 会话内快速搜索：[dsh-session-finder](https://www.npmjs.com/package/@shellraining/dsh-session-finder)、[dsh-find-in-sessions](https://github.com/ChengGuanjin666/dsh-find-in-sessions)。
+- 输入与追问：[dsh-paste-dock](https://github.com/drscrewdriver/dsh-paste-dock)、[dsh-followup-suggestions](https://github.com/YubaiLoving/dsh-followup-suggestions)、[dsh-selection-followup](https://github.com/M0rningBreeze/dsh-selection-followup)。
+- 流式输出与动效：[dsh-plugin-smooth-stream](https://github.com/SpookySandwich/dsh-plugin-smooth-stream)、[dsh-effort-mosaic](https://github.com/xiaobaga281/dsh-effort-mosaic)。
+- 指令与注入：[dsh-agents-visualization](https://github.com/LINGTIAN303/dsh-agents-visualization)、[dsh-injection-manager](https://github.com/IWHBIWHB/dsh-injection-manager)。
+- 系统与存储：[dsh-auto-archive-cleaner](https://github.com/dafeiyu-dev-coder/dsh-auto-archive-cleaner)、[dsh-plugin-storage-inspector](https://github.com/Siom126/dsh-plugin-storage-inspector)。
 
 ---
 

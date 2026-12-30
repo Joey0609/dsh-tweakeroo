@@ -15,24 +15,11 @@ const DEFAULT_VIEW_STATE = Object.freeze({
   archivedFilter: 'default',
 })
 
-function normalizeSessionSearch(value) {
-  return {
-    enabled: value?.enabled === true,
-    includeUser: value?.includeUser !== false,
-    includeAssistant: value?.includeAssistant === true,
-    includeTools: value?.includeTools === true,
-    includeArchived: value?.includeArchived === true,
-    highlight: value?.highlight !== false,
-    currentWorkspace: value?.currentWorkspace === true,
-  }
-}
-
 const DEFAULT_TWEAKS = Object.freeze({
   ...readTweakSwitches(),
   workspaceAppearanceMap: Object.freeze({}),
   workspaceEmojiSlots: Object.freeze([]),
   activeSessionColor: '',
-  sessionSearch: Object.freeze(normalizeSessionSearch()),
   workspaceRecentSort: false,
   workspaceRunningFirst: false,
   workspacePinButton: false,
@@ -43,6 +30,7 @@ const DEFAULT_TWEAKS = Object.freeze({
   smartList: false,
   composerEasterEggs: false,
   preciseCacheHit: false,
+  contextPanel: false,
   archiveDelete: false,
   connectorMonitor: false,
   sessionFind: false,
@@ -124,7 +112,6 @@ export function parseTweakerooSettings(raw) {
         : DEFAULT_TWEAKS.workspacePinButton,
       removeTimeContext: timeContextMode === 'remove',
       timeContextMode,
-      sessionSearch: normalizeSessionSearch(parsed.sessionSearch),
       tempWorkspaceSession: typeof parsed.tempWorkspaceSession === 'boolean'
         ? parsed.tempWorkspaceSession
         : DEFAULT_TWEAKS.tempWorkspaceSession,
@@ -134,6 +121,7 @@ export function parseTweakerooSettings(raw) {
       smartList: parsed.smartList === true,
       composerEasterEggs: parsed.composerEasterEggs === true,
       preciseCacheHit: parsed.preciseCacheHit === true,
+      contextPanel: parsed.contextPanel === true,
       archiveDelete: parsed.archiveDelete === true,
       connectorMonitor: parsed.connectorMonitor === true,
       sessionFind: parsed.sessionFind === true,
@@ -213,7 +201,6 @@ export function createSettingsStore(storage, win, fetchFn) {
         : normalizeWorkspaceEmojiSlots(partial.workspaceEmojiSlots),
       activeSessionColor: partial.activeSessionColor === undefined ? current.activeSessionColor : normalizeActiveSessionColor(partial.activeSessionColor),
       composerEasterEggs: typeof partial.composerEasterEggs === 'boolean' ? partial.composerEasterEggs : current.composerEasterEggs,
-      sessionSearch: partial.sessionSearch ? normalizeSessionSearch(partial.sessionSearch) : current.sessionSearch,
       suggestionOptions: partial.suggestionOptions ? followupOptions(partial.suggestionOptions) : current.suggestionOptions,
       selectionOptions: partial.selectionOptions ? followupOptions(partial.selectionOptions, true) : current.selectionOptions,
       followupSuggestions: typeof partial.followupSuggestions === 'boolean' ? partial.followupSuggestions : current.followupSuggestions,
@@ -237,6 +224,7 @@ export function createSettingsStore(storage, win, fetchFn) {
         : current.quickAttachButton,
       smartList: typeof partial.smartList === 'boolean' ? partial.smartList : current.smartList,
       preciseCacheHit: typeof partial.preciseCacheHit === 'boolean' ? partial.preciseCacheHit : current.preciseCacheHit,
+      contextPanel: typeof partial.contextPanel === 'boolean' ? partial.contextPanel : current.contextPanel,
       archiveDelete: typeof partial.archiveDelete === 'boolean' ? partial.archiveDelete : current.archiveDelete,
       connectorMonitor: typeof partial.connectorMonitor === 'boolean' ? partial.connectorMonitor : current.connectorMonitor,
       sessionFind: typeof partial.sessionFind === 'boolean' ? partial.sessionFind : current.sessionFind,
@@ -253,7 +241,6 @@ export function createSettingsStore(storage, win, fetchFn) {
       && next.activeSessionColor === current.activeSessionColor
       && next.composerEasterEggs === current.composerEasterEggs
       && next.workspaceRunningFirst === current.workspaceRunningFirst
-      && JSON.stringify(next.sessionSearch) === JSON.stringify(current.sessionSearch)
       && next.workspacePinButton === current.workspacePinButton
       && next.removeTimeContext === current.removeTimeContext
       && next.timeContextMode === current.timeContextMode
@@ -261,6 +248,7 @@ export function createSettingsStore(storage, win, fetchFn) {
       && next.quickAttachButton === current.quickAttachButton
       && next.smartList === current.smartList
       && next.preciseCacheHit === current.preciseCacheHit
+      && next.contextPanel === current.contextPanel
       && next.archiveDelete === current.archiveDelete
       && next.connectorMonitor === current.connectorMonitor
       && next.sessionFind === current.sessionFind
@@ -303,7 +291,7 @@ export function createSettingsStore(storage, win, fetchFn) {
       applyPartial({ [key]: value })
       return
     }
-    if (key === 'suggestionOptions' || key === 'selectionOptions' || key === 'sessionSearch') {
+    if (key === 'suggestionOptions' || key === 'selectionOptions') {
       applyPartial({ [key]: { ...current[key], ...value } })
       return
     }

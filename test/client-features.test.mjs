@@ -11,7 +11,7 @@ import {
   apply as applyHost,
 } from '../lib/index.js'
 import { createPasteDockService, detectPasteExtension } from '../src/host/services/paste-dock.js'
-import { expandEntryIntoDraft, resolveDraftClearAction } from '../src/client/features/composer/paste-dock.js'
+import { expandEntryIntoDraft } from '../src/client/features/composer/paste-dock.js'
 import { useLocaleRevision } from '../src/client/core/i18n.js'
 import { createHostSyncedStorage } from '../src/client/core/host-pref-sync.js'
 import { createFakeReact, createMemoryStorage, loadClientModule, makeSession, makeWorkspace } from './helpers.mjs'
@@ -924,20 +924,11 @@ test('paste-dock expands the live draft before steer/interject submits even when
     submit(mode, trigger) { submitted.push({ mode, trigger, draft: live.draft }) },
   }
   const wrapped = wrapKeyboardForSubmit(keyboard, () => {
-    expandPasteDraftBeforeSubmit(keyboard, inputActions, '请总结 ', entries, 'inline')
+    expandPasteDraftBeforeSubmit(keyboard, inputActions, entries, 'inline')
   })
   wrapped.submit('steer', 'enter')
   assert.deepEqual(setDraftCalls, ['请总结 第一段长文本内容'])
   assert.deepEqual(submitted, [{ mode: 'steer', trigger: 'enter', draft: '请总结 第一段长文本内容' }])
-
-  // Older hosts without keyboard.snapshot keep the React fallback.
-  const fallbackLive = { draft: '备用 【字段1】' }
-  const fallbackActions = { setDraft(next) { fallbackLive.draft = next } }
-  assert.equal(
-    expandPasteDraftBeforeSubmit(null, fallbackActions, fallbackLive.draft, entries, 'inline'),
-    '备用 第一段长文本内容',
-  )
-  assert.equal(fallbackLive.draft, '备用 第一段长文本内容')
 })
 
 test('paste-dock defers expansion and submit out of an active Lexical update (normal Enter / Ctrl+Enter)', async () => {
@@ -962,7 +953,7 @@ test('paste-dock defers expansion and submit out of an active Lexical update (no
   }
   const wrapped = wrapKeyboardForSubmit(keyboard, () => {
     events.push('before')
-    expandPasteDraftBeforeSubmit(keyboard, inputActions, '', entries, 'inline')
+    expandPasteDraftBeforeSubmit(keyboard, inputActions, entries, 'inline')
   })
   wrapped.submit('queue', 'enter')
   // Still inside the Lexical update: neither setDraft nor submit may run now.
@@ -976,7 +967,7 @@ test('paste-dock defers expansion and submit out of an active Lexical update (no
   ])
 })
 
-test('paste-dock prepends unmatched fields only at submit time and deletes temp files on clear/inline submit', () => {
+test('paste-dock prepends unmatched fields only at submit time and expands individual cards in place', () => {
   const { expandPastePlaceholders } = loadClientModule()
   const entries = [
     { fieldIndex: 1, badge: '【字段1】', text: '第一段内容', filePath: 'C:\\paste\\p1.txt' },
@@ -1015,13 +1006,6 @@ test('paste-dock prepends unmatched fields only at submit time and deletes temp 
     ], 'inline'),
     '# Text2 pasted by the user:\n第二段\n# My request:\n\n只保留 里面恰好有 【字段2】',
   )
-
-  // Legacy draft-clear fallback policy (only used on hosts without native submit signals)
-  assert.deepEqual(resolveDraftClearAction(null, 10000), { clearEntries: false, deleteFiles: false })
-  assert.deepEqual(resolveDraftClearAction({ at: 4000, mode: 'file-path' }, 10000), { clearEntries: false, deleteFiles: false })
-  assert.deepEqual(resolveDraftClearAction({ at: 4000, mode: 'inline' }, 10000), { clearEntries: false, deleteFiles: false })
-  assert.deepEqual(resolveDraftClearAction({ at: 9500, mode: 'inline' }, 10000), { clearEntries: true, deleteFiles: true })
-  assert.deepEqual(resolveDraftClearAction({ at: 9500, mode: 'file-path' }, 10000), { clearEntries: true, deleteFiles: false })
 
   // Expanding a card back into the composer replaces all matched badges, or appends raw text at the end without headers
   assert.equal(expandEntryIntoDraft('请对比 【字段1】 和 【字段2】', '【字段1】', '原文A'), '请对比 原文A 和 【字段2】')
@@ -1118,9 +1102,20 @@ test('paste-dock tracks native DSH submit lifecycle (dsh-draft-submitted + phase
   assert.deepEqual(eventsRefused, [['failure', true]])
   assert.deepEqual(shellRefused.listenerCounts(), { state: 0, editor: 0 })
 
-  // 4. readLiveDraft prefers synchronous keyboard.snapshot.draft over stale fallback
-  assert.equal(readLiveDraft({ snapshot: { draft: 'live' } }, 'stale'), 'live')
-  assert.equal(readLiveDraft(null, 'fallback'), 'fallback')
+  // 4. A failed submit must leave newly typed text intact and release listeners.
+  const edited = createFakeShell('expanded text')
+  const failures = []
+  const trackerEdited = trackPasteSubmitLifecycle(edited, {
+    preDraft: '【字段1】', expandedDraft: 'expanded text',
+    onFailure: info => failures.push(info.restoreDraft),
+  })
+  edited.setState({ phase: 'sending' })
+  assert.equal(trackerEdited.afterSubmit().status, 'pending')
+  edited.setState({ phase: 'plain', draft: 'new draft' })
+  await Promise.resolve()
+  assert.equal(readLiveDraft(edited), 'new draft')
+  assert.deepEqual(failures, [false])
+  assert.deepEqual(edited.listenerCounts(), { state: 0, editor: 0 })
 
   // 5. Text-node target inside composer resolves via parentElement, dialogs are rejected
   const composerEl = {
@@ -1231,6 +1226,7 @@ test('paste-dock integration: multi-session isolation, ordered concurrent pastes
         return node
       },
     },
+    createElementNS: (_, tag) => makeEl(tag),
     createElement: makeEl,
     querySelectorAll: () => [],
     addEventListener(type, fn) {
@@ -1524,6 +1520,38 @@ test('paste-dock integration: multi-session isolation, ordered concurrent pastes
     fakeDoc.dispatch('keydown', { key: 'Escape', preventDefault() {}, stopPropagation() {} })
     assert.equal(appended.length, 0, 'Escape must close preview modal')
 
+    const animations = []
+    fakeDoc.createElement = tag => {
+      const el = makeEl(tag)
+      el.animate = frames => {
+        const animation = { frames, reverse() { this.reversed = true } }
+        animation.finished = new Promise(resolve => { animation.finish = resolve })
+        animations.push(animation)
+        return animation
+      }
+      return el
+    }
+    cardNode.props.onClick()
+    const first = appended[0]
+    const close = first.children[0].children[0].children[1]
+    assert.equal(close.children[0].tagName, 'SVG')
+    assert.ok(close.getAttribute('aria-label'))
+    assert.deepEqual(animations[0].frames.opacity, [0, 1])
+    assert.match(animations[1].frames.transform[0], /scale/)
+    close.dispatch('click')
+    assert.ok(first.inert && first.isConnected)
+    assert.ok(animations.every(a => a.reversed))
+    cardNode.props.onClick()
+    assert.equal(first.isConnected, false)
+    animations[0].finish()
+    await Promise.resolve()
+    assert.equal(appended.length, 1, 'old exit must not remove a reopened preview')
+    appended[0].dispatch('click', { target: appended[0] })
+    assert.ok(animations[2].reversed)
+    animations[2].finish()
+    await Promise.resolve()
+    assert.equal(appended.length, 0)
+
     // 5. Retry submit -> succeeds via dsh-draft-submitted (zero duplication!) -> clears cards and deletes inline temp files
     // Also verify bidirectional stash ref guard: if a file is still referenced in stash, Paste Dock skips deleting it
     const stashedPath = bridge.snapshot('sess-A')[0].filePath
@@ -1549,7 +1577,7 @@ test('paste-dock integration: multi-session isolation, ordered concurrent pastes
   }
 })
 
-test('paste-dock: O(1) formatFilePathReplacement, detect-text helpers, legacy submit non-lock, and native Ctrl+Z/Ctrl+Y expand undo/redo', async () => {
+test('paste-dock: O(1) formatFilePathReplacement, detect-text helpers, and native Ctrl+Z/Ctrl+Y expand undo/redo', async () => {
   const {
     DSH_DRAFT_SUBMITTED_TAG,
     computeExpandEditSpan,
@@ -1623,7 +1651,6 @@ test('paste-dock: O(1) formatFilePathReplacement, detect-text helpers, legacy su
   )
 
   // 3. Integration: Expand -> Ctrl+Z revives card -> Ctrl+Y re-hides -> Ctrl+Z + edit keeps live -> re-expand + submit deletes temp file
-  // Plus: legacy host submit never locks subsequent submits!
   const docListeners = new Map()
   const appended = []
   const makeEl = (tag) => {
@@ -1674,6 +1701,7 @@ test('paste-dock: O(1) formatFilePathReplacement, detect-text helpers, legacy su
     body: {
       appendChild(child) { appended.push(child); return child },
     },
+    createElementNS: (_, tag) => makeEl(tag),
     createElement: makeEl,
     querySelectorAll: () => [],
     addEventListener(type, fn) {
@@ -1900,50 +1928,19 @@ test('paste-dock: O(1) formatFilePathReplacement, detect-text helpers, legacy su
     assert.equal(deletedPaths.includes(file1), false)
     // Remove card 2 via its × button
     const card2CloseBtn = renderUndoSession().props.accessory.children[0][0].children[2]
+    const closeStyle = card2CloseBtn.props.style
+    assert.equal(closeStyle.width, closeStyle.height)
+    assert.ok(closeStyle.borderRadius > 0 && closeStyle.borderRadius < closeStyle.width / 2)
+    assert.equal(closeStyle.placeItems, 'center')
+    assert.equal(card2CloseBtn.children[0].type, 'svg')
+    assert.equal(card2CloseBtn.children[0].props.fill, 'currentColor')
+    assert.match(card2CloseBtn.children[0].children[0].props.d, /^M[^Mm]+Z$/)
     card2CloseBtn.props.onClick({ stopPropagation() {} })
     assert.equal(bridge.snapshot('sess-undo').length, 0)
     // Now submit with 0 active cards -> editor fires dsh-draft-submitted -> deferred file1 gets deleted!
     renderUndoSession().props.keyboard.submit('queue', 'enter')
     assert.equal(deletedPaths.includes(file1), true, 'dsh-draft-submitted must flush and delete deferred expanded temp file')
     assert.equal(bridge.isFileActive(file1), false)
-
-    // 4. Legacy host (no editor, no state store) must NOT lock subsequent submits after finalizeSubmit
-    const legacyCardEl = makeEl('div')
-    legacyCardEl.setAttribute('data-composer-session', 'sess-legacy')
-    const legacyInputEl = makeEl('div')
-    legacyInputEl.setAttribute('data-composer-input', '1')
-    legacyCardEl.appendChild(legacyInputEl)
-    let legacyDraft = ''
-    const legacySubmitted = []
-    const legacyKb = {
-      get snapshot() { return { draft: legacyDraft } },
-      submit() { legacySubmitted.push(legacyDraft) },
-    }
-    const legacyActions = {
-      setDraft(next) { legacyDraft = next },
-    }
-    const renderLegacy = () => slotEntry.component({
-      sessionId: 'sess-legacy',
-      useInput: (sel) => sel({ draft: legacyDraft }),
-      inputActions: legacyActions,
-      keyboard: legacyKb,
-    })
-    renderLegacy()
-    fakeDoc.dispatch('paste', {
-      target: legacyInputEl,
-      clipboardData: { files: [], getData: () => `LEGACY_${'L'.repeat(60)}` },
-      preventDefault() {},
-      stopPropagation() {},
-      stopImmediatePropagation() {},
-    })
-    await new Promise((r) => setTimeout(r, 15))
-    assert.equal(bridge.snapshot('sess-legacy').length, 1)
-    const wrappedLegacy = renderLegacy().props.keyboard
-    wrappedLegacy.submit('queue', 'enter')
-    assert.equal(legacySubmitted.length, 1)
-    // Second submit on legacy host must NOT be skipped/locked by an unsettled legacy tracker!
-    wrappedLegacy.submit('queue', 'enter')
-    assert.equal(legacySubmitted.length, 2, 'legacy host must not lock subsequent submits')
 
     disposePaste()
     pasteStore.dispose()

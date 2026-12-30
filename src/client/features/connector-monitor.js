@@ -227,7 +227,7 @@ export function installConnectorMonitor(ctx, store) {
   let release
   function sync() {
     if (!store.getSnapshot().connectorMonitor) { release?.(); release = undefined }
-    else if (!release) release = slots.inject ? slots.inject(name, register) : register()
+    else if (!release) release = slots.inject(name, register)
   }
   const unsubscribe = store.subscribe(sync)
   sync()

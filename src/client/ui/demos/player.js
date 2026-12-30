@@ -35,8 +35,8 @@ export const FEATURE_SCENES = Object.freeze({
   'connector-monitor': createGeneralScene,
   'session-find': createGeneralScene,
   'enter-newline': createGeneralScene,
+  'context-panel': createGeneralScene,
   'time-context': createGeneralScene,
-  'session-search': createGeneralScene,
   'followup-suggestions': createGeneralScene,
   'selection-followup': createGeneralScene,
   instructions: createGeneralScene,
@@ -44,7 +44,7 @@ export const FEATURE_SCENES = Object.freeze({
   'taskbar-badge': createGeneralScene,
 })
 
-// A fixed logical viewport keeps the aspect ratio even on a narrow screen.
+// Most scenes scale as a unit. Dense reports can reflow at the available width.
 // Scene creation and all timers are deferred until a preview is actually open.
 export function mountFeatureDemo(container, id, english, { position, targets = [] } = {}) {
   if (!Object.hasOwn(FEATURE_SCENES, id)) return () => {}
@@ -59,6 +59,12 @@ export function mountFeatureDemo(container, id, english, { position, targets = [
   const create = FEATURE_SCENES[id]
   const root = create === createWorkspaceScene ? stage : stage.attachShadow?.({ mode: 'open' }) ?? stage
   const scene = create(root, id, english)
+  const minHeight = container.style.minHeight
+  if (scene.resize) {
+    stage.style.width = '100%'
+    stage.style.height = `${scene.height ?? 180}px`
+    container.style.minHeight = stage.style.height
+  }
   const duration = scene.duration ?? DEMO_LOOP_MS
   const motion = win.matchMedia?.('(prefers-reduced-motion: reduce)')
   let ready = false
@@ -94,7 +100,10 @@ export function mountFeatureDemo(container, id, english, { position, targets = [
   const layout = width => {
     if (disposed || (!ready && !width)) return
     position?.()
-    if (width != null) stage.style.transform = width === 360 ? '' : `scale(${width / 360})`
+    if (width != null) {
+      if (scene.resize) scene.resize(width)
+      else stage.style.transform = width === 360 ? '' : `scale(${width / 360})`
+    }
     if (!ready) {
       ready = true
       sync()
@@ -123,6 +132,7 @@ export function mountFeatureDemo(container, id, english, { position, targets = [
     motion?.removeEventListener?.('change', sync)
     doc.removeEventListener('visibilitychange', sync)
     stage.remove()
+    if (scene.resize) container.style.minHeight = minHeight
     scene.destroy?.()
   }
 }
