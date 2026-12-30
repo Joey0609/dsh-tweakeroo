@@ -1,6 +1,6 @@
 {
   "name": "dsh-tweakeroo",
-  "version": "1.4.3",
+  "version": "1.5.0",
   "description": "DeepSeek Harness tweaks for workspaces, message search, attachments, prompts, follow-up suggestions, selection Q&A, instruction editing, storage analysis, streaming, LAN access, notifications and context rules.",
   "license": "MIT",
   "author": "Joey0609",
@@ -27,6 +27,7 @@
     "assets/icon.svg",
     "cordis.patch.yml",
     "LICENSE",
+    "LICENSES",
     "THIRD_PARTY_NOTICES.md",
     "README.md"
   ],
@@ -57,7 +58,7 @@
   ],
   "engines": {
     "node": ">=20",
-    "dsh": ">=0.3.0-rc.1"
+    "dsh": ">=0.4.0-alpha.2"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "*",
@@ -73,7 +74,7 @@
   },
   "dsh": {
     "engines": {
-      "dsh": ">=0.3.0-rc.1"
+      "dsh": ">=0.4.0-alpha.2"
     },
     "bundle": {
       "patch": "./cordis.patch.yml"

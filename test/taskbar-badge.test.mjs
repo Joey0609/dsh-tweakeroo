@@ -400,10 +400,10 @@ test('NotifySoundTab renders Taskbar Unread Badge card between Desktop Notificat
   }
 })
 
-test('package.json declares DSH >= 0.3 compatibility and ui-session-status client inject', () => {
+test('package requires DSH 0.4.0-alpha.2 or later and injects ui-session-status', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-  assert.equal(pkg.engines?.dsh, '>=0.3.0-rc.1')
-  assert.equal(pkg.dsh?.engines?.dsh, '>=0.3.0-rc.1')
+  assert.equal(pkg.engines?.dsh, '>=0.4.0-alpha.2')
+  assert.equal(pkg.dsh?.engines?.dsh, pkg.engines.dsh)
   assert.ok(Array.isArray(pkg.dsh?.client?.inject))
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-session-status'))
 })
