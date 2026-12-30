@@ -303,12 +303,8 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
             onChange: (next) => settingsStore.setSetting('preciseCacheHit', next),
           }),
         }),
-        h(Divider),
-        h(SettingRow, nativeFullAccess ? {
-          title: t('general.fullAccess.title'),
-          demoId: 'full-access',
-          description: t('general.fullAccess.nativeDesc'),
-        } : {
+        !nativeFullAccess && h(Divider),
+        !nativeFullAccess && h(SettingRow, {
           title: t('general.fullAccess.title'),
           demoId: 'full-access',
           description: t('general.fullAccess.desc'),

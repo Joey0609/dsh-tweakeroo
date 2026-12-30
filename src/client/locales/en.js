@@ -176,7 +176,6 @@ export const LOCALE_EN = Object.freeze({
   'general.fullAccess.saveError': 'Could not save the full access preference on this device.',
   'general.fullAccess.switchError': 'Could not switch to Full access.',
   'general.fullAccess.desc': 'Skip the confirmation dialog when selecting Full access from the composer menu on this device.',
-  'general.fullAccess.nativeDesc': 'This DSH version manages confirmation natively. Choose whether to skip it in the native confirmation dialog.',
   'demo.full-access': 'Switch to Full access directly from the composer.',
   'general.cacheHit.desc': 'Calculate the session cache hit rate from input tokens and show two decimal places in the stats bar and usage details.',
   'general.archiveDelete.title': 'Add a permanent delete option to archived sessions in the sidebar',

@@ -176,7 +176,6 @@ export const LOCALE_ZH = Object.freeze({
   'general.fullAccess.saveError': '无法在本机保存完全权限提示设置。',
   'general.fullAccess.switchError': '未能切换到完全权限。',
   'general.fullAccess.desc': '在本机输入栏的权限菜单中选择完全权限时，跳过风险确认弹窗。',
-  'general.fullAccess.nativeDesc': '当前 DSH 版本由原生确认流程管理，请在原生确认弹窗中选择是否跳过。',
   'demo.full-access': '从输入栏直接切换到完全权限。',
   'general.cacheHit.desc': '根据实际输入量计算会话缓存命中率，在统计栏和用量详情中保留两位小数。',
   'general.archiveDelete.title': '侧边栏已归档会话增加永久删除选项',

@@ -13,6 +13,7 @@ import { connectorAvailability } from '../features/connector-monitor.js'
 import { createContextRulesTab } from './tabs/ContextRulesTab.js'
 import { StorageTab } from './tabs/StorageTab.js'
 import { createAboutDshTab } from './tabs/about/AboutDshTab.js'
+import { hostHasNativeFullAccessConfirmation } from '../features/composer/full-access.js'
 
 export const SETTINGS_SEARCH_INDEX = Object.freeze([
   // General tab
@@ -108,7 +109,7 @@ function getSearchEntries(translate) {
 /**
  * Filter registered settings search entries by whitespace-separated tokens.
  */
-export function filterSettingsSearch(query, translate = t, hasConnectors = true, hasSessionSearch = false) {
+export function filterSettingsSearch(query, translate = t, hasConnectors = true, hasSessionSearch = false, nativeFullAccess = false) {
   const raw = typeof query === 'string' ? query.trim().toLowerCase() : ''
   if (!raw) return []
   const tokens = raw.split(/\s+/).filter(Boolean)
@@ -116,6 +117,7 @@ export function filterSettingsSearch(query, translate = t, hasConnectors = true,
   for (const { item, title, desc, labels, haystack } of getSearchEntries(translate)) {
     if (item.id === 'connector-monitor' && !hasConnectors) continue
     if (item.id === 'session-search' && !hasSessionSearch) continue
+    if (item.id === 'full-access' && nativeFullAccess) continue
     if (tokens.every((tok) => haystack.includes(tok))) {
       const targetTitle = labels.find(label => label.toLowerCase() === raw)
       results.push({ ...item, title, desc, targetTitle: targetTitle || title })
@@ -215,7 +217,8 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
     const hasSessionSearch = search && React.useSyncExternalStore
       ? React.useSyncExternalStore(search.subscribe, search.getSnapshot)
       : search?.getSnapshot() ?? false
-    const searchResults = isSearching ? filterSettingsSearch(trimmedQuery, t, hasConnectors, hasSessionSearch) : []
+    const nativeFullAccess = hostHasNativeFullAccessConfirmation(ctx)
+    const searchResults = isSearching ? filterSettingsSearch(trimmedQuery, t, hasConnectors, hasSessionSearch, nativeFullAccess) : []
 
     // Use the host's existing scroll column; adding another would trap wheel events.
     useLayout(() => {
