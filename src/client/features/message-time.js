@@ -7,23 +7,42 @@ function messageTimeValid(ms) {
   return Number.isSafeInteger(ms) && ms >= 0 && ms <= 8640000000000000
 }
 
-export function messageTimeLookup(nodes, id) {
-  if (!Array.isArray(nodes) || id == null) return undefined
-  // All mounted action rows share one index per immutable settled-node array.
+export function messageTimeLookup(snapshot, id) {
+  const order = snapshot?.order
+  const nodes = snapshot?.nodes
+  if (!Array.isArray(order) || typeof nodes?.get !== 'function' || id == null) return undefined
+  // Share the index across action rows in this session. A step can settle
+  // without changing order; only revisit unresolved keys when a new ID arrives.
   let index = messageTimeIndices.get(nodes)
-  if (!index) {
-    index = new Map()
-    // Small integer positions reuse the timestamps already held by the chat.
-    for (let i = 0; i < nodes.length; i++) {
-      const node = nodes[i]
-      if ((node?.kind === 'user' || node?.kind === 'assistant') && node.messageId != null && messageTimeValid(node.time)) {
-        index.set(node.messageId, i)
-      }
-    }
+  const fresh = index?.order !== order
+  if (fresh) {
+    index = { order, keys: new Map(), pending: new Set() }
     messageTimeIndices.set(nodes, index)
   }
-  const position = index.get(id)
-  return position === undefined ? undefined : nodes[position]?.time
+  if (fresh || (!index.keys.has(id) && index.pending.size)) {
+    for (const key of fresh ? order : index.pending) {
+      const node = nodes.get(key)
+      let messageId
+      if (node?.kind === 'user') messageId = node.data?.messageId
+      else if (node?.kind === 'assistant-step') messageId = node.data?.finalNode?.messageId
+      else if (node?.kind === 'turn-tail') messageId = node.data?.closing?.finalNode?.messageId
+      else if (node) {
+        index.pending.delete(key)
+        continue
+      }
+      if (messageId != null) {
+        index.keys.set(messageId, key)
+        index.pending.delete(key)
+      } else index.pending.add(key)
+    }
+  }
+  const key = index.keys.get(id)
+  if (key === undefined) return undefined
+  const node = nodes.get(key)
+  const time = node?.kind === 'turn-tail'
+    ? node.data?.closing?.time
+    : node?.data?.time
+  return messageTimeValid(time) ? time : undefined
 }
 
 export function messageTimeStamp(ms) {
@@ -96,7 +115,7 @@ export function messageTimeReplace(original, text, title, tag) {
 
 function MessageTimeClock({ useChat, messageId }) {
   const marker = React.useRef(null)
-  const ms = useChat?.(snapshot => messageTimeLookup(snapshot?.legacy?.nodes, messageId))
+  const ms = useChat?.(snapshot => messageTimeLookup(snapshot, messageId))
   React.useLayoutEffect(() => {
     const row = marker.current?.closest('[data-clock]')
     const text = messageTimeStamp(ms)

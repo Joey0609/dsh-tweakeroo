@@ -30,17 +30,18 @@ test('clock transitions both ways and cancels on retoggle, reduced motion and di
   assert.equal(cancels, 3)
 })
 
-test('message times use durable IDs, local calendar and event seconds', () => {
+test('message times use Chat order and read current keyed nodes', () => {
   const ms = new Date(2026, 11, 25, 22, 6, 3, 453).getTime()
-  const nodes = [
-    { kind: 'user', messageId: 'a', time: ms },
-    { kind: 'assistant', messageId: 'b', time: ms + 5000 },
-    { kind: 'context', messageId: 'a', time: 12 },
-  ]
-  assert.equal(messageTimeStamp(messageTimeLookup(nodes, 'a')), '2026-12-25 22:06:03')
-  assert.equal(messageTimeStamp(messageTimeLookup(nodes, 'b')), '2026-12-25 22:06:08')
-  assert.equal(messageTimeStamp(messageTimeLookup(nodes, 'c')), '')
-  assert.equal(messageTimeLookup([], 'b'), undefined)
+  const entries = new Map([
+    ['u', { key: 'u', kind: 'user', data: { messageId: 'a', time: ms } }],
+    ['a', { key: 'a', kind: 'assistant-step', data: { finalNode: { messageId: 'b' }, time: ms + 5000 } }],
+    ['t', { key: 't', kind: 'turn-tail', data: { closing: { time: ms + 5000, finalNode: { messageId: 'b' } } } }],
+  ])
+  const snapshot = { order: ['u', 'a', 't'], nodes: { get: key => entries.get(key) } }
+  assert.equal(messageTimeStamp(messageTimeLookup(snapshot, 'a')), '2026-12-25 22:06:03')
+  assert.equal(messageTimeStamp(messageTimeLookup(snapshot, 'b')), '2026-12-25 22:06:08')
+  assert.equal(messageTimeStamp(messageTimeLookup(snapshot, 'c')), '')
+  assert.equal(messageTimeLookup({ order: [], nodes: { get: () => undefined } }, 'b'), undefined)
   for (const bad of [-1, NaN, Infinity, 9e15, '1', null]) assert.equal(messageTimeStamp(bad), '')
 })
 
@@ -72,22 +73,31 @@ test('settings toggle the two clock slots only and clean up', () => {
   assert.equal(listeners.size, 0)
 })
 
-test('disabling clocks drops the index even if the host retains the node array', () => {
-  const { set, dispose } = setup()
-  let reads = 0
-  const nodes = [{ kind:'user', get messageId() { reads++; return 'a' }, time: 1770000000000 }]
-  set({ messageTimestamp:true })
-  try {
-    assert.equal(messageTimeLookup(nodes,'a'), 1770000000000)
-    const initial = reads
-    assert.ok(initial > 0)
-    messageTimeLookup(nodes,'a')
-    assert.equal(reads, initial)
-    set({ messageTimestamp:false })
-    set({ messageTimestamp:true })
-    assert.equal(messageTimeLookup(nodes,'a'), 1770000000000)
-    assert.ok(reads > initial)
-  } finally { dispose() }
+test('the ID index is shared by order while timestamps can arrive later', () => {
+  const order = ['user']
+  let scans = 0
+  let current = { key: 'user', kind: 'user', data: { messageId: 'a' } }
+  const snapshot = { order, nodes: { get(key) { scans++; return key === 'user' ? current : undefined } } }
+  assert.equal(messageTimeLookup(snapshot, 'a'), undefined)
+  const initial = scans
+  current = { ...current, data: { messageId: 'a', time: 1770000000000 } }
+  assert.equal(messageTimeLookup(snapshot, 'a'), 1770000000000)
+  assert.equal(scans, initial + 1)
+  assert.equal(messageTimeLookup({ order: ['other'], nodes: { get: () => undefined } }, 'a'), undefined)
+})
+
+test('clock indexes stay session-local and pick up a settled ID under the same key', () => {
+  const order = ['first', 'second']
+  const nodes = new Map([
+    ['first', { kind: 'user', data: { messageId: 'shared', time: 50 } }],
+    ['second', { kind: 'assistant-step', data: { status: 'running' } }],
+  ])
+  assert.equal(messageTimeLookup({ order, nodes }, 'shared'), 50)
+  nodes.set('second', { kind: 'assistant-step', data: { status: 'settled', time: 65, finalNode: { messageId: 'reply' } } })
+  assert.equal(messageTimeLookup({ order, nodes }, 'reply'), 65)
+  const other = new Map([['second', { kind: 'user', data: { messageId: 'shared', time: 100 } }]])
+  assert.equal(messageTimeLookup({ order, nodes: other }, 'shared'), 100)
+  assert.equal(messageTimeLookup({ order, nodes: other }, 'reply'), undefined)
 })
 
 test('enhances native clocks in place; preserves original controls on cleanup', t => {
@@ -112,7 +122,9 @@ test('enhances native clocks in place; preserves original controls on cleanup', 
   for (const [kind, clock] of [['user', 'start'], ['assistant', 'end']]) {
     anchor = { closest: () => ({ dataset: { clock }, firstElementChild: native, lastElementChild: { lastElementChild: native } }) }
     components.get(`conversation.chat.${kind}-actions`)({ messageId: 'a',
-      useChat: select => select({ legacy: { nodes: [{ kind, messageId: 'a', time: ms }] } }) })
+      useChat: select => select({ order: ['message'], nodes: { get: () => kind === 'user'
+        ? { kind, data: { messageId: 'a', time: ms } }
+        : { kind: 'turn-tail', data: { closing: { time: ms, finalNode: { messageId: 'a' } } } } } }) })
     assert.equal(native.style.display, 'none')
     assert.equal(extra.tag, 'button')
     assert.equal(extra.type, 'button')
