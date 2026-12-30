@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { createPermissionPicker, fullAccessDisplay, installFullAccessShortcut, skipFullAccess, setSkipFullAccess } from '../src/client/features/composer/full-access.js'
+import { createPermissionPicker, fullAccessDisplay, hostHasNativeFullAccessConfirmation, hostManagesFullAccess, installFullAccessShortcut, skipFullAccess, setSkipFullAccess } from '../src/client/features/composer/full-access.js'
 
 const full = 'danger-full-access'
 const slot = 'conversation.input.permission'
@@ -74,6 +74,46 @@ test('Custom only gets masked during a pending full access switch with a live op
   }
   assert.equal(fullAccessDisplay(custom, 'idle', true), custom)
   assert.equal(custom.currentValue, 'custom')
+})
+
+test('DSH native confirmation host is detected from injected props or service', () => {
+  assert.equal(hostManagesFullAccess({ confirm: async () => true }), true)
+  assert.equal(hostManagesFullAccess({ select: async () => true }), false)
+  assert.equal(hostManagesFullAccess(undefined), false)
+  assert.equal(hostHasNativeFullAccessConfirmation({ permissionModes: {} }), true)
+  assert.equal(hostHasNativeFullAccessConfirmation({}), false)
+})
+
+test('new host picker keeps the native component and its confirmation flow', () => {
+  const R = { createElement: (type, props) => ({ type, props }) }
+  const Native = () => null
+  const Picker = createPermissionPicker(R, Native)
+  const props = {
+    sessionId: 's', confirm: async () => true, useProjection: () => ({}),
+    usePermissionCatalog: () => ({}), select: async () => true,
+  }
+  const view = Picker(props)
+  assert.equal(view.type, Native)
+  assert.equal(view.props, props)
+  assert.equal(view.props.confirm instanceof Function, true)
+})
+
+test('native-managed host skips installing the legacy permission wrapper', t => {
+  localPreferences(t)
+  setSkipFullAccess(true)
+  const native = { options: {}, component() {}, locale: 'permission.access', inject() {} }
+  const entries = [native]
+  let registered = false
+  const slots = {
+    inject() { assert.fail('legacy wrapper must not inject on a native-managed host') },
+    entries() { return entries },
+    subscribe() { return () => {} },
+    register() { registered = true },
+  }
+  const dispose = installFullAccessShortcut(slots, { cloneElement() {} }, true)
+  assert.equal(registered, false)
+  assert.deepEqual(entries, [native])
+  dispose()
 })
 
 // Optional React integration run; the distributed plugin has no bundled React.

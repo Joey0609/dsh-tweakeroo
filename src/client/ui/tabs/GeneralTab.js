@@ -14,7 +14,7 @@ import { createSessionSearchCard } from '../cards/SessionSearchCard.js'
 import { TWEAK_OPTIONS } from '../../core/tweak-options.js'
 import { createEffortShapeSlider } from '../primitives/EffortShapeSlider.js'
 import { InstructionsTab } from './InstructionsTab.js'
-import { skipFullAccess, subscribeFullAccess, setSkipFullAccess } from '../../features/composer/full-access.js'
+import { skipFullAccess, subscribeFullAccess, setSkipFullAccess, hostHasNativeFullAccessConfirmation } from '../../features/composer/full-access.js'
 
 const TEMP_WS_ROUTE = '/plugins/tweakeroo/temp-workspace'
 
@@ -96,6 +96,7 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
 
   return function GeneralTab({ state, disclose, hasConnectors, hasSessionSearch }) {
     useLocaleRevision(R)
+    const nativeFullAccess = hostHasNativeFullAccessConfirmation(ctx)
     const directAccess = R.useSyncExternalStore?.(subscribeFullAccess, skipFullAccess) ?? false
     const pasteState = pasteStore && typeof R.useSyncExternalStore === 'function'
       ? R.useSyncExternalStore(pasteStore.subscribe, pasteStore.getSnapshot)
@@ -302,8 +303,8 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
             onChange: (next) => settingsStore.setSetting('preciseCacheHit', next),
           }),
         }),
-        h(Divider),
-        h(SettingRow, {
+        !nativeFullAccess && h(Divider),
+        !nativeFullAccess && h(SettingRow, {
           title: t('general.fullAccess.title'),
           demoId: 'full-access',
           description: t('general.fullAccess.desc'),
