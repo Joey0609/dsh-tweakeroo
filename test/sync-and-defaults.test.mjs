@@ -130,6 +130,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
     smartList: false,
     composerEasterEggs: false,
     preciseCacheHit: false,
+    contextPanel: false,
     connectorMonitor: false,
     sessionFind: false,
     enterForNewline: false,
@@ -152,6 +153,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
     smartList: false,
     composerEasterEggs: false,
     preciseCacheHit: false,
+    contextPanel: false,
     connectorMonitor: false,
     sessionFind: false,
     enterForNewline: false,
@@ -170,6 +172,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
       smartList: true,
       composerEasterEggs: true,
       preciseCacheHit: true,
+      contextPanel: true,
       archiveDelete: true,
       connectorMonitor: true,
       sessionFind: true,
@@ -192,6 +195,7 @@ test('parseTweakerooSettings defaults ALL tweaks to OFF (no-op on fresh load)', 
       smartList: true,
       composerEasterEggs: true,
       preciseCacheHit: true,
+      contextPanel: true,
       archiveDelete: true,
       connectorMonitor: true,
       sessionFind: true,
@@ -223,6 +227,20 @@ test('client settings store syncs removeTimeContext with host route', async () =
   assert.equal(store.getSnapshot().removeTimeContext, false)
   assert.ok(calls.some(c => c.method === 'POST' && JSON.parse(c.body).removeTimeContext === false))
   store.dispose()
+})
+
+test('contextPanel preference defaults off and persists through updates and reload', () => {
+  const storage = Object.assign(createMemoryStorage().storage, { __isHostSynced: true })
+  const store = createSettingsStore(storage)
+  assert.equal(store.getSnapshot().contextPanel, false)
+  store.setSetting('contextPanel', true)
+  assert.equal(store.getSnapshot().contextPanel, true)
+  assert.equal(parseTweakerooSettings(storage.getItem(TWEAKEROO_SETTINGS_STORAGE_KEY)).contextPanel, true)
+  store.dispose()
+
+  const restored = createSettingsStore(storage)
+  assert.equal(restored.getSnapshot().contextPanel, true)
+  restored.dispose()
 })
 
 test('client apply never accesses uninjected Cordis properties (strict uiSession/remote inject guard)', () => {
@@ -333,7 +351,7 @@ test('createHostSyncedStorage syncs all client tweak settings between Desktop an
   try {
     // 1. Desktop browser already had tweaks enabled in its localStorage before upgrading
     const desktopRaw = createMemoryStorage()
-    desktopRaw.storage.setItem('dsh-tweakeroo:settings', JSON.stringify({ workspaceRecentSort: true, quickAttachButton: true, smartList: true, enterForNewline: true, workspaceEmojiSlots: ['', '🚀'] }))
+    desktopRaw.storage.setItem('dsh-tweakeroo:settings', JSON.stringify({ workspaceRecentSort: true, quickAttachButton: true, smartList: true, enterForNewline: true, contextPanel: true, workspaceEmojiSlots: ['', '🚀'] }))
     desktopRaw.storage.setItem('dsh-tweakeroo:prompt-presets', JSON.stringify({ enabled: true, customPresets: [{ id: 'custom:1', name: 'MyPreset', category: 'custom', body: 'Hello' }] }))
     desktopRaw.storage.setItem('dsh-tweakeroo:pinned-workspaces', JSON.stringify(['ws-top']))
 
@@ -359,6 +377,7 @@ test('createHostSyncedStorage syncs all client tweak settings between Desktop an
     assert.equal(lanSettings.getSnapshot().smartList, true)
     assert.deepEqual(lanSettings.getSnapshot().workspaceEmojiSlots, ['', '🚀'])
     assert.equal(lanSettings.getSnapshot().enterForNewline, true)
+    assert.equal(lanSettings.getSnapshot().contextPanel, true)
     assert.equal(lanPresets.getSnapshot().enabled, true, 'LAN inherits prompt-presets enabled')
     assert.equal(lanPresets.getSnapshot().customPresets.length, 1, 'LAN inherits custom presets')
     assert.deepEqual(lanPinned.getSnapshot(), ['ws-top'], 'LAN inherits pinned workspaces')

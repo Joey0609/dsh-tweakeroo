@@ -4,7 +4,11 @@ import {
   workspaceEmojiAddPath, workspaceEmojiAddInk, workspaceEmojiAddFrame,
 } from '../../features/workspace/appearance.js'
 import { composerTogglePath } from '../../features/composer/composer-tools.js'
+import { contextComposition, contextReading, contextUsagePercent } from '../../features/composer/context-meter.js'
+import { METER_LAYER_PATH, METER_PALETTE, meterAmount, meterTotal, meterTrack } from '../../features/composer/context-panel.js'
 import { stashArchivePath, stashTrashPath } from '../../features/composer/prompt-stash.js'
+import { LOCALE_EN } from '../../locales/en.js'
+import { LOCALE_ZH } from '../../locales/zh.js'
 import { composerDemoCards, composerDemoGlyph } from './composer.js'
 import { demoPointer, setDemoText } from './shared.js'
 
@@ -21,6 +25,8 @@ export function createGeneralScene(stage, id, en) {
   const center = 'display:grid;place-items:center;'
   const pointer = demoPointer(stage)
   const root = add(stage, 'position:absolute;inset:0;white-space:nowrap;')
+  const contextHeight = 288
+  let stageWidth = 360
   const scenes = {
     'workspace-colors': appearancePreview, 'workspace-icons': appearancePreview,
     'prompt-stash': draftPreview, 'composer-fullscreen': draftPreview,
@@ -31,6 +37,7 @@ export function createGeneralScene(stage, id, en) {
     'full-access': fullAccessPreview,
     'connector-monitor': connectorMonitor,
     'session-find': sessionFind,
+    'context-panel': contextPreview,
     'quick-attach': attach, 'time-context': time, 'session-search': search, 'followup-suggestions': suggestions,
     'selection-followup': selection, instructions, 'archive-cleaner': archive, 'smart-list': smartList,
     'taskbar-badge': taskbarBadge,
@@ -38,6 +45,7 @@ export function createGeneralScene(stage, id, en) {
   const scene = scenes[id]
   const seek = scene()
   seek(0)
+  if (scene === contextPreview) return { seek, height: contextHeight, duration: 4400, still: .6, resize(width) { stageWidth = width } }
   if (scene === appearancePreview || scene === draftPreview) {
     return { seek, duration: 4400, still: scene === appearancePreview ? .9 : .6 }
   }
@@ -363,6 +371,61 @@ export function createGeneralScene(stage, id, en) {
       file.style.background = p > .46 ? tint : ''
       reveal(picker, ease(p, .2, .3) - ease(p, .56, .65))
       reveal(rail, ease(p, .61, .75))
+    }
+  }
+
+  function contextPreview() {
+    const labels = en ? LOCALE_EN : LOCALE_ZH
+    const format = new Intl.NumberFormat(labels['demo.locale']).format
+    const reading = contextReading({ projectedTokens: 78464, contextWindow: 128000 })
+    const percent = contextUsagePercent(reading)
+    const composition = contextComposition(reading, { systemTokens: 6200, toolsTokens: 12400, messageTokens: 59864 },
+      { user: 4700, injected: 9400, skills: 2400, assistant: 15700, results: 27664 })
+
+    const bounds = 'position:absolute;inset-inline:clamp(3px,50% - 145px,16px);'
+    const composer = add(root, `${surface}${box}${bounds}bottom:38px;height:158px;padding:14px`)
+    add(composer, muted, en ? 'Message' : '输入消息')
+    const toolbar = add(composer, `position:absolute;inset:auto 12px 10px;display:flex;align-items:center;gap:10px;${muted}`)
+    composerDemoGlyph(toolbar, 16, 24, 1.8, 'M4 12h16M12 4v16')
+    add(toolbar, 'margin-left:auto', 'V4-Flash Max')
+    composerDemoGlyph(toolbar, 12, 24, 2, 'M5 9l7 7 7-7')
+    const send = add(toolbar, `${center}width:26px;height:26px;border-radius:50%;background:var(--dsw-specific-selector,#8882)`)
+    composerDemoGlyph(send, 16, 24, 2, 'M12 20V4M5 11l7-7 7 7')
+    const dock = add(root, `${muted}position:absolute;right:28px;bottom:7px;display:flex;align-items:center;justify-content:center;gap:5px;width:60px;height:21px;border-radius:7px`)
+    add(dock, `width:13px;height:13px;border-radius:50%;background:conic-gradient(currentColor ${percent}%,#8883 0);mask:radial-gradient(circle closest-side,transparent 68%,black 72%)`)
+    add(dock, '', `${Math.round(percent)}%`)
+
+    const panel = add(root, `${popup}${bounds}top:6px;padding:12px clamp(5px,50% - 130px,12px);font-variant-numeric:tabular-nums;--tw-free:color-mix(in srgb,currentColor 14%,transparent)`)
+    const title = add(panel, 'display:flex;align-items:center;gap:5px;height:26px;padding-bottom:7px;font-size:clamp(11px,3.25vw,12px);line-height:18px;font-weight:500;border-bottom:1px solid var(--dsw-alias-border-l2,#8883)')
+    composerDemoGlyph(title, 14, 16, 1.3, METER_LAYER_PATH)
+    add(title, '', labels['meter.usage'].replace('{percent}', percent))
+    add(title, 'margin-left:auto', meterTotal(reading, format))
+    const track = add(panel, `position:relative;overflow:hidden;height:8px;margin:8px 0;border-radius:3px;background:var(--tw-free) ${meterTrack(composition, reading)}`)
+    const warn = 'var(--dsw-alias-state-warn-primary,#d97706)'
+    add(track, `position:absolute;inset:0 0 0 87.5%;border-left:2px solid ${warn};background:repeating-linear-gradient(45deg,color-mix(in srgb,${warn} 24%,transparent) 0 4px,transparent 4px 8px)`)
+    const grid = add(panel, `${muted}display:grid;grid-template-columns:8px 1fr auto auto;gap:4px 6px;grid-auto-rows:18px;align-items:center;line-height:18px`)
+    function row({ key, share, tokens }) {
+      add(grid, `width:8px;height:8px;border-radius:2px;background:${METER_PALETTE[key]}`)
+      add(grid, '', labels[`meter.${key}`])
+      add(grid, 'text-align:right', `${share}%`)
+      add(grid, 'text-align:right;margin-left:12px', meterAmount(tokens, format))
+    }
+    composition.rows.forEach(row)
+    row({ key: 'free', share: Math.round(reading.free / reading.capacity * 1000) / 10, tokens: reading.free })
+
+    let holding = false
+    return p => {
+      const move = ease(p, .02, .17), tap = press(p, .17) + press(p, .88)
+      const open = ease(p, .17, .23) - ease(p, .88, .94)
+      const cursor = ease(p, 0, .05) - ease(p, .2, .27) + ease(p, .8, .86) - ease(p, .9, .97)
+      const still = open === 1 && cursor === 0
+      if (still && holding) return
+      holding = still
+      pointer(stageWidth - 139 + 86 * move, contextHeight - 101 + 78 * move, tap, cursor)
+      dock.style.background = p > .14 && p < .94 ? tint : ''
+      dock.style.transform = `scale(${1 - .06 * tap})`
+      composer.style.opacity = String(Math.max(0, 1 - 3 * open))
+      reveal(panel, open)
     }
   }
 

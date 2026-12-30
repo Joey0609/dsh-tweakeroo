@@ -123,6 +123,7 @@ import { installWorkspaceAppearance } from './features/workspace/appearance.js'
 import { installComposerEasterEggs, matchComposerEasterEgg } from './features/composer/easter-eggs.js'
 import { installConnectorMonitor } from './features/connector-monitor.js'
 import { installCacheHitPrecision } from './features/composer/cache-hit.js'
+import { installContextPanel } from './features/composer/context-panel.js'
 import { bindSessionSearch } from './features/workspace/session-search.js'
 import { installSessionFind } from './features/workspace/session-find.js'
 import { installArchiveDelete } from './features/workspace/archive-delete.js'
@@ -194,6 +195,7 @@ function apply(ctx) {
     const disposeEasterEggs = installComposerEasterEggs(ctx, settingsStore)
     const disposeMonitor = installConnectorMonitor(ctx, settingsStore)
     const disposeCacheHit = installCacheHitPrecision(ctx, settingsStore)
+    const disposeContextPanel = installContextPanel(ctx, settingsStore)
     const disposeAttachCards = installClaudeAttachmentCards(ctx, settingsStore)
     const safeDispose = (fn) => {
       if (typeof fn !== 'function') return
@@ -209,6 +211,7 @@ function apply(ctx) {
       safeDispose(disposeMessageTime)
       safeDispose(disposeAppearance)
       safeDispose(disposeMonitor)
+      safeDispose(disposeContextPanel)
       safeDispose(disposeCacheHit)
       safeDispose(disposePresets)
       safeDispose(disposePolish)

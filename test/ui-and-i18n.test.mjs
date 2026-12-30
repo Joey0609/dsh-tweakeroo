@@ -113,6 +113,9 @@ test('i18n registers zh/en dictionaries with ctx.locale and switches reactively'
   // Default zh
   assert.equal(t('section.label'), '更多设置')
   assert.equal(t('tab.general'), '基础微调')
+  assert.equal(t('tab.context'), '上下文管理')
+  assert.equal(t('tab.contextCompact'), '上下文')
+  assert.equal(t('context.panelTitle'), '增强上下文面板')
   assert.equal(t('general.paste.linesUnit', { n: 15 }), '15 行')
   assert.equal(t('paste.meta', { chars: '1.2k', lines: 20 }), '1.2k字·20行')
 
@@ -123,6 +126,9 @@ test('i18n registers zh/en dictionaries with ctx.locale and switches reactively'
 
   assert.equal(t('section.label'), 'More Settings')
   assert.equal(t('tab.general'), 'General')
+  assert.equal(t('tab.context'), 'Context Management')
+  assert.equal(t('tab.contextCompact'), 'Context')
+  assert.equal(t('context.panelTitle'), 'Enhanced Context Panel')
   assert.equal(t('general.paste.linesUnit', { n: 15 }), '15 lines')
   assert.equal(t('paste.meta', { chars: '1.2k', lines: 20 }), '1.2kch · 20L')
   assert.equal(t('pin.action'), 'Pin workspace')
@@ -216,6 +222,12 @@ test('settings search filters across all tabs by zh/en title, description, and a
 
   const contextHits = filterSettingsSearch('system prompt')
   assert.ok(contextHits.some((item) => item.id === 'context-sections' && item.tab === 'context'))
+
+  const timeHits = filterSettingsSearch('time-context')
+  assert.equal(timeHits.filter(item => item.id === 'time-context').length, 1)
+  assert.equal(timeHits.find(item => item.id === 'time-context').tab, 'context')
+  const panelHits = filterSettingsSearch('增强 上下文 面板')
+  assert.ok(panelHits.some(item => item.id === 'context-panel' && item.tab === 'context'))
 
   const multiToken = filterSettingsSearch('局域网 密码')
   assert.ok(multiToken.some((item) => item.id === 'lan-password'))

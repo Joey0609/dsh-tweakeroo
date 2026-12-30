@@ -357,21 +357,6 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
             onChange: next => settingsStore.setSetting('composerEasterEggs', next),
           }),
         }),
-        h(Divider),
-        h(SettingRow, {
-          title: t('general.timeCtx.title'),
-          demoId: 'time-context',
-          description: t('general.timeCtx.desc'),
-          control: h(SegmentedControl, {
-            value: state.timeContextMode || (state.removeTimeContext === true ? 'remove' : 'default'),
-            options: [
-              { value: 'default', label: t('general.timeCtx.modeDefault') },
-              { value: 'compact', label: t('general.timeCtx.modeCompact') },
-              { value: 'remove', label: t('general.timeCtx.modeRemove') },
-            ],
-            onChange: (mode) => settingsStore.setSetting('timeContextMode', mode),
-          }),
-        }),
       ),
 
       hasSessionSearch && h(SessionSearchCard, { disclosure: disclose('session-search'), options: state.sessionSearch }),

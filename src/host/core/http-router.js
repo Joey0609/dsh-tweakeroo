@@ -4,6 +4,8 @@ import { flashTaskbar } from '../services/taskbar-flash.js'
 import { createDesktopActivator } from '../services/desktop-activate.js'
 import { createTaskbarBadgeService } from '../services/taskbar-badge.js'
 import { deleteArchivedSession } from '../services/archive-delete.js'
+import { CONTEXT_WEIGHTS_ROUTE } from '../services/context-weights.js'
+import { sessionContextReport } from '../services/context-surface.js'
 
 export const SETTINGS_ROUTE = '/plugins/tweakeroo/settings'
 export const CONTEXT_ROUTE = '/plugins/tweakeroo/context'
@@ -82,6 +84,10 @@ export function registerHttpRoutes(webServer, {
   getSettings,
   updateSettings,
   contextCtrl,
+  getSession,
+  getSessionQuery,
+  getTokenMeter,
+  getCompaction,
   tempWorkspaceSvc,
   archiveCleanerSvc,
   archiveAccess,
@@ -189,6 +195,14 @@ export function registerHttpRoutes(webServer, {
   }
   post(INSTRUCTIONS_ROUTE, body => instructionsSvc.handle(body), { local: true, maxBytes: 2 * 1024 * 1024 })
   post('/plugins/tweakeroo/connector-monitor', body => monitor.read(body), { local: true, maxBytes: 512 })
+  post(CONTEXT_WEIGHTS_ROUTE, async ({ sessionId, messageTokens }, signal) => {
+    if (typeof sessionId !== 'string' || !/^[\w-][\w.-]{0,199}$/.test(sessionId)) throw new Error('Invalid session')
+    if (messageTokens !== undefined && (!Number.isSafeInteger(messageTokens) || messageTokens < 0)) {
+      throw new Error('Invalid message token count')
+    }
+    const services = { getSession, getSessionQuery, getTokenMeter, getCompaction }
+    return await sessionContextReport(services, sessionId, messageTokens, signal) ?? { weights: null }
+  }, { local: true, maxBytes: 1024 })
   post(STORAGE_ROUTE, async (body, signal, res) => {
     if (body.action !== 'scan' || body.streamFormat !== 'ndjson') return storageInspectorSvc.handle(body, signal)
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })

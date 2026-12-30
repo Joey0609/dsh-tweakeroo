@@ -1,66 +1,57 @@
-// Tab 3: Context Injection Rules (full i18n via ctx.locale).
+// Context management: local preferences stay available while the Host loads rules.
 
 import { t, useLocaleRevision } from '../../core/i18n.js'
 import { apiGet, apiPost } from '../../core/services.js'
 
 const CONTEXT_API_ROUTE = '/plugins/tweakeroo/context'
 
+// On failure, keep the last accepted inventory (including any expanded row).
+export async function requestContextInventory(payload, fetchFn) {
+  const data = payload
+    ? await apiPost(CONTEXT_API_ROUTE, payload, fetchFn)
+    : await apiGet(CONTEXT_API_ROUTE, fetchFn)
+  return data?.ok ? { data, status: '' } : { status: payload ? 'saveFailed' : 'loadFailed' }
+}
+
 export function createContextRulesTab(R, ui, settingsStore) {
   const h = R.createElement
   const { SettingCard, SettingRow, Divider, ToggleSwitch, SegmentedControl, Badge, ActionButton } = ui
 
-  return function ContextRulesTab() {
+  return function ContextRulesTab({ state }) {
     useLocaleRevision(R)
-    const [data, setData] = R.useState(null)
-    const [loading, setLoading] = R.useState(true)
+    const [{ data, status }, setInventory] = R.useState({ status: 'loading' })
+    const busy = status === 'loading' || status === 'saving'
     const [expandedKey, setExpandedKey] = R.useState(null)
     const [ruleName, setRuleName] = R.useState('')
     const [ruleTarget, setRuleTarget] = R.useState('runtime-context')
     const [ruleText, setRuleText] = R.useState('')
 
-    const load = R.useCallback(() => {
-      setLoading(true)
-      apiGet(CONTEXT_API_ROUTE).then((res) => {
-        if (res && res.ok) setData(res)
-        setLoading(false)
-      })
+    const request = R.useCallback(async payload => {
+      setInventory(current => ({ ...current, status: payload ? 'saving' : 'loading' }))
+      const result = await requestContextInventory(payload)
+      setInventory(current => ({ ...current, ...result }))
+      return result.data !== undefined
     }, [])
 
-    R.useEffect(() => { load() }, [load])
+    R.useEffect(() => { void request() }, [request])
 
-    const runAction = R.useCallback((payload) => {
-      apiPost(CONTEXT_API_ROUTE, payload).then((res) => {
-        if (res && res.ok) {
-          setData(res)
-          if (payload.action === 'toggle-time-context') {
-            settingsStore.setSetting('removeTimeContext', payload.removeTimeContext)
-          } else if (payload.action === 'set-time-context-mode') {
-            settingsStore.setSetting('timeContextMode', payload.timeContextMode)
-          }
-        }
-      })
-    }, [])
-
-    const addCustomRule = R.useCallback(() => {
+    const addCustomRule = async () => {
       const name = ruleName.trim()
       const text = ruleText.trim()
-      if (!name || !text) return
-      runAction({
+      if (!name || !text || busy) return
+      const saved = await request({
         action: 'upsert-rule',
         rule: { name, target: ruleTarget, enabled: true, text },
       })
-      setRuleName('')
-      setRuleText('')
-    }, [ruleName, ruleTarget, ruleText, runAction])
-
-    if (loading && !data) {
-      return h('div', { style: { fontSize: 13, opacity: 0.7, padding: '12px 2px' } }, t('context.loading'))
+      if (saved) {
+        setRuleName(current => current === ruleName ? '' : current)
+        setRuleText(current => current === ruleText ? '' : current)
+      }
     }
 
     const sections = data?.sections ?? []
     const contexts = data?.contexts ?? []
     const customRules = data?.customRules ?? []
-    const timeContextMode = data?.timeContextMode || (data?.removeTimeContext === true ? 'remove' : 'default')
 
     function renderEntryRow(item, kind, idx) {
       const key = `${kind}:${item.name}`
@@ -82,8 +73,9 @@ export function createContextRulesTab(R, ui, settingsStore) {
             }),
             h(ToggleSwitch, {
               checked: item.enabled !== false,
+              disabled: busy,
               ariaLabel: item.name,
-              onChange: (next) => runAction({
+              onChange: (next) => request({
                 action: kind === 'section' ? 'toggle-section' : 'toggle-context',
                 name: item.name,
                 enabled: next,
@@ -114,32 +106,48 @@ export function createContextRulesTab(R, ui, settingsStore) {
       )
     }
 
-    return h(
-      'div',
-      { style: { display: 'flex', flexDirection: 'column', gap: 14 } },
-      h(
-        SettingCard,
-        null,
-        h(SettingRow, {
-          title: t('general.timeCtx.title'),
-          badge: h(Badge, { text: 'pre-step', tone: 'accent' }),
-          description: t('context.timeCtx.desc'),
-          control: h(SegmentedControl, {
-            value: timeContextMode,
-            options: [
-              { value: 'default', label: t('general.timeCtx.modeDefault') },
-              { value: 'compact', label: t('general.timeCtx.modeCompact') },
-              { value: 'remove', label: t('general.timeCtx.modeRemove') },
-            ],
-            onChange: (mode) => runAction({ action: 'set-time-context-mode', timeContextMode: mode }),
-          }),
+    const controls = h(SettingCard, null,
+      h(SettingRow, {
+        title: t('context.panelTitle'),
+        demoId: 'context-panel',
+        control: h(ToggleSwitch, {
+          checked: state.contextPanel === true,
+          ariaLabel: t('context.panelTitle'),
+          onChange: next => settingsStore.setSetting('contextPanel', next),
         }),
-      ),
+      }),
+      h(Divider),
+      h(SettingRow, {
+        title: t('general.timeCtx.title'),
+        demoId: 'time-context',
+        wrapControl: true,
+        description: t('context.timeCtx.desc'),
+        control: h(SegmentedControl, {
+          value: state.timeContextMode,
+          options: [
+            { value: 'default', label: t('general.timeCtx.modeDefault') },
+            { value: 'compact', label: t('general.timeCtx.modeCompact') },
+            { value: 'remove', label: t('general.timeCtx.modeRemove') },
+          ],
+          onChange: mode => settingsStore.setSetting('timeContextMode', mode),
+        }),
+      }),
+    )
+    const stack = { style: { display: 'flex', flexDirection: 'column', gap: 14 } }
+    const refresh = h(ActionButton, { label: t('context.refresh'), disabled: busy, onClick: () => request() })
+    const feedback = status && h('div', {
+      role: busy ? 'status' : 'alert',
+      style: { fontSize: 13, color: busy ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-state-error-primary)' },
+    }, t(`context.${status}`))
+    if (!data) return h('div', stack, controls,
+      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } }, feedback, !busy && refresh))
+    return h(
+      'div', stack, controls, feedback,
       h(
         'div',
         { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
         h('div', { style: { fontSize: 12.5, fontWeight: 600, opacity: 0.8 } }, t('context.runtimeHeading', { n: contexts.length })),
-        h(ActionButton, { label: t('context.refresh'), onClick: load }),
+        refresh,
       ),
       h(
         SettingCard,
@@ -174,12 +182,14 @@ export function createContextRulesTab(R, ui, settingsStore) {
               h(ActionButton, {
                 label: t('context.delete'),
                 tone: 'danger',
-                onClick: () => runAction({ action: 'delete-rule', id: rule.id }),
+                disabled: busy,
+                onClick: () => request({ action: 'delete-rule', id: rule.id }),
               }),
               h(ToggleSwitch, {
                 checked: rule.enabled !== false,
+                disabled: busy,
                 ariaLabel: rule.name,
-                onChange: (next) => runAction({ action: 'toggle-rule', id: rule.id, enabled: next }),
+                onChange: (next) => request({ action: 'toggle-rule', id: rule.id, enabled: next }),
               }),
             ),
           }),
@@ -238,7 +248,7 @@ export function createContextRulesTab(R, ui, settingsStore) {
             h(ActionButton, {
               label: t('context.addRule'),
               tone: 'primary',
-              disabled: !ruleName.trim() || !ruleText.trim(),
+              disabled: busy || !ruleName.trim() || !ruleText.trim(),
               onClick: addCustomRule,
             }),
           ),

@@ -43,6 +43,7 @@ function isAllDefaultPrefSnapshot(key, rawValue) {
         && !Object.keys(parsed.workspaceAppearanceMap || {}).length
         && !(Array.isArray(parsed.workspaceEmojiSlots) && parsed.workspaceEmojiSlots.some(Boolean))
         && parsed.preciseCacheHit !== true
+        && parsed.contextPanel !== true
         && parsed.archiveDelete !== true
         && parsed.connectorMonitor !== true
         && parsed.sessionFind !== true
@@ -107,6 +108,7 @@ function mergeHostTimeContextIntoSettingsRaw(raw, hostSettings) {
     quickAttachButton: base.quickAttachButton === true,
     smartList: base.smartList === true,
     preciseCacheHit: base.preciseCacheHit === true,
+    contextPanel: base.contextPanel === true,
     archiveDelete: base.archiveDelete === true,
     connectorMonitor: base.connectorMonitor === true,
     sessionFind: base.sessionFind === true,

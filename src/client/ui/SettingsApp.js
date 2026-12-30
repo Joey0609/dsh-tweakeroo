@@ -36,7 +36,6 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
   { id: 'connector-monitor', tab: 'general', titleKey: 'general.connectorMonitor.title', descKey: 'general.connectorMonitor.desc', keywords: 'mcp connector status logs terminal server plugin 连接器 状态 日志 运行 终端 服务器 插件' },
   { id: 'session-find', tab: 'general', titleKey: 'general.sessionFind.title', descKey: 'general.sessionFind.desc', keywords: 'ctrl+f ctrl f find in session search conversation highlight next previous 当前会话 对话 查找 搜索 高亮 跳转 快捷键' },
   { id: 'attach-cards', tab: 'general', titleKey: 'general.attachCards.title', descKey: 'general.attachCards.desc', keywords: 'claude attachment cards drop overlay pdf doc xls zip json preview 附件 卡片 拖拽 遮罩 预览' },
-  { id: 'time-context', tab: 'general', titleKey: 'general.timeCtx.title', descKey: 'general.timeCtx.desc', keywords: 'time-context date wrapper compact prompt inject 时间 日期 上下文 注入 简化 压缩 移除' },
   { id: 'temp-workspace', tab: 'general', titleKey: 'general.tempWs.title', descKey: 'general.tempWs.desc', keywords: 'temp workspace chat folder 无工作区 临时 对话 目录' },
   { id: 'paste-dock', tab: 'general', titleKey: 'general.paste.title', descKey: 'general.paste.desc', keywords: 'paste dock attachment txt 大段 粘贴 附件 卡片' },
   { id: 'prompt-presets', tab: 'general', titleKey: 'presets.title', descKey: 'presets.desc', keywords: 'prompt presets template snippet library toolbar 提示词 预设 模板 快捷 输入框 按钮' },
@@ -61,9 +60,10 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
   { id: 'sound-question', tab: 'notify', titleKey: 'notify.sounds.question', descKey: 'notify.sounds.questionDesc', keywords: 'sound audio question 提示音 声音 提问' },
   { id: 'sound-volume', tab: 'notify', titleKey: 'notify.sounds.volume', descKey: 'notify.sounds.volumeDesc', keywords: 'volume audio loud 音量 提示音' },
   { id: 'sound-library', tab: 'notify', titleKey: 'notify.sounds.libraryTitle', descKey: 'notify.sounds.libraryDesc', keywords: 'custom sound upload mp3 wav ogg 自定义 音频 上传 提示音库' },
-  // Context Rules tab
-  { id: 'context-time', tab: 'context', titleKey: 'general.timeCtx.title', descKey: 'context.timeCtx.desc', keywords: 'time-context date compact prompt inject 时间 日期 上下文 注入 简化 移除' },
-  { id: 'context-runtime', tab: 'context', titleKey: 'context.runtimeHeading', descKey: 'context.noRuntimeDesc', keywords: 'runtime context injection 运行时 上下文 注入' },
+  // Context management
+  { id: 'context-panel', tab: 'context', titleKey: 'context.panelTitle', descKey: 'demo.context-panel', keywords: '增强 上下文管理 面板 百分比 占用 用量 令牌 context management panel enhanced usage percentage token meter breakdown' },
+  { id: 'time-context', tab: 'context', titleKey: 'general.timeCtx.title', descKey: 'context.timeCtx.desc', keywords: 'time-context date wrapper compact prompt inject 时间 日期 上下文 注入 简化 压缩 移除' },
+  { id: 'context-runtime', tab: 'context', titleKey: 'context.runtimeHeading', descKey: 'context.noRuntimeDesc', keywords: 'runtime context injection 运行时 上下文注入' },
   { id: 'context-sections', tab: 'context', titleKey: 'context.systemHeading', descKey: 'context.noSystemDesc', keywords: 'system prompt sections context 系统 提示词 分段 上下文' },
   { id: 'context-custom', tab: 'context', titleKey: 'context.customHeading', descKey: 'context.ruleTextPlaceholder', keywords: 'custom rules prompt append prepend 自定义 注入 规则' },
   // About DSH tab
@@ -328,7 +328,7 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
             ),
           ),
       )
-      : ({ about: h(AboutDshTab), context: h(ContextRulesTab), notify: h(NotifySoundTab), general: h(GeneralTab, { state, disclose, hasConnectors, hasSessionSearch }) })[activeTab]
+      : ({ about: h(AboutDshTab), context: h(ContextRulesTab, { state }), notify: h(NotifySoundTab), general: h(GeneralTab, { state, disclose, hasConnectors, hasSessionSearch }) })[activeTab]
 
     return h(
       'div',

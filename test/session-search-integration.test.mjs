@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { apply, SETTINGS_ROUTE } from '../lib/index.js'
 import { supportsSessionSearch } from '../lib/host/services/session-search.js'
 import { SESSION_SEARCH_ROUTE } from '../src/host/core/http-router.js'
+import { CONTEXT_WEIGHTS_ROUTE } from '../src/host/services/context-weights.js'
 import { bindSessionSearch, historyFailureKey, historyQuery, installSessionSearch, requestSessionSearch } from '../src/client/features/workspace/session-search.js'
 import { createMemoryStorage, loadClientModule } from './helpers.mjs'
 
@@ -88,7 +89,7 @@ test('only releases before 0.4.0-alpha.2 support the legacy sidebar search', () 
   }
 })
 
-test('Host advertises the actual search route independently of saved preferences and keeps archive access', async t => {
+test('Host gates search independently of saved preferences, context snapshots and archive access', async t => {
   const home = await mkdtemp(join(tmpdir(), 'twk-search-version-'))
   t.after(() => rm(home, { recursive: true, force: true }))
   const settingsPath = join(home, 'settings.json')
@@ -108,7 +109,10 @@ test('Host advertises the actual search route independently of saved preferences
     }
     try {
       apply(ctx, { dshHome: home, settingsPath })
-      assert.equal(injections.has('sessionQuery'), expected, version)
+      assert.ok(injections.has('sessionQuery'), version)
+      assert.ok(injections.has('tokenMeter'), version)
+      assert.ok(injections.has('compaction'), version)
+      assert.ok(routes.has(CONTEXT_WEIGHTS_ROUTE), version)
       assert.equal(routes.has(SESSION_SEARCH_ROUTE), expected, version)
       assert.ok(injections.has('sessionPersistence'))
       assert.ok(routes.has('/plugins/tweakeroo/archive-delete'))

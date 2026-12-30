@@ -42,6 +42,7 @@ const DEFAULT_TWEAKS = Object.freeze({
   smartList: false,
   composerEasterEggs: false,
   preciseCacheHit: false,
+  contextPanel: false,
   archiveDelete: false,
   connectorMonitor: false,
   sessionFind: false,
@@ -132,6 +133,7 @@ export function parseTweakerooSettings(raw) {
       smartList: parsed.smartList === true,
       composerEasterEggs: parsed.composerEasterEggs === true,
       preciseCacheHit: parsed.preciseCacheHit === true,
+      contextPanel: parsed.contextPanel === true,
       archiveDelete: parsed.archiveDelete === true,
       connectorMonitor: parsed.connectorMonitor === true,
       sessionFind: parsed.sessionFind === true,
@@ -234,6 +236,7 @@ export function createSettingsStore(storage, win, fetchFn) {
         : current.quickAttachButton,
       smartList: typeof partial.smartList === 'boolean' ? partial.smartList : current.smartList,
       preciseCacheHit: typeof partial.preciseCacheHit === 'boolean' ? partial.preciseCacheHit : current.preciseCacheHit,
+      contextPanel: typeof partial.contextPanel === 'boolean' ? partial.contextPanel : current.contextPanel,
       archiveDelete: typeof partial.archiveDelete === 'boolean' ? partial.archiveDelete : current.archiveDelete,
       connectorMonitor: typeof partial.connectorMonitor === 'boolean' ? partial.connectorMonitor : current.connectorMonitor,
       sessionFind: typeof partial.sessionFind === 'boolean' ? partial.sessionFind : current.sessionFind,
@@ -257,6 +260,7 @@ export function createSettingsStore(storage, win, fetchFn) {
       && next.quickAttachButton === current.quickAttachButton
       && next.smartList === current.smartList
       && next.preciseCacheHit === current.preciseCacheHit
+      && next.contextPanel === current.contextPanel
       && next.archiveDelete === current.archiveDelete
       && next.connectorMonitor === current.connectorMonitor
       && next.sessionFind === current.sessionFind

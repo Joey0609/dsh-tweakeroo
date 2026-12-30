@@ -164,7 +164,7 @@ export function apply(ctx, config = {}) {
     },
   })
 
-  let workspaceRegistry, sessions, sessionQuery, sessionPersistence, projectionCache
+  let workspaceRegistry, sessions, sessionQuery, sessionPersistence, projectionCache, tokenMeter, compaction
   const runtimeVersion = detectRunningDshVersion(ctx)
   const sessionSearchSvc = supportsSessionSearch(runtimeVersion) ? createSessionSearchService({
     getSessionQuery: () => workspaceRegistry && sessionQuery,
@@ -188,7 +188,8 @@ export function apply(ctx, config = {}) {
     },
   }
   const promptPolishSvc = createPromptPolishService(models)
-  const followupSvc = createFollowupService({ ...models, getSession: id => sessions?.get(id) })
+  const getSession = id => sessions?.get(id)
+  const followupSvc = createFollowupService({ ...models, getSession })
   const aboutDshSvc = createAboutDshService({ ctx, dshHome: config?.dshHome, currentVersionOverride: runtimeVersion })
 
   archiveCleanerSvc.syncTimer()
@@ -207,7 +208,8 @@ export function apply(ctx, config = {}) {
       projectionCache = sub.get?.('sessionProjectionCache') ?? sub.sessionProjectionCache
       return () => { projectionCache = undefined }
     })
-    if (sessionSearchSvc) ctx.inject(['sessionQuery'], sub => {
+    // The context panel can also inspect inactive sessions on newer DSH builds.
+    ctx.inject(['sessionQuery'], sub => {
       sessionQuery = sub.get?.('sessionQuery') ?? sub.sessionQuery
       return () => { sessionQuery = undefined }
     })
@@ -222,6 +224,14 @@ export function apply(ctx, config = {}) {
     ctx.inject(['sessions'], (sub) => {
       sessions = sub.sessions ?? sub.get?.('sessions')
       return () => { sessions = undefined }
+    })
+    ctx.inject(['tokenMeter'], sub => {
+      tokenMeter = sub.get?.('tokenMeter') ?? sub.tokenMeter
+      return () => { tokenMeter = undefined }
+    })
+    ctx.inject(['compaction'], sub => {
+      compaction = sub.get?.('compaction') ?? sub.compaction
+      return () => { compaction = undefined }
     })
     ctx.inject(['llm'], (sub) => {
       activeLlm = sub?.get?.('llm') ?? sub?.llm ?? null
@@ -239,6 +249,10 @@ export function apply(ctx, config = {}) {
         getSettings,
         updateSettings,
         contextCtrl,
+        getSession,
+        getSessionQuery: () => sessionQuery,
+        getTokenMeter: () => tokenMeter,
+        getCompaction: () => compaction,
         tempWorkspaceSvc,
         archiveCleanerSvc,
         archiveAccess: () => ({ registry: workspaceRegistry, sessions, store: sessionPersistence,
