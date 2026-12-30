@@ -119,7 +119,7 @@ import { installSmartList } from './features/composer/smart-list.js'
 import { installPromptStash } from './features/composer/prompt-stash.js'
 import { installComposerTools } from './features/composer/composer-tools.js'
 import { installMessageTime } from './features/message-time.js'
-import { installWorkspaceAppearance } from './features/workspace/appearance.js'
+import { installWorkspaceAppearance, installActiveSessionHighlight } from './features/workspace/appearance.js'
 import { installComposerEasterEggs, matchComposerEasterEgg } from './features/composer/easter-eggs.js'
 import { installConnectorMonitor } from './features/connector-monitor.js'
 import { installCacheHitPrecision } from './features/composer/cache-hit.js'
@@ -191,6 +191,7 @@ function apply(ctx) {
     const disposeComposerTools = installComposerTools(ctx, settingsStore)
     const disposeMessageTime = installMessageTime(ctx, settingsStore)
     const disposeAppearance = installWorkspaceAppearance(ctx, preferences)
+    const disposeActiveSession = installActiveSessionHighlight(settingsStore)
     const disposeEasterEggs = installComposerEasterEggs(ctx, settingsStore)
     const disposeMonitor = installConnectorMonitor(ctx, settingsStore)
     const disposeCacheHit = installCacheHitPrecision(ctx, settingsStore)
@@ -207,6 +208,7 @@ function apply(ctx) {
       safeDispose(disposeStash)
       safeDispose(disposeComposerTools)
       safeDispose(disposeMessageTime)
+      safeDispose(disposeActiveSession)
       safeDispose(disposeAppearance)
       safeDispose(disposeMonitor)
       safeDispose(disposeCacheHit)

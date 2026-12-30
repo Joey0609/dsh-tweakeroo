@@ -10,6 +10,7 @@ const DEMO_LOOP_MS = 2500
 export const FEATURE_SCENES = Object.freeze({
   'workspace-colors': createGeneralScene,
   'workspace-icons': createGeneralScene,
+  'active-session-highlight': createGeneralScene,
   'prompt-stash': createGeneralScene,
   'composer-fullscreen': createGeneralScene,
   'message-timestamp': createGeneralScene,

@@ -12,7 +12,7 @@ import { bindLocale, t } from '../src/client/core/i18n.js'
 
 test('every General root has one demo in both languages; child rows have none', () => {
   const expected = SETTINGS_SEARCH_INDEX.filter(item => item.tab === 'general' && !item.group).map(item => item.id).sort()
-  assert.equal(expected.length, 32)
+  assert.equal(expected.length, 33)
   assert.deepEqual(Object.keys(FEATURE_SCENES).sort(), [...expected, 'taskbar-badge'].sort())
   const R = { ...createFakeReact(), useId: () => 'demo-id', useLayoutEffect() {} }
   const ui = createBasicPrimitives(R)
@@ -206,6 +206,7 @@ test('new General scenes animate offline, rewind cleanly and leave a legible red
   t.mock.method(globalThis, 'fetch', () => assert.fail('offline preview must not access the network'))
   const cases = [
     ['workspace-colors', '展开其余 31 个会话', 'Show 31 more sessions', .9],
+    ['active-session-highlight', '检查侧边栏改动', 'Review sidebar changes'],
     ['workspace-icons', '💼', '💼', .9],
     ['prompt-stash', '已暂存 1 条提示词', '1 stashed prompt', .6],
     ['composer-fullscreen', '3. 汇总失败原因', '3. Summarize failures', .6],

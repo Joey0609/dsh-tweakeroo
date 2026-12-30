@@ -107,6 +107,43 @@ const workspacePort = '[data-sidebar-scrollport]'
 const tintAttr = 'data-twk-ws-tint'
 const iconAttr = 'data-twk-ws-icon'
 
+// An independent opt-in, regardless of whether workspace tinting is enabled.
+// Use the host's own selection state; do not observe, scan or mutate rows.
+export function normalizeActiveSessionColor(value) {
+  return typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value) ? value.toLowerCase() : ''
+}
+
+export function installActiveSessionHighlight(settingsStore) {
+  if (typeof document === 'undefined' || !document.head) return () => {}
+  const row = '[data-row-key^="session:"][aria-selected="true"]'
+  const selector = `${workspaceArea} ${row},${workspacePort} ${row}`
+  let style, previous
+  function refresh() {
+    const settings = settingsStore.getSnapshot()
+    if (!settings.activeSessionHighlight) {
+      style?.remove()
+      style = undefined
+      previous = undefined
+      return
+    }
+    const color = normalizeActiveSessionColor(settings.activeSessionColor)
+      || 'var(--dsw-alias-state-business-primary,var(--ds-accent-primary,#2563eb))'
+    if (style && color === previous) return
+    const css = `${selector}{box-shadow:inset 0 0 0 2px ${color}}
+      @media(forced-colors:active){${workspaceArea} ${row}:not(:focus-visible),${workspacePort} ${row}:not(:focus-visible){outline:2px solid Highlight;outline-offset:-2px}}`
+    if (!style) {
+      style = document.createElement('style')
+      style.setAttribute('data-tweakeroo-active-session-highlight', '')
+      style.textContent = css
+      document.head.appendChild(style)
+    } else style.textContent = css
+    previous = color
+  }
+  refresh()
+  const unsubscribe = settingsStore.subscribe(refresh)
+  return () => { unsubscribe(); style?.remove(); style = undefined }
+}
+
 // Changing even a single document CSSRule can invalidate styles throughout a
 // long conversation. Only the fixed set of built-in glyphs goes into CSS.
 function workspaceAppearanceCss(tint) {

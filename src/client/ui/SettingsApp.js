@@ -74,6 +74,7 @@ export const SETTINGS_SEARCH_INDEX = Object.freeze([
 // Also match the labels that disappear when a group is closed.
 const FOLLOWUP_LABELS = ['followups.mode', 'followups.cache', 'followups.compact', 'followups.custom', 'followups.model', 'followups.effort', 'followups.maxTokens', 'followups.timeout']
 const DETAIL_LABELS = {
+  'active-session-highlight': ['general.activeSessionColor.title', 'general.activeSessionColor.reset'],
   'session-search': ['history.includeUser', 'history.includeAssistant', 'history.includeTools', 'history.includeArchived', 'history.highlight', 'history.scope', 'history.rebuild'],
   'followup-suggestions': ['followups.position', 'followups.tail', 'followups.input', 'followups.count', 'followups.contextSide', ...FOLLOWUP_LABELS],
   'selection-followup': ['followups.context', 'followups.contextTotal', ...FOLLOWUP_LABELS],

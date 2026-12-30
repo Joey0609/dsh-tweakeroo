@@ -23,6 +23,7 @@ export function createGeneralScene(stage, id, en) {
   const root = add(stage, 'position:absolute;inset:0;white-space:nowrap;')
   const scenes = {
     'workspace-colors': appearancePreview, 'workspace-icons': appearancePreview,
+    'active-session-highlight': activeSessionPreview,
     'prompt-stash': draftPreview, 'composer-fullscreen': draftPreview,
     'message-timestamp': timingPreview,
     'enter-newline': enterNewline,
@@ -70,6 +71,22 @@ export function createGeneralScene(stage, id, en) {
     const pill = at(bar, 3, 3, `${cell}${surface}border-radius:6px;box-shadow:0 1px 3px #0002`)
     for (const label of labels) add(bar, `${cell}position:relative`, label)
     return index => { pill.style.transform = `translateX(${index * width}px)` }
+  }
+
+  function activeSessionPreview() {
+    const list = at(root, 32, 15, 'width:296px;padding:8px;background:#679a7526;border-radius:10px')
+    add(list, 'font-weight:600;padding:6px 10px', en ? 'Projects' : '项目')
+    const row = 'height:35px;display:flex;align-items:center;padding:0 12px;border-radius:8px;margin-top:3px;'
+    const first = add(list, row, en ? 'Review sidebar changes' : '检查侧边栏改动')
+    const second = add(list, row, en ? 'Update the README' : '更新 README 文档')
+    return p => {
+      const target = p < .5 ? first : second
+      for (const item of [first, second]) {
+        item.style.background = item === target ? 'var(--dsw-alias-interactive-bg-hover,#8882)' : 'transparent'
+        item.style.boxShadow = item === target ? `inset 0 0 0 2px ${accent}` : 'none'
+      }
+      pointer(0, 0, 0, 0)
+    }
   }
 
   function appearancePreview() {
