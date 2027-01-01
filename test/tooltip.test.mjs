@@ -495,3 +495,51 @@ test('offline scene clock loops at 2.5s, suspends while hidden, stops for reduce
   doc.dispatchEvent(new Event('visibilitychange')); motion.dispatchEvent(new Event('change'))
   assert.equal(host.children.length, 0); assert.equal(pending(), null)
 })
+
+test('native generation hides archive-delete and Enter swap rows, dividers, search and demos but keeps resize', tctx => {
+  const R = { ...createFakeReact(), useId: () => 'demo-id', useLayoutEffect() {} }
+  const ui = createBasicPrimitives(R)
+  const oldHost = {}
+  const newHost = { workspaces: { deleteSession() {}, list: { getSnapshot: () => ({ capabilities: { sessionDelete: false } }) } } }
+  const render = ctx => createGeneralTab(R, ui, {}, undefined, ctx)({
+    state: { archiveDelete: true, enterForNewline: true, composerFullscreen: true },
+    hasConnectors: true, disclose: id => ({ id, open: false }),
+  }).children[0].children.filter(Boolean)
+  const oldRows = render(oldHost)
+  const indices = ['archive-delete', 'enter-newline'].map(id => oldRows.findIndex(row => row.props.demoId === id))
+  for (const i of indices) assert.equal(oldRows[i - 1].type, ui.Divider)
+  const newRows = render(newHost)
+  assert.deepEqual(newRows.map(row => [row.type, row.props.demoId]),
+    oldRows.filter((_, i) => !indices.includes(i) && !indices.includes(i+1)).map(row => [row.type, row.props.demoId]))
+  assert.ok(newRows.some(row => row.props.demoId === 'composer-fullscreen'))
+  const previous = globalThis.React
+  tctx.after(() => { if (previous === undefined) delete globalThis.React; else globalThis.React = previous })
+  function searchPanel(ctx, query) {
+    globalThis.React = { ...R, useState: init => R.useState(init === '' ? query : init) }
+    const panel = createSettingsPanel({ getSnapshot: () => ({}) }, undefined, ctx)()
+    const keys = []
+    function visit(node) {
+      if (Array.isArray(node)) return node.forEach(visit)
+      if (!node?.children) return
+      if (node.type === 'button' && node.props.key) keys.push(node.props.key)
+      visit(node.children)
+    }
+    visit(panel)
+    return keys
+  }
+  for (const locale of ['zh', 'en']) {
+    const cleanup = bindLocale({ locale: { register() {}, getSnapshot: () => ({ locale }) } })
+    try {
+      for (const [id, key] of [['archive-delete','archiveDelete'], ['enter-newline','enterForNewline']]) {
+        for (const term of [`general.${key}.title`, `general.${key}.desc`, `demo.${id}`]) {
+          const query = t(term)
+          assert.ok(filterSettingsSearch(query, t, true, false, false).some(row => row.id === id))
+          assert.ok(!filterSettingsSearch(query, t, true, false, true).some(row => row.id === id))
+          assert.ok(searchPanel(oldHost, query).includes(id))
+          assert.ok(!searchPanel(newHost, query).includes(id))
+        }
+      }
+      assert.ok(searchPanel(newHost, t('general.composerFullscreen.title')).includes('composer-fullscreen'))
+    } finally { cleanup() }
+  }
+})

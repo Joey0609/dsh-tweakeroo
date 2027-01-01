@@ -41,6 +41,23 @@ export function serviceOf(ctx, serviceName) {
 }
 
 /**
+ * DSH alpha.2 introduced the workspace deletion API together with native
+ * composer expansion/Enter behavior. The API shape is a stable generation
+ * marker even while the list loads, when deletion is denied, or for a backend
+ * with sessionDelete=false. Do not infer legacy support from permission.
+ */
+export function hostHasNativeSessionActions(ctx) {
+  const workspaces = serviceOf(ctx, 'workspaces')
+  return typeof workspaces?.deleteSession === 'function'
+    || typeof workspaces?.list?.getSnapshot?.()?.capabilities?.sessionDelete === 'boolean'
+}
+
+/** A native composer may hide its own button when short or locked. */
+export function hasNativeComposerCard(card) {
+  return !!(card?.hasAttribute?.('data-composer-expandable') || card?.hasAttribute?.('data-composer-expanded'))
+}
+
+/**
  * Return the current window origin when valid, or an empty string for relative requests.
  */
 export function apiOrigin(win) {

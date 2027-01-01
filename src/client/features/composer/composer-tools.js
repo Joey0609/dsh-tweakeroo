@@ -1,5 +1,5 @@
 // Keep DSH's editor, undo stack, reference chips and submission handlers in place.
-import { serviceOf } from '../../core/services.js'
+import { serviceOf, hostHasNativeSessionActions, hasNativeComposerCard } from '../../core/services.js'
 import { useLocaleRevision } from '../../core/i18n.js'
 
 const composerToolsCss = `
@@ -14,7 +14,10 @@ const composerToolsCss = `
 [data-composer-card][data-tk-resizing] {transition:none!important;user-select:none}
 .tk-composer-grip {display:none;position:absolute;top:0;left:50%;transform:translateX(-50%);width:min(45%,180px);height:14px;
   z-index:2;cursor:ns-resize;touch-action:none;user-select:none;place-items:center}
-[data-tk-expanded] > .tk-composer-grip,[data-tk-resizing] > .tk-composer-grip {display:grid}
+[data-tk-expanded] > .tk-composer-grip,[data-tk-resizing] > .tk-composer-grip,
+[data-tk-native-resize][data-composer-expanded] > .tk-composer-grip {display:grid}
+[data-tk-native-resizing] [data-input-scroll] {transition:none!important}
+[data-tk-native-resizing] {user-select:none}
 .tk-composer-grip::before {content:'';width:36px;height:4px;border-radius:4px;background:currentColor;opacity:.22}
 .tk-composer-grip:hover::before,[data-tk-resizing] > .tk-composer-grip::before {opacity:.75;background:var(--ds-accent-primary,currentColor)}
 [data-tk-expanded] > [data-input-scroll] {
@@ -153,7 +156,139 @@ export function expandComposerCard(card, close) {
   }
 }
 
-function ComposerToolsView({ store, locale, sessionId }) {
+// On alpha.2 the host owns expansion, focus, Escape and submit cleanup.
+// Resize its native draft wrapper through the shared height variable, not
+// the outer card or a second expansion state.
+export function mountNativeComposerResize(card) {
+  if (card.querySelector('[data-input-scroll]')?.parentElement?.parentElement !== card) {
+    return { remove() {} }
+  }
+  const doc = card.ownerDocument
+  const win = doc.defaultView
+  const grip = doc.createElement('div')
+  grip.className = 'tk-composer-grip'
+  grip.setAttribute('aria-hidden', 'true')
+  card.setAttribute('data-tk-native-resize', '')
+  card.appendChild(grip)
+  const property = '--composer-expanded-height'
+  let drag = null
+  let frame = null
+  let owned = null
+  let session = card.getAttribute('data-composer-session')
+
+  function restoreHeight() {
+    if (!owned) return
+    const { draft, value, priority, applied } = owned
+    if (draft.style.getPropertyValue(property) === applied) {
+      if (value) draft.style.setProperty(property, value, priority)
+      else draft.style.removeProperty(property)
+    }
+    owned = null
+  }
+
+  function finish() {
+    const previous = drag
+    drag = null
+    if (frame !== null) win.cancelAnimationFrame(frame)
+    frame = null
+    card.removeAttribute('data-tk-native-resizing')
+    if (previous && grip.hasPointerCapture(previous.id)) grip.releasePointerCapture(previous.id)
+  }
+
+  function reset() {
+    finish()
+    restoreHeight()
+  }
+
+  function expanded() {
+    return card.hasAttribute('data-composer-expanded') && card.getAttribute('data-composer-session') === session
+  }
+
+  function paint() {
+    frame = null
+    if (!drag?.moved || !expanded()) return
+    const { draft, height, chrome } = drag
+    if (owned?.draft !== draft) {
+      restoreHeight()
+      owned = { draft, value: draft.style.getPropertyValue(property), priority: draft.style.getPropertyPriority(property) }
+    }
+    // Keep the user's requested height bounded if the viewport / mobile
+    // keyboard changes after the gesture. Native draft and scroll share it.
+    draft.style.setProperty(property, `min(${Math.round(height)}px, max(36px, calc(min(90dvh, var(--dsh-conversation-viewport-height, 100dvh)) - ${Math.ceil(chrome + 12)}px)))`)
+    owned.applied = draft.style.getPropertyValue(property)
+  }
+
+  function move(event) {
+    if (!drag || event.pointerId !== drag.id) return
+    if (!expanded()) { reset(); return }
+    if (!drag.moved && event.clientY === drag.y) return
+    drag.moved = true
+    drag.height = Math.max(drag.min, Math.min(drag.max, drag.start + drag.y - event.clientY))
+    if (frame === null) frame = win.requestAnimationFrame(paint)
+  }
+
+  grip.onpointerdown = event => {
+    if (drag || event.button !== 0 || !event.isPrimary || !expanded()) return
+    const scroll = card.querySelector('[data-input-scroll]')
+    const draft = scroll?.parentElement
+    // Only use the verified native wrapper contract. A future unknown DOM
+    // should keep the native expand button without the custom height.
+    if (!draft || draft.parentElement !== card) return
+    const rect = card.getBoundingClientRect()
+    const start = draft.getBoundingClientRect().height
+    const scrollHeight = scroll.getBoundingClientRect().height
+    const chrome = Math.max(0, rect.height - start)
+    const viewport = win.visualViewport
+    const limit = Math.max(36, Math.min((viewport?.height ?? win.innerHeight) * .9 - chrome - 12,
+      Math.max(start, rect.bottom - (viewport?.offsetTop ?? 0) - chrome - 12)))
+    const min = Math.min(limit, Math.max(36, start - scrollHeight + 36))
+    event.preventDefault()
+    event.stopPropagation()
+    grip.setPointerCapture(event.pointerId)
+    drag = { id: event.pointerId, y: event.clientY, start, height: start, min, max: limit, draft, chrome }
+    card.setAttribute('data-tk-native-resizing', '')
+  }
+  grip.onpointermove = move
+  grip.onpointerup = event => {
+    if (drag?.id !== event.pointerId) return
+    move(event)
+    if (!drag) return
+    if (frame !== null) win.cancelAnimationFrame(frame)
+    paint()
+    finish()
+  }
+  grip.onpointercancel = grip.onlostpointercapture = event => {
+    if (drag?.id === event.pointerId) finish()
+  }
+
+  // Observe only the native card, not the document. Collapse (including
+  // after submit) or session changes must release capture and custom height.
+  const observer = new win.MutationObserver(records => {
+    const next = card.getAttribute('data-composer-session')
+    if (next !== session || !card.hasAttribute('data-composer-expanded')
+      || records.some(record => record.attributeName === 'data-composer-session'
+        || (record.attributeName === 'data-composer-expanded' && record.oldValue !== null))) reset()
+    session = next
+  })
+  observer.observe(card, { attributes: true, attributeOldValue: true, attributeFilter: ['data-composer-expanded', 'data-composer-session'] })
+  return {
+    remove() {
+      observer.disconnect()
+      reset()
+      grip.onpointerdown = grip.onpointermove = grip.onpointerup = grip.onpointercancel = grip.onlostpointercapture = null
+      grip.remove()
+      card.removeAttribute('data-tk-native-resize')
+    },
+  }
+}
+
+export function mountComposerControl(card, nativeHost, toggle) {
+  return nativeHost || hasNativeComposerCard(card)
+    ? mountNativeComposerResize(card)
+    : mountComposerToggle(card, toggle)
+}
+
+function ComposerToolsView({ store, locale, sessionId, ctx }) {
   const h = React.createElement
   useLocaleRevision(React)
   const snap = locale?.getSnapshot?.()
@@ -162,23 +297,24 @@ function ComposerToolsView({ store, locale, sessionId }) {
   const ref = React.useRef(null)
   const [expanded, setExpanded] = React.useState(false)
   const control = React.useRef(null)
+  const nativeHost = hostHasNativeSessionActions(ctx)
   const label = expanded ? (english ? 'Collapse composer' : '收起输入框') : (english ? 'Expand composer' : '展开输入框')
   React.useLayoutEffect(() => {
     const card = ref.current?.closest('[data-composer-card]')
     if (!composerFullscreen || !card) return
-    control.current = mountComposerToggle(card, () => setExpanded(v => !v))
-    return () => { control.current.remove(); control.current = null }
-  }, [composerFullscreen, sessionId])
-  React.useLayoutEffect(() => { control.current?.update(expanded, label) }, [expanded, label, composerFullscreen, sessionId])
+    control.current = mountComposerControl(card, nativeHost, () => setExpanded(v => !v))
+    return () => { control.current?.remove(); control.current = null }
+  }, [composerFullscreen, sessionId, nativeHost])
+  React.useLayoutEffect(() => { control.current?.update?.(expanded, label) }, [expanded, label, composerFullscreen, sessionId, nativeHost])
   React.useLayoutEffect(() => {
     if (!expanded) return
     const card = ref.current?.closest('[data-composer-card]')
-    if (!composerFullscreen || !card) {
+    if (!composerFullscreen || !card || nativeHost || hasNativeComposerCard(card)) {
       setExpanded(false)
       return
     }
     return expandComposerCard(card, () => setExpanded(false))
-  }, [expanded, composerFullscreen, sessionId])
+  }, [expanded, composerFullscreen, sessionId, nativeHost])
   return h('span', { hidden: true, ref }, h('style', null, composerToolsCss))
 }
 
@@ -188,7 +324,7 @@ export function installComposerTools(ctx, store) {
   const locale = serviceOf(ctx, 'locale')
   const name = 'conversation.input.right'
   const register = () => slots.register({ name, id: 'tweakeroo-composer-tools', order: 15 },
-    props => React.createElement(ComposerToolsView, { ...props, key: props.sessionId, store, locale }))
+    props => React.createElement(ComposerToolsView, { ...props, key: props.sessionId, store, locale, ctx }))
   let release
   function sync() {
     if (store.getSnapshot().composerFullscreen) {

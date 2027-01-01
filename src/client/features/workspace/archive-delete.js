@@ -1,4 +1,4 @@
-import { apiPost, serviceOf } from '../../core/services.js'
+import { apiPost, serviceOf, hostHasNativeSessionActions } from '../../core/services.js'
 import { t, useLocaleRevision } from '../../core/i18n.js'
 
 // The menu unmounts on dismissal. Own the dialog independently of that row.
@@ -58,8 +58,9 @@ export function confirmArchiveDelete(doc, sessionId, name, request = apiPost) {
 
 export function installArchiveDelete(ctx, R, settingsStore) {
   let unmount
+  const list = serviceOf(ctx, 'workspaces')?.list
   function sync() {
-    if (settingsStore.getSnapshot().archiveDelete === true) {
+    if (settingsStore.getSnapshot().archiveDelete === true && !hostHasNativeSessionActions(ctx)) {
       unmount ??= mountArchiveDelete(ctx, R)
     } else if (unmount) {
       unmount()
@@ -67,8 +68,9 @@ export function installArchiveDelete(ctx, R, settingsStore) {
     }
   }
   const unsubscribe = settingsStore.subscribe(sync)
+  const unsubscribeList = list?.subscribe?.(sync)
   sync()
-  return () => { unsubscribe(); unmount?.() }
+  return () => { unsubscribe(); unsubscribeList?.(); unmount?.() }
 }
 
 function mountArchiveDelete(ctx, R) {
@@ -81,7 +83,7 @@ function mountArchiveDelete(ctx, R) {
   if (!list?.subscribe || !(desktop || loopback)) return () => {}
   let dialog
   let active = true
-  const archived = id => active && list.getSnapshot()?.archivedSessionIds?.includes(id) === true
+  const archived = id => active && !hostHasNativeSessionActions(ctx) && list.getSnapshot()?.archivedSessionIds?.includes(id) === true
   function open({ sessionId, displayTitle }) {
     if (dialog?.open || !archived(sessionId)) return
     dialog = confirmArchiveDelete(window.document, sessionId, displayTitle?.trim() || sessionId,

@@ -2,6 +2,7 @@
 // and instant cross-tab settings search.
 
 import { t, useLocaleRevision } from '../core/i18n.js'
+import { serviceOf, hostHasNativeSessionActions } from '../core/services.js'
 import { createUiPrimitives } from './primitives/index.js'
 import { FEATURE_SCENES } from './demos/player.js'
 import { createGeneralTab, GENERAL_TAB_CSS } from './tabs/GeneralTab.js'
@@ -107,7 +108,7 @@ function getSearchEntries(translate) {
 /**
  * Filter registered settings search entries by whitespace-separated tokens.
  */
-export function filterSettingsSearch(query, translate = t, hasConnectors = true, nativeFullAccess = false) {
+export function filterSettingsSearch(query, translate = t, hasConnectors = true, nativeFullAccess = false, nativeSessionActions = false) {
   const raw = typeof query === 'string' ? query.trim().toLowerCase() : ''
   if (!raw) return []
   const tokens = raw.split(/\s+/).filter(Boolean)
@@ -115,6 +116,7 @@ export function filterSettingsSearch(query, translate = t, hasConnectors = true,
   for (const { item, title, desc, labels, haystack } of getSearchEntries(translate)) {
     if (item.id === 'connector-monitor' && !hasConnectors) continue
     if (item.id === 'full-access' && nativeFullAccess) continue
+    if (nativeSessionActions && (item.id === 'archive-delete' || item.id === 'enter-newline')) continue
     if (tokens.every((tok) => haystack.includes(tok))) {
       const targetTitle = labels.find(label => label.toLowerCase() === raw)
       results.push({ ...item, title, desc, targetTitle: targetTitle || title })
@@ -152,6 +154,8 @@ function highlightMatchingSetting(container, targetTitle) {
 
 export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore, effortStore, notifyStore, polishStore, presetsStore, hostSync, modelGroupsStore) {
   const connectors = connectorAvailability(ctx)
+  const readNativeSessionActions = () => hostHasNativeSessionActions(ctx)
+  const subscribeNativeSessionActions = fn => serviceOf(ctx, 'workspaces')?.list?.subscribe?.(fn) ?? (() => {})
   if (!React || typeof React.createElement !== 'function') {
     return () => null
   }
@@ -211,7 +215,10 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
       ? React.useSyncExternalStore(connectors.subscribe, connectors.getSnapshot)
       : connectors.getSnapshot()
     const nativeFullAccess = hostHasNativeFullAccessConfirmation(ctx)
-    const searchResults = isSearching ? filterSettingsSearch(trimmedQuery, t, hasConnectors, nativeFullAccess) : []
+    const nativeSessionActions = React.useSyncExternalStore
+      ? React.useSyncExternalStore(subscribeNativeSessionActions, readNativeSessionActions)
+      : readNativeSessionActions()
+    const searchResults = isSearching ? filterSettingsSearch(trimmedQuery, t, hasConnectors, nativeFullAccess, nativeSessionActions) : []
 
     // Use the host's existing scroll column; adding another would trap wheel events.
     useLayout(() => {
@@ -324,7 +331,7 @@ export function createSettingsPanel(settingsStore, smoothStore, ctx, pasteStore,
             ),
           ),
       )
-      : ({ about: h(AboutDshTab), context: h(ContextRulesTab, { state }), notify: h(NotifySoundTab), general: h(GeneralTab, { state, disclose, hasConnectors }) })[activeTab]
+      : ({ about: h(AboutDshTab), context: h(ContextRulesTab, { state }), notify: h(NotifySoundTab), general: h(GeneralTab, { state, disclose, hasConnectors, nativeSessionActions }) })[activeTab]
 
     return h(
       'div',
