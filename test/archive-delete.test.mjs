@@ -103,6 +103,11 @@ test('authenticated delete route refuses LAN and foreign origins before looking 
   assert.deepEqual((await post({})).body, { ok: false, error: 'disabled' })
   clientPrefs['dsh-tweakeroo:settings'] = JSON.stringify({ archiveDelete: true })
   assert.ok(existsSync(log))
+  access.registry.deleteSession = () => { throw Error('must not call native deletion') }
+  access.registry.canDeleteSessions = false
+  assert.deepEqual((await post({ origin: 'http://127.0.0.1:3000' })).body, { ok: false, error: 'unsupported' })
+  assert.ok(existsSync(log))
+  delete access.registry.canDeleteSessions
   assert.deepEqual((await post({ origin: 'http://127.0.0.1:3000' })).body, { ok: true, deleted: true })
   assert.ok(!existsSync(log))
 })
@@ -225,4 +230,72 @@ test('busy and write-lease failures render distinct localized messages attributi
     assert.match(await runWith({ ok: false, error: 'busy', reason: 'lease' }), /write lock is still held/)
     assert.match(await runWith({ ok: false, error: 'failed', reason: 'lease' }), /Failed to acquire the session write lock/)
   } finally { dispose() }
+})
+
+test('native deletion contract blocks legacy host requests even without backend capability; alpha.1 internal delete still works', async t => {
+  const { access, run, log, events } = fixture(t)
+  access.registry.deleteSession = () => { throw new Error('must never cascade') }
+  // alpha.1 has the internal method, alpha.2 introduced canDeleteSessions.
+  for (const canDeleteSessions of [true, false]) {
+    access.registry.canDeleteSessions = canDeleteSessions
+    assert.deepEqual(await run(), { error: 'unsupported' })
+    assert.ok(existsSync(log))
+    assert.deepEqual(events, [])
+  }
+  delete access.registry.canDeleteSessions
+  assert.deepEqual(await run(), { deleted: true })
+})
+
+test('a native capability arriving during a legacy write lease refuses deletion', async t => {
+  const { access, run, log, events } = fixture(t)
+  access.store.acquireWriteLease = async () => {
+    access.registry.deleteSession = () => { throw Error('do not cascade') }
+    access.registry.canDeleteSessions = true
+    return { release: () => events.push('release') }
+  }
+  assert.deepEqual(await run(), { error: 'unsupported' })
+  assert.ok(existsSync(log))
+  assert.deepEqual(events, ['release'])
+})
+
+test('native capability hides legacy settings effects, even when native deletion is unavailable; closes stale legacy dialog', () => {
+  const original = globalThis.window
+  globalThis.window = { location: new URL('dsh-app://app/'), document: { body: element(), createElement: element } }
+  try {
+    const listeners = new Set()
+    let snapshot = { archivedSessionIds: ['old'] }
+    const list = { subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) }, getSnapshot: () => snapshot }
+    const workspaces = { list }
+    let menu, button = false
+    const slots = { inject: (_, mount) => mount(), register() { button = true; return () => { button = false } } }
+    const ctx = { workspaces, slots, inject: (_, mount) => mount({ contextMenus: {
+      register(entry) { menu = entry; return () => { menu = null } },
+    } }) }
+    const settings = createSettingsStore({ __isHostSynced: true })
+    settings.setSetting('archiveDelete', true)
+    const dispose = installArchiveDelete(ctx, {}, settings)
+    assert.ok(menu && button)
+    const stale = menu.resolve({ sessionId: 'old', displayTitle: 'test' })[0]
+    stale.run()
+    const dialog = window.document.body.children[0]
+    assert.ok(dialog.open)
+    snapshot = { ...snapshot, capabilities: { sessionDelete: false } }
+    for (const cb of listeners) cb()
+    assert.equal(dialog.open, false)
+    assert.equal(menu, null)
+    assert.equal(button, false)
+    // A previously captured action cannot re-open a destructive dialog.
+    stale.run()
+    assert.equal(window.document.body.children.length, 1)
+    assert.equal(settings.getSnapshot().archiveDelete, true)
+    snapshot = { archivedSessionIds: ['old'] }
+    workspaces.deleteSession = () => { throw Error('not called') }
+    for (const cb of listeners) cb()
+    assert.equal(menu, null)
+    dispose()
+    assert.equal(listeners.size, 0)
+  } finally {
+    if (original === undefined) delete globalThis.window
+    else globalThis.window = original
+  }
 })

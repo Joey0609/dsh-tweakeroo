@@ -2,7 +2,7 @@
 // Includes Smooth Stream and Archive Cleaner as standalone expandable cards.
 
 import { t, useLocaleRevision } from '../../core/i18n.js'
-import { apiGet, apiPost, serviceOf } from '../../core/services.js'
+import { apiGet, apiPost, serviceOf, hostHasNativeSessionActions } from '../../core/services.js'
 import { startTempWorkspaceSession, rememberTempWorkspaceRoot } from '../../features/workspace/temp-workspace.js'
 import { createSmoothStreamCard } from '../cards/SmoothStreamCard.js'
 import { createArchiveCleanerCard } from '../cards/ArchiveCleanerCard.js'
@@ -92,7 +92,7 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
   // Keep edits across tab changes without writing drafts to preferences.
   const instructionDraft = { current: null }
 
-  return function GeneralTab({ state, disclose, hasConnectors }) {
+  return function GeneralTab({ state, disclose, hasConnectors, nativeSessionActions = hostHasNativeSessionActions(ctx) }) {
     useLocaleRevision(R)
     const nativeFullAccess = hostHasNativeFullAccessConfirmation(ctx)
     const directAccess = R.useSyncExternalStore?.(subscribeFullAccess, skipFullAccess) ?? false
@@ -268,8 +268,8 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
             onChange: (next) => settingsStore.setSetting('quickAttachButton', next),
           }),
         }),
-        h(Divider),
-        h(SettingRow, {
+        !nativeSessionActions && h(Divider),
+        !nativeSessionActions && h(SettingRow, {
           title: t('general.enterForNewline.title'),
           demoId: 'enter-newline',
           description: t('general.enterForNewline.desc'),
@@ -312,8 +312,8 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
             onChange: setSkipFullAccess,
           }),
         }),
-        h(Divider),
-        h(SettingRow, {
+        !nativeSessionActions && h(Divider),
+        !nativeSessionActions && h(SettingRow, {
           title: t('general.archiveDelete.title'),
           demoId: 'archive-delete',
           description: t('general.archiveDelete.desc'),

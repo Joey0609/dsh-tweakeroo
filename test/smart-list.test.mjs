@@ -111,3 +111,47 @@ test('smart list is opt-in and releases registration on disable and unload', () 
   dispose()
   assert.equal(active, 0)
 })
+
+test('alpha.2 keeps native Enter semantics even with a previously synced swap preference', () => {
+  const root = { contains: () => true }
+  const settings = { enterForNewline: true, smartList: false }
+  for (const expanded of [true, false]) {
+    const card = { contains: () => true, hasAttribute: key => expanded && key === 'data-composer-expanded' }
+    for (const shiftKey of [true, false]) {
+      const event = Object.create({ shiftKey })
+      Object.assign(event, { key: 'Enter', target: { closest: () => root } })
+      handleKey(event, card, null, 'plain', settings, true)
+      assert.equal(event.shiftKey, shiftKey)
+      assert.equal(Object.hasOwn(event, 'shiftKey'), false)
+    }
+  }
+  // A native DOM marker alone also prevents the swap for a custom/partial host.
+  const event = { key: 'Enter', shiftKey: true, target: { closest: () => root } }
+  handleKey(event, { contains: () => true, hasAttribute: k => k === 'data-composer-expanded' }, null, 'plain', settings)
+  assert.equal(event.shiftKey, true)
+})
+
+test('on native host the persisted Enter swap alone installs nothing and independent smart list still works', () => {
+  const { createSettingsStore } = loadClientModule()
+  const store = createSettingsStore(createMemoryStorage().storage)
+  store.setSetting('enterForNewline', true)
+  let active = 0
+  let change
+  let snap = {}
+  const list = { getSnapshot: () => snap, subscribe(fn) { change = fn; return () => { change = null } } }
+  const ctx = { workspaces: { list }, slots: {
+    inject: (_, mount) => mount(), register() { active++; return () => active-- },
+  } }
+  const stop = installSmartList(ctx, store)
+  assert.equal(active, 1, 'legacy')
+  snap = { capabilities: { sessionDelete: false } }
+  change()
+  assert.equal(active, 0, 'native contract, regardless of deletion capability')
+  store.setSetting('smartList', true)
+  assert.equal(active, 1)
+  store.setSetting('smartList', false)
+  assert.equal(active, 0)
+  assert.equal(store.getSnapshot().enterForNewline, true)
+  stop()
+  assert.equal(change, null)
+})

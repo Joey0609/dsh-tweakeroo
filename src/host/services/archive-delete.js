@@ -1,6 +1,12 @@
 import { lstatSync, readdirSync, realpathSync, unlinkSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 
+// alpha.1 already had an internal deleteSession implementation; only alpha.2
+// exposed the native UI capability through canDeleteSessions.
+function hostOwnsDelete(registry) {
+  return !!registry && typeof registry.deleteSession === 'function' && 'canDeleteSessions' in registry
+}
+
 const generation = /^session(?:\.v[1-9]\d*)?\.jsonl(?:\.zstd)?$/
 
 // Accept only the Host's dedicated, non-linked JSONL directory. Never remove a
@@ -26,6 +32,9 @@ function logFiles(store, snapshot, id) {
  */
 export async function deleteArchivedSession({ sessionId: id, confirmed }, { registry, sessions, store, cache, removed }, signal) {
   if (confirmed !== true || typeof id !== 'string' || !/^[\w-][\w.-]{0,199}$/.test(id)) return { error: 'invalid' }
+  // New hosts own the authorization, live-handle release and cascading deletion.
+  // Refuse legacy requests even if the native backend reports delete unsupported.
+  if (hostOwnsDelete(registry)) return { error: 'unsupported' }
   if (!registry?.enqueueOperation || !registry.list || !registry.unarchiveSession ||
       !sessions?.get || !store?.stat || !store.acquireWriteLease) return { error: 'unsupported' }
   let deleted = false
@@ -34,7 +43,9 @@ export async function deleteArchivedSession({ sessionId: id, confirmed }, { regi
   try {
     // Serialize with restore and archive on the Host, not just in this browser.
     const result = await registry.enqueueOperation(async () => {
-      const check = () => !registry.archivedSessionIds.includes(id)
+      const check = () => hostOwnsDelete(registry)
+        ? { error: 'unsupported' }
+        : !registry.archivedSessionIds.includes(id)
         ? { error: 'stale' }
         : sessions.get(id) ? { error: 'busy', reason: 'loaded' } : null
       const blocked = check()

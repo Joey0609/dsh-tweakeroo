@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { expandComposerCard, installComposerTools } from '../src/client/features/composer/composer-tools.js'
+import { expandComposerCard, installComposerTools, mountComposerControl } from '../src/client/features/composer/composer-tools.js'
 
 test('composer expansion registers once and cleans up on disable and disposal', () => {
   let sync, active = 0, prefs = {}
@@ -105,4 +105,120 @@ test('composer remeasures the native draft per drag and collapses at equality be
   cleanup()
   assert.equal(props.size,0)
   assert.equal(grip.onpointermove,null)
+})
+
+function nativeCardFixture(expanded = true) {
+  const attrs = new Map([['data-composer-session', 'one']])
+  if (expanded) attrs.set('data-composer-expanded', '')
+  let frame, observer, captured
+  const style = new Map()
+  const children = []
+  const win = {
+    innerHeight: 800, visualViewport: { height: 800, offsetTop: 0 },
+    requestAnimationFrame(fn) { frame = fn; return 1 },
+    cancelAnimationFrame() { frame = null },
+    MutationObserver: class {
+      constructor(cb) { observer = this; this.cb = cb }
+      observe(target, options) { assert.equal(target, card); assert.equal(options.attributeOldValue, true); this.active = true }
+      disconnect() { this.active = false }
+    },
+  }
+  const doc = {
+    defaultView: win,
+    createElement(tag) {
+      assert.equal(tag, 'div', 'native path must not create a second expand button')
+      return { setAttribute() {}, setPointerCapture(id) { captured = id },
+        hasPointerCapture(id) { return captured === id }, releasePointerCapture() { captured = undefined },
+        remove() { children.splice(children.indexOf(this), 1) } }
+    },
+  }
+  const card = {
+    ownerDocument: doc, querySelector: () => scroll,
+    getAttribute: key => attrs.get(key) ?? null, hasAttribute: key => attrs.has(key),
+    setAttribute: (k,v) => attrs.set(k,v), removeAttribute: key => attrs.delete(key),
+    appendChild: child => children.push(child),
+    getBoundingClientRect: () => ({ height: 480, bottom: 760 }),
+  }
+  const draft = {
+    parentElement: card, getBoundingClientRect: () => ({ height: 420 }),
+    style: { getPropertyValue: k => style.get(k)?.value ?? '',
+      getPropertyPriority: k => style.get(k)?.priority ?? '',
+      setProperty: (k, value, priority = '') => style.set(k, { value, priority }),
+      removeProperty: key => style.delete(key),
+    },
+  }
+  const scroll = { parentElement: draft, getBoundingClientRect: () => ({ height: 350 }) }
+  return { card, draft, scroll, attrs, style, children, win,
+    flush() { const fn = frame; frame = null; fn?.() },
+    notify(records) { if (observer?.active) observer.cb(records) },
+    captured: () => captured, observed: () => observer?.active }
+}
+
+const prop = '--composer-expanded-height'
+const down = { button: 0, isPrimary: true, pointerId: 7, clientY: 200, preventDefault() {}, stopPropagation() {} }
+
+test('native expansion gets only a grip; drag changes shared wrapper height without a second state', () => {
+  const f = nativeCardFixture()
+  const control = mountComposerControl(f.card, true, () => assert.fail('legacy toggle'))
+  assert.equal(f.children.length, 1)
+  const grip = f.children[0]
+  assert.equal(grip.className, 'tk-composer-grip')
+  assert.ok(f.attrs.has('data-tk-native-resize'))
+  assert.ok(!f.attrs.has('data-tk-expanded'))
+  grip.onpointerdown(down)
+  grip.onpointerup(down)
+  assert.ok(!f.style.has(prop), 'a click alone does not resize')
+  grip.onpointerdown(down)
+  assert.equal(f.captured(), 7)
+  grip.onpointermove({ ...down, clientY: 100 })
+  f.flush()
+  assert.match(f.style.get(prop).value, /^min\(520px,/)
+  assert.ok(f.attrs.has('data-composer-expanded'))
+  assert.ok(f.attrs.has('data-tk-native-resizing'))
+  grip.onpointerup({ ...down, clientY: 140 })
+  assert.match(f.style.get(prop).value, /^min\(480px,/)
+  assert.equal(f.captured(), undefined)
+  assert.ok(!f.attrs.has('data-tk-native-resizing'))
+  grip.onpointerdown(down)
+  grip.onpointermove({ ...down, clientY: 700 })
+  f.flush()
+  assert.match(f.style.get(prop).value, /^min\(106px,/)
+  // Native collapse or submit/session switch removes only our override and cancels.
+  f.attrs.delete('data-composer-expanded')
+  f.notify([{ attributeName: 'data-composer-expanded', oldValue: '' }])
+  assert.ok(!f.style.has(prop))
+  assert.equal(f.captured(), undefined)
+  assert.equal(f.observed(), true)
+  grip.onpointerdown(down)
+  assert.equal(f.captured(), undefined)
+  control.remove()
+  assert.equal(f.children.length, 0)
+  assert.equal(f.observed(), false)
+  assert.ok(!f.attrs.has('data-tk-native-resize'))
+})
+
+test('session switch restores prior inline height; native markup fallback and unknown layout are safe', () => {
+  const f = nativeCardFixture()
+  f.draft.style.setProperty(prop, '450px', 'important')
+  const control = mountComposerControl(f.card, false, () => assert.fail('legacy toggle'))
+  const grip = f.children[0]
+  grip.onpointerdown(down)
+  grip.onpointermove({ ...down, clientY: 120 })
+  f.flush()
+  assert.match(f.style.get(prop).value, /^min\(500px,/)
+  f.attrs.set('data-composer-session', 'two')
+  f.notify([{ attributeName: 'data-composer-session', oldValue: 'one' }])
+  assert.deepEqual(f.style.get(prop), { value: '450px', priority: 'important' })
+  assert.equal(f.captured(), undefined)
+  control.remove()
+  assert.equal(f.attrs.get('data-composer-session'), 'two')
+  const locked = nativeCardFixture(false)
+  const lockedControl = mountComposerControl(locked.card, true, () => assert.fail('legacy toggle'))
+  locked.children[0].onpointerdown(down)
+  assert.equal(locked.captured(), undefined)
+  lockedControl.remove()
+  const unknown = nativeCardFixture()
+  unknown.scroll.parentElement = unknown.card
+  mountComposerControl(unknown.card, true, () => assert.fail('legacy toggle')).remove()
+  assert.equal(unknown.children.length, 0)
 })
