@@ -57,6 +57,24 @@ test('only a successful plain Shift+Enter insertion consumes the event', () => {
   assert.deepEqual(calls, [['\n（2）', span], 'prevent', 'stop'])
 })
 
+test('native expanded lists continue on both newline keys without taking submit or IME', () => {
+  let expanded = true
+  const root = { contains: () => true, hasAttribute: key => expanded && key === 'data-composer-expanded' }
+  const anchorNode = { nodeType: 3, data: '（1）正文', parentNode: root }
+  root.ownerDocument = { getSelection: () => ({ isCollapsed: true, anchorNode, anchorOffset: 5 }) }
+  const calls = []
+  const actions = { captureInsertion: () => ({ start: 5, end: 5 }), insertText: text => !!calls.push(text) }
+  const press = extra => handleKey({ key: 'Enter', target: { closest: () => root },
+    preventDefault: () => calls.push('prevent'), stopPropagation: () => calls.push('stop'), ...extra },
+    root, actions, 'plain', { smartList: true, enterForNewline: true }, true)
+  press({})
+  press({ shiftKey: true })
+  for (const extra of [{ ctrlKey: true }, { metaKey: true }, { isComposing: true }, { keyCode: 229 }]) press(extra)
+  expanded = false
+  press({})
+  assert.deepEqual(calls, ['\n（2）', 'prevent', 'stop', '\n（2）', 'prevent', 'stop'])
+})
+
 test('Enter swap passes the original event to the editor and excludes IME, menus and other shortcuts', () => {
   const root = { contains: () => true }
   const settings = { enterForNewline: true, smartList: false }

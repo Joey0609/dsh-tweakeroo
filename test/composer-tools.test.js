@@ -118,8 +118,12 @@ function nativeCardFixture(expanded = true) {
     requestAnimationFrame(fn) { frame = fn; return 1 },
     cancelAnimationFrame() { frame = null },
     MutationObserver: class {
-      constructor(cb) { observer = this; this.cb = cb }
-      observe(target, options) { assert.equal(target, card); assert.equal(options.attributeOldValue, true); this.active = true }
+      constructor(cb) { this.cb = cb }
+      observe(target, options) {
+        if (target === draft) { assert.deepEqual(options, { childList: true }); draft.observer = this }
+        else { assert.equal(target, card); assert.equal(options.attributeOldValue, true); observer = this }
+        this.active = true
+      }
       disconnect() { this.active = false }
     },
   }
@@ -147,7 +151,7 @@ function nativeCardFixture(expanded = true) {
       removeProperty: key => style.delete(key),
     },
   }
-  const scroll = { parentElement: draft, getBoundingClientRect: () => ({ height: 350 }) }
+  const scroll = { parentElement: draft, offsetTop: 70, getBoundingClientRect: () => ({ height: 350 }) }
   return { card, draft, scroll, attrs, style, children, win,
     flush() { const fn = frame; frame = null; fn?.() },
     notify(records) { if (observer?.active) observer.cb(records) },
@@ -195,6 +199,41 @@ test('native expansion gets only a grip; drag changes shared wrapper height with
   assert.equal(f.children.length, 0)
   assert.equal(f.observed(), false)
   assert.ok(!f.attrs.has('data-tk-native-resize'))
+})
+
+test('native height follows attachment insertion, resize and removal after a minimum drag', () => {
+  const f = nativeCardFixture()
+  let resize
+  f.win.ResizeObserver = class {
+    constructor(cb) { this.cb = cb; resize = this }
+    observe(target) { this.target = target }
+    disconnect() { this.target = null }
+  }
+  f.scroll.offsetTop = 0
+  f.scroll.getBoundingClientRect = () => ({ height: 420 })
+  const control = mountComposerControl(f.card, true, () => assert.fail())
+  const grip = f.children[0]
+  grip.onpointerdown(down)
+  grip.onpointerup({ ...down, clientY: 700 })
+  const initial = f.style.get(prop).value
+  assert.match(initial, /^min\(36px,/)
+  const rail = {}
+  f.scroll.previousElementSibling = rail
+  f.scroll.offsetTop = 72
+  f.draft.observer.cb([])
+  assert.equal(resize.target, rail)
+  assert.match(f.style.get(prop).value, /^min\(108px, max\(108px,/)
+  f.scroll.offsetTop = 84
+  resize.cb([])
+  assert.match(f.style.get(prop).value, /^min\(120px, max\(120px,/)
+  f.scroll.previousElementSibling = null
+  f.scroll.offsetTop = 0
+  f.draft.observer.cb([])
+  assert.equal(f.style.get(prop).value, initial)
+  assert.equal(resize.target, null)
+  control.remove()
+  assert.equal(f.draft.observer.active, false)
+  assert.ok(!f.style.has(prop))
 })
 
 test('session switch restores prior inline height; native markup fallback and unknown layout are safe', () => {

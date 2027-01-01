@@ -70,7 +70,9 @@ export function handleSmartListKey(event, card, actions, phase, { smartList, ent
       return
     }
   }
-  if (!event.shiftKey || !smartList || !actions) return
+  if (!smartList || !actions) return
+  // Native expanded drafts also use plain Enter for a line break.
+  if (!event.shiftKey && !card.hasAttribute?.('data-composer-expanded')) return
   const selection = root.ownerDocument.getSelection()
   if (!selection?.isCollapsed || !selection.anchorNode || !root.contains(selection.anchorNode)) return
   const prefix = smartListPrefix(smartListLine(root, selection.anchorNode, selection.anchorOffset))

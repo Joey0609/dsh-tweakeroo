@@ -178,6 +178,8 @@ export function mountNativeComposerResize(card) {
 
   function restoreHeight() {
     if (!owned) return
+    owned.children.disconnect()
+    owned.rails?.disconnect()
     const { draft, value, priority, applied } = owned
     if (draft.style.getPropertyValue(property) === applied) {
       if (value) draft.style.setProperty(property, value, priority)
@@ -204,18 +206,47 @@ export function mountNativeComposerResize(card) {
     return card.hasAttribute('data-composer-expanded') && card.getAttribute('data-composer-session') === session
   }
 
+  function applyHeight() {
+    if (!owned || !expanded()) return
+    const { draft, height, chrome, min } = owned
+    const requested = Math.max(min, Math.round(height))
+    draft.style.setProperty(property, `min(${requested}px, max(${min}px, calc(min(90dvh, var(--dsh-conversation-viewport-height, 100dvh)) - ${Math.ceil(chrome + 12)}px)))`)
+    owned.applied = draft.style.getPropertyValue(property)
+  }
+
+  function trackAttachments(draft, scroll) {
+    // The positioned draft contains the attachment rows before the scrollport.
+    // Its offset includes their margins and gaps even when they overflow.
+    function measure() {
+      if (owned?.draft !== draft || scroll.parentElement !== draft) return
+      const min = 36 + scroll.offsetTop
+      if (owned.min === min) return
+      owned.min = min
+      applyHeight()
+    }
+    const rails = win.ResizeObserver && new win.ResizeObserver(measure)
+    function observeRows() {
+      rails?.disconnect()
+      for (let row = scroll.previousElementSibling; row; row = row.previousElementSibling) rails?.observe(row)
+    }
+    const children = new win.MutationObserver(() => { observeRows(); measure() })
+    children.observe(draft, { childList: true })
+    owned = { draft, children, rails, min: 36 + scroll.offsetTop,
+      value: draft.style.getPropertyValue(property), priority: draft.style.getPropertyPriority(property) }
+    observeRows()
+  }
+
   function paint() {
     frame = null
     if (!drag?.moved || !expanded()) return
     const { draft, height, chrome } = drag
     if (owned?.draft !== draft) {
       restoreHeight()
-      owned = { draft, value: draft.style.getPropertyValue(property), priority: draft.style.getPropertyPriority(property) }
+      trackAttachments(draft, drag.scroll)
     }
-    // Keep the user's requested height bounded if the viewport / mobile
-    // keyboard changes after the gesture. Native draft and scroll share it.
-    draft.style.setProperty(property, `min(${Math.round(height)}px, max(36px, calc(min(90dvh, var(--dsh-conversation-viewport-height, 100dvh)) - ${Math.ceil(chrome + 12)}px)))`)
-    owned.applied = draft.style.getPropertyValue(property)
+    owned.height = height
+    owned.chrome = chrome
+    applyHeight()
   }
 
   function move(event) {
@@ -245,7 +276,7 @@ export function mountNativeComposerResize(card) {
     event.preventDefault()
     event.stopPropagation()
     grip.setPointerCapture(event.pointerId)
-    drag = { id: event.pointerId, y: event.clientY, start, height: start, min, max: limit, draft, chrome }
+    drag = { id: event.pointerId, y: event.clientY, start, height: start, min, max: limit, draft, scroll, chrome }
     card.setAttribute('data-tk-native-resizing', '')
   }
   grip.onpointermove = move
