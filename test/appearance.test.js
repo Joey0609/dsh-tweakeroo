@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { installWorkspaceAppearance, normalizeWorkspaceAppearanceMap, normalizeWorkspaceEmojiSlots, workspaceEmojiChoices } from '../src/client/features/workspace/appearance.js'
+import { installActiveSessionHighlight, normalizeActiveSessionColor, installWorkspaceAppearance, normalizeWorkspaceAppearanceMap, normalizeWorkspaceEmojiSlots, workspaceEmojiChoices } from '../src/client/features/workspace/appearance.js'
 import { installWorkspacePinButtons } from '../src/client/features/workspace/pin-ui.js'
 import { createSettingsStore } from '../src/client/core/settings-store.js'
 import { fakeMutationObserver } from './helpers.mjs'
@@ -581,4 +581,62 @@ test('workspace appearance: enable, choose, reset each field, localize, dispose 
   assert.equal(listener, null)
   assert.equal(click, null)
   assert.equal(body.children.length + head.children.length, 0)
+})
+
+test('active session color is opt-in, preserves unrelated workspace preferences, and rejects CSS injection', () => {
+  const raw = '#AbCdEf'
+  assert.equal(normalizeActiveSessionColor(raw), '#abcdef')
+  for (const invalid of [null, '', '#abc', 'red', '#fafafa;display:none', {}, '#12345678']) {
+    assert.equal(normalizeActiveSessionColor(invalid), '')
+  }
+  const values = new Map()
+  const storage = { __isHostSynced: true, getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) }
+  const store = createSettingsStore(storage)
+  assert.equal(store.getSnapshot().activeSessionHighlight, false)
+  store.setSetting('workspaceColors', true)
+  store.setWorkspaceAppearance({ a: { color: '#123456' } }, [])
+  store.setSetting('activeSessionHighlight', true)
+  store.setSetting('activeSessionColor', raw)
+  store.setSetting('activeSessionHighlight', false)
+  store.dispose()
+  const restored = createSettingsStore(storage)
+  assert.equal(restored.getSnapshot().activeSessionHighlight, false)
+  assert.equal(restored.getSnapshot().activeSessionColor, '#abcdef')
+  assert.deepEqual(restored.getSnapshot().workspaceAppearanceMap, { a: { color: '#123456' } })
+  restored.setSetting('activeSessionColor', 'red;display:none')
+  assert.equal(restored.getSnapshot().activeSessionColor, '')
+  assert.equal(restored.getSnapshot().workspaceColors, true)
+  restored.dispose()
+})
+
+test('active session highlight creates one scoped stylesheet, updates only on color changes, and cleans up', t => {
+  const old = globalThis.document
+  const head = new Element('head')
+  globalThis.document = { head, createElement: tag => new Element(tag) }
+  const store = createSettingsStore({ __isHostSynced: true })
+  const stop = installActiveSessionHighlight(store.features)
+  t.after(() => { stop(); store.dispose(); if (old === undefined) delete globalThis.document; else globalThis.document = old })
+  assert.equal(head.children.length, 0)
+  store.setSetting('activeSessionHighlight', true)
+  const [style] = head.children
+  assert.ok(style.textContent.includes('[data-sidebar-list-area] [data-row-key^="session:"][aria-selected="true"]'))
+  assert.ok(style.textContent.includes('[data-sidebar-scrollport] [data-row-key^="session:"][aria-selected="true"]'))
+  assert.ok(style.textContent.includes('var(--dsw-alias-state-business-primary'))
+  assert.doesNotMatch(style.textContent, /background(?:-color)?:|::before|::after|!important/)
+  assert.ok(style.textContent.includes(':not(:focus-visible)'))
+  const baseline = style.textContent
+  store.setSetting('workspaceColors', true)
+  assert.equal(style.textContent, baseline)
+  store.setSetting('activeSessionColor', '#1234AB')
+  assert.equal(head.children.length, 1)
+  assert.equal(head.children[0], style)
+  assert.ok(style.textContent.includes('#1234ab'))
+  store.setSetting('activeSessionColor', '')
+  assert.equal(style.textContent, baseline)
+  store.setSetting('activeSessionHighlight', false)
+  assert.equal(head.children.length, 0)
+  store.setSetting('activeSessionHighlight', true)
+  assert.equal(head.children.length, 1)
+  stop()
+  assert.equal(head.children.length, 0)
 })

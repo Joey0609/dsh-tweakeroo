@@ -42,6 +42,7 @@ function isAllDefaultPrefSnapshot(key, rawValue) {
         && TWEAK_OPTIONS.every(([key]) => parsed[key] !== true)
         && !Object.keys(parsed.workspaceAppearanceMap || {}).length
         && !(Array.isArray(parsed.workspaceEmojiSlots) && parsed.workspaceEmojiSlots.some(Boolean))
+        && !(typeof parsed.activeSessionColor === 'string' && /^#[a-f0-9]{6}$/i.test(parsed.activeSessionColor))
         && parsed.preciseCacheHit !== true
         && parsed.contextPanel !== true
         && parsed.archiveDelete !== true

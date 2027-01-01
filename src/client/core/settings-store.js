@@ -3,7 +3,7 @@
 import { apiGet, apiPost } from './services.js'
 import { followupOptions } from '../../host/services/followup-options.js'
 import { TWEAK_OPTIONS, readTweakSwitches } from './tweak-options.js'
-import { normalizeWorkspaceAppearanceMap, normalizeWorkspaceEmojiSlots } from '../features/workspace/appearance.js'
+import { normalizeWorkspaceAppearanceMap, normalizeWorkspaceEmojiSlots, normalizeActiveSessionColor } from '../features/workspace/appearance.js'
 
 export const WORKSPACE_VIEW_STORAGE_KEY = 'dsh.workspace.view.v5'
 export const TWEAKEROO_SETTINGS_STORAGE_KEY = 'dsh-tweakeroo:settings'
@@ -19,6 +19,7 @@ const DEFAULT_TWEAKS = Object.freeze({
   ...readTweakSwitches(),
   workspaceAppearanceMap: Object.freeze({}),
   workspaceEmojiSlots: Object.freeze([]),
+  activeSessionColor: '',
   workspaceRecentSort: false,
   workspaceRunningFirst: false,
   workspacePinButton: false,
@@ -101,6 +102,7 @@ export function parseTweakerooSettings(raw) {
       ...readTweakSwitches(parsed),
       workspaceAppearanceMap: normalizeWorkspaceAppearanceMap(parsed.workspaceAppearanceMap),
       workspaceEmojiSlots: normalizeWorkspaceEmojiSlots(parsed.workspaceEmojiSlots),
+      activeSessionColor: normalizeActiveSessionColor(parsed.activeSessionColor),
       workspaceRecentSort: typeof parsed.workspaceRecentSort === 'boolean'
         ? parsed.workspaceRecentSort
         : DEFAULT_TWEAKS.workspaceRecentSort,
@@ -197,6 +199,7 @@ export function createSettingsStore(storage, win, fetchFn) {
         : normalizeWorkspaceAppearanceMap(partial.workspaceAppearanceMap),
       workspaceEmojiSlots: partial.workspaceEmojiSlots === undefined ? current.workspaceEmojiSlots
         : normalizeWorkspaceEmojiSlots(partial.workspaceEmojiSlots),
+      activeSessionColor: partial.activeSessionColor === undefined ? current.activeSessionColor : normalizeActiveSessionColor(partial.activeSessionColor),
       composerEasterEggs: typeof partial.composerEasterEggs === 'boolean' ? partial.composerEasterEggs : current.composerEasterEggs,
       suggestionOptions: partial.suggestionOptions ? followupOptions(partial.suggestionOptions) : current.suggestionOptions,
       selectionOptions: partial.selectionOptions ? followupOptions(partial.selectionOptions, true) : current.selectionOptions,
@@ -235,6 +238,7 @@ export function createSettingsStore(storage, win, fetchFn) {
     }
     const sameFeatures = next.workspaceRecentSort === current.workspaceRecentSort
       && TWEAK_OPTIONS.every(([key]) => next[key] === current[key])
+      && next.activeSessionColor === current.activeSessionColor
       && next.composerEasterEggs === current.composerEasterEggs
       && next.workspaceRunningFirst === current.workspaceRunningFirst
       && next.workspacePinButton === current.workspacePinButton
@@ -283,7 +287,7 @@ export function createSettingsStore(storage, win, fetchFn) {
   }
 
   function setSetting(key, value) {
-    if (key === 'workspaceAppearanceMap' || key === 'workspaceEmojiSlots' || TWEAK_OPTIONS.some(([name]) => key === name)) {
+    if (key === 'workspaceAppearanceMap' || key === 'workspaceEmojiSlots' || key === 'activeSessionColor' || TWEAK_OPTIONS.some(([name]) => key === name)) {
       applyPartial({ [key]: value })
       return
     }

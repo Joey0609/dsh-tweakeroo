@@ -257,6 +257,26 @@ export function createGeneralTab(R, ui, settingsStore, smoothStore, ctx, pasteSt
             }),
           }),
           h(Divider, { key: `${key}-divider` }),
+          ...(key === 'activeSessionHighlight' ? [
+            h(SettingRow, {
+              key: 'active-session-color', title: t('general.activeSessionColor.title'),
+              description: t('general.activeSessionColor.desc'), wrapControl: true,
+              control: h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+                h('input', {
+                  type: 'color', value: state.activeSessionColor || '#2563eb',
+                  disabled: !state.activeSessionHighlight,
+                  'aria-label': t('general.activeSessionColor.title'),
+                  style: { width: 36, height: 28, cursor: state.activeSessionHighlight ? 'pointer' : 'default' },
+                  onChange: e => settingsStore.setSetting('activeSessionColor', e.target.value),
+                }),
+                h(ActionButton, {
+                  label: t('general.activeSessionColor.reset'), disabled: !state.activeSessionHighlight || !state.activeSessionColor,
+                  onClick: () => settingsStore.setSetting('activeSessionColor', ''),
+                }),
+              ),
+            }),
+            h(Divider, { key: 'active-session-color-divider' }),
+          ] : []),
         ]),
         h(SettingRow, {
           title: t('general.quickAttach.title'),

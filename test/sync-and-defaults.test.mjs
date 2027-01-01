@@ -33,14 +33,14 @@ test('client.js registers cleanly with DSH __ModuleLoader__ contract as dsh-twea
 })
 
 const portableDefaults = {
-  workspaceAppearanceMap: {}, workspaceEmojiSlots: [], workspaceColors: false, workspaceIcons: false, promptStash: false,
+  workspaceAppearanceMap: {}, workspaceEmojiSlots: [], activeSessionColor: '', activeSessionHighlight: false, workspaceColors: false, workspaceIcons: false, promptStash: false,
   composerFullscreen: false, messageTimestamp: false,
 }
 
 test('v1.4 opt-ins, workspace icons and existing toggles survive partial updates and reload', () => {
   const storage = Object.assign(createMemoryStorage().storage, { __isHostSynced: true })
   const store = createSettingsStore(storage)
-  const { workspaceAppearanceMap, workspaceEmojiSlots, ...flags } = portableDefaults
+  const { workspaceAppearanceMap, workspaceEmojiSlots, activeSessionColor, ...flags } = portableDefaults
   const appearance = { project: { color: '#3979d8', icon: 'chip' } }
   store.setSetting('composerEasterEggs', true)
   store.setSetting('workspaceAppearanceMap', appearance)
@@ -344,7 +344,7 @@ test('createHostSyncedStorage syncs all client tweak settings between Desktop an
   try {
     // 1. Desktop browser already had tweaks enabled in its localStorage before upgrading
     const desktopRaw = createMemoryStorage()
-    desktopRaw.storage.setItem('dsh-tweakeroo:settings', JSON.stringify({ workspaceRecentSort: true, quickAttachButton: true, smartList: true, enterForNewline: true, contextPanel: true, workspaceEmojiSlots: ['', '🚀'] }))
+    desktopRaw.storage.setItem('dsh-tweakeroo:settings', JSON.stringify({ workspaceRecentSort: true, quickAttachButton: true, smartList: true, enterForNewline: true, contextPanel: true, workspaceEmojiSlots: ['', '🚀'], activeSessionHighlight: true, activeSessionColor: '#345678' }))
     desktopRaw.storage.setItem('dsh-tweakeroo:prompt-presets', JSON.stringify({ enabled: true, customPresets: [{ id: 'custom:1', name: 'MyPreset', category: 'custom', body: 'Hello' }] }))
     desktopRaw.storage.setItem('dsh-tweakeroo:pinned-workspaces', JSON.stringify(['ws-top']))
 
@@ -371,20 +371,27 @@ test('createHostSyncedStorage syncs all client tweak settings between Desktop an
     assert.deepEqual(lanSettings.getSnapshot().workspaceEmojiSlots, ['', '🚀'])
     assert.equal(lanSettings.getSnapshot().enterForNewline, true)
     assert.equal(lanSettings.getSnapshot().contextPanel, true)
+    assert.equal(lanSettings.getSnapshot().activeSessionHighlight, true)
+    assert.equal(lanSettings.getSnapshot().activeSessionColor, '#345678')
     assert.equal(lanPresets.getSnapshot().enabled, true, 'LAN inherits prompt-presets enabled')
     assert.equal(lanPresets.getSnapshot().customPresets.length, 1, 'LAN inherits custom presets')
     assert.deepEqual(lanPinned.getSnapshot(), ['ws-top'], 'LAN inherits pinned workspaces')
 
     // 3. Changing a setting on LAN browser persists back to Host for Desktop/other browsers
     lanEffort.update({ enabled: true, style: 'aurora' })
+    lanSettings.setSetting('activeSessionHighlight', false)
+    lanSettings.setSetting('activeSessionColor', '#abcdef')
     await lanSync.flushPending()
 
     const thirdRaw = createMemoryStorage()
     const thirdSync = clientMod.createHostSyncedStorage(thirdRaw.storage, null, hostFetch)
     const thirdEffort = clientMod.createEffortSliderStore(thirdSync.storage, thirdSync.win)
+    const thirdSettings = clientMod.createSettingsStore(thirdSync.storage, thirdSync.win, hostFetch)
     await thirdSync.hydrateFromHost()
     assert.equal(thirdEffort.getSnapshot().enabled, true)
     assert.equal(thirdEffort.getSnapshot().style, 'aurora')
+    assert.equal(thirdSettings.getSnapshot().activeSessionHighlight, false)
+    assert.equal(thirdSettings.getSnapshot().activeSessionColor, '#abcdef')
 
     desktopSettings.dispose()
     desktopPresets.dispose()
@@ -395,6 +402,7 @@ test('createHostSyncedStorage syncs all client tweak settings between Desktop an
     lanEffort.dispose()
     lanSync.dispose()
     thirdEffort.dispose()
+    thirdSettings.dispose()
     thirdSync.dispose()
   } finally {
     for (const d of hostDisposers) d()
