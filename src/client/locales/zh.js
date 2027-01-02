@@ -200,7 +200,7 @@ export const LOCALE_ZH = Object.freeze({
   'general.paste.submitMode.inline': '替换为原文',
   'general.paste.submitMode.filePath': '替换为文件地址',
 
-  'general.effort.title': '推理等级连续滑条',
+  'general.effort.title': '推理等级滑条',
   'general.effort.desc': '在模型菜单推理等级下方展示星空胶囊滑条，支持点击与拖拽切换。',
   'general.effort.style': '滑轨视觉风格',
   'general.effort.styleDesc': '切换星空胶囊风格。',

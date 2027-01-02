@@ -1,5 +1,5 @@
 // Reasoning Effort Slider engine adopting dsh-codex-effort-slider (MIT) visual & starfield design:
-// - 28px rounded capsule track with 28px circular white knob and clip-path visual reveal
+// - 28px rounded track with a centred white knob overhanging by 3px above and below
 // - 22 golden-ratio low-discrepancy stars + 8 parallax far-field stars continuously sweeping right-to-left
 // - Web Animations playbackRate speed scaling (faster on High/Max without phase jumps)
 // - Nebula energy gradient, shimmering light sweep, 4-point starlight glint, shooting meteor, and Max-tier burst
@@ -23,12 +23,28 @@ const PERSISTENT_TRIGGER_ATTR = 'data-tweakeroo-persistent-trigger'
 const PERSISTENT_VALUE_ATTR = 'data-tweakeroo-persistent-val'
 const WIDGET_CLASS = 'dsh-tweakeroo-effort-widget'
 
-const INFINITY_PATH_D = 'M17.5 8C22.8 8 22.8 16 17.5 16C13.5 16 10.5 8 6.5 8C1.2 8 1.2 16 6.5 16C10.5 16 13.5 8 17.5 8Z'
+// Begin at the crossing so one stroke draws the left loop, then the right loop.
+const INFINITY_PATH_D = 'M12 12C10.25 10 8.5 8 6.5 8C1.2 8 1.2 16 6.5 16C10.5 16 13.5 8 17.5 8C22.8 8 22.8 16 17.5 16C15.5 16 13.75 14 12 12Z'
 const INFINITY_MASK_URL = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='${INFINITY_PATH_D}' fill='none' stroke='%23000' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")`
 
 const TRACK_HEIGHT = 28
-const KNOB_SIZE = TRACK_HEIGHT
-const KNOB_RADIUS = KNOB_SIZE / 2
+export const EFFORT_KNOB = Object.freeze({
+  size: TRACK_HEIGHT + 6,
+  pillRadius: 10,
+  // The visible span of a rounded square at 45° is (side - 2r) * sqrt(2) + 2r ≈ 34px.
+  diamondSize: 28,
+  diamondRadius: 6.75,
+})
+const KNOB_RADIUS = EFFORT_KNOB.size / 2
+const INFINITY_GAP = 8
+const INFINITY_TRAVEL = INFINITY_GAP + EFFORT_KNOB.size
+const INFINITY_CONTACT_DISTANCE = EFFORT_KNOB.size + 1
+const INFINITY_HOLD_DISTANCE = 24
+const EFFORT_GLIDE_MS = 220
+const EFFORT_SNAP_MS = 140
+const INFINITY_PULL_MS = 300
+const INFINITY_HOLD_MS = 1000
+const INFINITY_MERGE_MS = 200
 const GOLDEN_RATIO = 0.6180339887498949
 const STAR_DURATION_FIXED = 2.0
 const STAR_DURATION_SPREAD = 0.08
@@ -163,8 +179,8 @@ export function isPersistentEffort(effort) {
 }
 
 /**
- * Separate a model's `persistent` effort tier (if advertised) from its regular
- * linear reasoning slider tiers so it can render as a Codex-style ∞ toggle.
+ * Reserve the model's native `persistent` tier for the separate ∞ endpoint.
+ * Only regular stops divide up the linear section of the track.
  */
 export function splitPersistentEffort(efforts, effortLabels = null) {
   const list = Array.isArray(efforts) ? efforts : []
@@ -318,9 +334,27 @@ function speedFor(pct) {
   return Math.min(2, Math.max(0.55, 3 * clamp01(pct) - 1))
 }
 
-function knobOffsetOf(pct) {
+function knobOffsetOf(pct, extra = 0) {
   const t = Math.round(clamp01(pct) * 10000) / 10000
-  return `calc(${KNOB_RADIUS}px + ${t} * (100% - ${KNOB_RADIUS * 2}px))`
+  // The fill plane grows by extra, but its percentage still describes the original rail.
+  return `calc(${KNOB_RADIUS + extra}px + ${t} * (100% - ${EFFORT_KNOB.size + extra}px))`
+}
+
+// Keep the point grabbed on the thumb under the pointer, including at non-default zoom.
+export function effortGripOffset(clientX, { left, width, height = TRACK_HEIGHT }, ratio) {
+  const radius = height * KNOB_RADIUS / TRACK_HEIGHT
+  const delta = clientX - left - radius - ratio * Math.max(1, width - 2 * radius)
+  return Math.abs(delta) <= radius ? delta : 0
+}
+
+export function effortPointerRatio(clientX, { left, width, height = TRACK_HEIGHT }, grip = 0) {
+  const diameter = height * EFFORT_KNOB.size / TRACK_HEIGHT
+  const travel = Math.max(1, width - diameter)
+  return clamp01((clientX - grip - left - diameter / 2) / travel)
+}
+
+export function effortPointerIndex(stops, clientX, rect) {
+  return effortIndexFromRatio(stops, effortPointerRatio(clientX, rect))
 }
 
 function ensureEffortStyles() {
@@ -333,31 +367,45 @@ function ensureEffortStyles() {
 }
 
 export function effortSliderCss() {
-  const fillRadius = `border-radius:${KNOB_RADIUS}px 0 0 ${KNOB_RADIUS}px`
+  const fillRadius = `border-radius:${TRACK_HEIGHT / 2}px 0 0 ${TRACK_HEIGHT / 2}px;corner-shape:round`
   return [
-    `.${WIDGET_CLASS}{box-sizing:border-box;width:100%;padding:2px 10px 8px 10px;user-select:none;-webkit-user-select:none;touch-action:none}`,
-    `.tces-row{display:flex;align-items:center;gap:6px;width:100%}`,
-    `.tces-track{position:relative;flex:1;min-width:0;box-sizing:border-box;height:${TRACK_HEIGHT}px;border-radius:999px;background:var(--dsw-alias-border-l1,rgba(32,34,44,.86));cursor:pointer;touch-action:none;user-select:none;transition:box-shadow 200ms ease,opacity 180ms ease}`,
-    `.${WIDGET_CLASS}[data-persistent-active="1"] .tces-track{opacity:.42}`,
-    `.${WIDGET_CLASS}[data-persistent-active="1"] .tces-track:hover{opacity:.86}`,
-    `.tces-persistent-btn{position:relative;flex:none;display:inline-flex;align-items:center;justify-content:center;width:36px;height:${TRACK_HEIGHT}px;padding:0;border:0;border-radius:999px;background:var(--dsw-alias-border-l1,rgba(32,34,44,.86));color:var(--dsw-alias-label-secondary,rgba(156,164,180,.92));cursor:pointer;overflow:hidden;transition:background-color 180ms ease,color 180ms ease,box-shadow 200ms ease,transform 140ms ease}`,
+    `.${WIDGET_CLASS}{box-sizing:border-box;width:100%;padding:5px 10px;user-select:none;-webkit-user-select:none}`,
+    `.tces-row{position:relative;display:flex;align-items:center;gap:${INFINITY_GAP}px;width:100%;height:${TRACK_HEIGHT}px;isolation:isolate}`,
+    `.tces-track{position:relative;flex:1;min-width:0;box-sizing:border-box;height:${TRACK_HEIGHT}px;border-radius:999px;corner-shape:round;background:var(--dsw-alias-border-l1,rgba(32,34,44,.86));cursor:pointer;touch-action:pan-y;user-select:none;transition:box-shadow 200ms ease,opacity 180ms ease}`,
+    `.tces-persistent-btn{position:relative;z-index:2;flex:none;display:inline-flex;align-items:center;justify-content:center;width:${EFFORT_KNOB.size}px;height:${EFFORT_KNOB.size}px;padding:0;border:0;border-radius:50%;corner-shape:round;background:#fff;color:#55565a;box-shadow:inset 0 0 0 1px #0f11151a,0 1px 3px #0f111514;cursor:pointer;overflow:hidden;transition:color 180ms ease,transform 140ms ease}`,
     `.tces-persistent-btn[hidden]{display:none}`,
-    `.tces-persistent-btn:hover{color:var(--dsw-alias-label-primary,#fff);background:color-mix(in srgb,var(--dsw-alias-border-l1,rgba(32,34,44,.86)) 78%,rgba(var(--tces-glow,168,85,247),.32))}`,
+    `.${WIDGET_CLASS}:not([data-dragging],[data-joined],[data-infinity-glide]) .tces-persistent-btn:hover:not(:active){transform:scale(1.04)}`,
     `.tces-persistent-btn:active{transform:scale(.95)}`,
-    `.tces-persistent-btn:focus-visible{outline:2px solid rgba(var(--tces-glow,168,85,247),.85);outline-offset:1px}`,
-    `.tces-persistent-btn svg{position:relative;z-index:1;width:18px;height:18px;display:block;pointer-events:none}`,
+    `.tces-persistent-btn:focus-visible,.tces-track:focus-visible{outline:2px solid rgba(var(--tces-glow,168,85,247),.85);outline-offset:3px}`,
+    `.tces-persistent-btn svg{position:relative;z-index:2;width:22px;height:22px;display:block;pointer-events:none}`,
+    // On a direct glide, paint the thumb above the button face and below the fixed ∞ icon.
+    `.${WIDGET_CLASS}[data-infinity-glide] .tces-persistent-btn{z-index:auto;transform:none;transition:none}`,
+    `.${WIDGET_CLASS}[data-infinity-glide] .tces-knob-motion{pointer-events:none}`,
     `.tces-persistent-sweep{position:absolute;inset:0;opacity:0;background:linear-gradient(105deg,transparent 20%,rgba(255,255,255,.34) 50%,transparent 80%);transform:translateX(100%);animation:tces-sweep 2.4s linear infinite;pointer-events:none;transition:opacity 180ms ease}`,
-    `.${WIDGET_CLASS}[data-persistent-active="1"] .tces-persistent-btn{color:#fff;background-image:var(--tces-energy-grad,linear-gradient(90deg,#3b1178 0%,#6d28d9 30%,#9333ea 62%,#c084fc 100%));box-shadow:0 0 12px rgba(var(--tces-glow,168,85,247),.58)}`,
-    `.${WIDGET_CLASS}[data-persistent-active="1"] .tces-persistent-btn svg{filter:drop-shadow(0 0 4px rgba(255,255,255,.55))}`,
+    `.tces-ink{stroke:#54258c;stroke-dasharray:1;stroke-dashoffset:1;opacity:0}`,
+    `.${WIDGET_CLASS}[data-infinity-phase="hold"] .tces-persistent-btn{color:#c9c9ce}`,
+    `.${WIDGET_CLASS}[data-infinity-phase="hold"] .tces-ink{opacity:1;animation:tces-charge ${INFINITY_HOLD_MS}ms linear forwards}`,
+    `@keyframes tces-charge{90%,to{stroke-dashoffset:0}}`,
+    `@media (prefers-reduced-motion:no-preference) and (forced-colors:none){[${PERSISTENT_VALUE_ATTR}="hold"]{background:linear-gradient(90deg,currentColor 50%,var(--dsw-alias-label-secondary,GrayText) 50%) 100% 0/200% 100% no-repeat;background-clip:text;-webkit-text-fill-color:transparent;animation:tces-charge-label ${INFINITY_HOLD_MS}ms linear forwards}}`,
+    `@keyframes tces-charge-label{90%,to{background-position:0 0}}`,
+    `.${WIDGET_CLASS}:is([data-infinity-phase="merged"],[data-persistent-active="1"]) .tces-ink{opacity:1;stroke-dashoffset:0}`,
+    `.${WIDGET_CLASS}:is([data-infinity-phase="merged"],[data-persistent-active="1"]) .tces-persistent-btn{color:#54258c;box-shadow:inset 0 0 0 1px #0f11151a,0 1px 4px #0f11152b}`,
+    `.tces-energy::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,#42206caa,#361a5899);opacity:0}`,
+    `@media (prefers-reduced-motion:no-preference){.tces-energy::after{transition:opacity ${INFINITY_MERGE_MS}ms ease}}`,
+    `.${WIDGET_CLASS}:is([data-infinity-phase="merged"],[data-persistent-active="1"]) .tces-energy::after{opacity:1}`,
+    `.tces-fusion{display:none;position:absolute;z-index:1;right:0;top:50%;translate:0 -50%;width:${EFFORT_KNOB.size}px;height:${EFFORT_KNOB.size}px;overflow:visible;pointer-events:none;fill:#fff;stroke:#0f11151a;stroke-width:1;filter:drop-shadow(0 1px 1.5px #0f111514)}`,
+    `.${WIDGET_CLASS}[data-joined] .tces-fusion{display:block}`,
+    `.${WIDGET_CLASS}[data-joined] .tces-persistent-btn{background:transparent;box-shadow:none}`,
+    `.${WIDGET_CLASS}:is([data-joined],[data-infinity-phase="merged"],[data-persistent-active="1"]) .tces-knob{visibility:hidden}`,
     `.${WIDGET_CLASS}[data-persistent-active="1"]:not([data-stars-off="1"]) .tces-persistent-sweep{opacity:1}`,
     `.${WIDGET_CLASS}[data-stars-off="1"] .tces-persistent-sweep{animation-play-state:paused;opacity:0}`,
     `[${PERSISTENT_VALUE_ATTR}="1"]::before{content:'∞ ';font-weight:700}`,
     `[${PERSISTENT_TRIGGER_ATTR}="1"]{display:inline-flex;align-items:center;justify-content:center;font-size:0 !important;line-height:1;color:var(--tces-persistent-color,#a855f7) !important}`,
     `[${PERSISTENT_TRIGGER_ATTR}="1"]::before{content:'';display:inline-block;width:15px;height:15px;background-color:currentColor;-webkit-mask:${INFINITY_MASK_URL} center/contain no-repeat;mask:${INFINITY_MASK_URL} center/contain no-repeat;filter:drop-shadow(0 0 4px color-mix(in srgb,currentColor 55%,transparent))}`,
     `.${WIDGET_CLASS}[data-energy="1"] .tces-track{box-shadow:0 0 calc(var(--tces-energy,0) * 16px) rgba(var(--tces-glow,168,85,247),.52)}`,
-    `.tces-visuals{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--tces-fill-edge,14px)) 0 0);pointer-events:none;border-radius:999px}`,
-    `.tces-fill{position:absolute;inset:0;${fillRadius};background-size:var(--tces-fill-edge,14px) 100%;background-repeat:no-repeat}`,
-    `.tces-energy{position:absolute;inset:0;${fillRadius};overflow:hidden;opacity:var(--tces-energy,0);transition:opacity .2s ease;background-size:var(--tces-fill-edge,14px) 100%;background-repeat:no-repeat}`,
+    `.tces-visuals{position:absolute;inset:0 calc(0px - var(--tces-extend,0px)) 0 0;clip-path:inset(0 calc(100% - var(--tces-fill-edge,${KNOB_RADIUS}px)) 0 0);pointer-events:none;border-radius:999px;corner-shape:round}`,
+    `.tces-fill{position:absolute;inset:0;${fillRadius};background-size:var(--tces-fill-edge,${KNOB_RADIUS}px) 100%;background-repeat:no-repeat}`,
+    `.tces-energy{position:absolute;inset:0;${fillRadius};overflow:hidden;opacity:var(--tces-energy,0);transition:opacity .2s ease;background-size:var(--tces-fill-edge,${KNOB_RADIUS}px) 100%;background-repeat:no-repeat}`,
     `.tces-energy-sweep{position:absolute;inset:0;background:linear-gradient(100deg,transparent 18%,rgba(255,255,255,.30) 50%,transparent 82%);transform:translateX(100%);animation:tces-sweep 2.4s linear infinite}`,
     `.tces-stars{position:absolute;inset:0;${fillRadius};overflow:hidden;transition:opacity .2s ease}`,
     `.tces-star{position:absolute;left:0;right:0;height:3px;margin-top:-1.5px;pointer-events:none;animation-name:tces-star-sweep;animation-timing-function:linear;animation-iteration-count:infinite}`,
@@ -374,15 +422,22 @@ export function effortSliderCss() {
     `.${WIDGET_CLASS}[data-stars-off="1"] .tces-stars,.${WIDGET_CLASS}[data-stars-off="1"] .tces-energy-sweep{opacity:0}`,
     `.${WIDGET_CLASS}[data-particle-shape="diamond"] .tces-star-dot{border-radius:0;transform:scale(var(--tces-b,1)) rotate(45deg)}`,
     `.${WIDGET_CLASS}[data-particle-shape="spark"] .tces-star-dot{width:6px;height:6px;margin:-1.5px 0 0 -3px;border-radius:0;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%)}`,
-    `.tces-tick{position:absolute;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;border-radius:50%;background:rgba(128,128,128,.36);pointer-events:none}`,
+    // The opaque fill covers passed ticks. Hover only changes the size of exposed ticks.
+    `.tces-tick{position:absolute;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;pointer-events:none;border-radius:50%;corner-shape:round;background:color-mix(in srgb,var(--dsw-alias-label-primary,#fff) 27%,transparent);background:light-dark(#0f11153d,#ffffff45);transition:transform 140ms ease}`,
+    `.tces-tick[data-hovered]{transform:scale(2)}`,
     `.tces-burst-plane{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none}`,
-    `.tces-burst{position:absolute;left:var(--tces-live-knob,14px);margin-left:${-KNOB_RADIUS}px;top:50%}`,
+    `.tces-burst{position:absolute;left:var(--tces-live-knob,${KNOB_RADIUS}px);margin-left:${-KNOB_RADIUS}px;top:50%}`,
     `.tces-burst i{position:absolute;width:6px;height:6px;margin:-3px;background:radial-gradient(circle,#fffef4 20%,#ffdf99 55%,#ffb961 100%);clip-path:polygon(50% 0,61% 37%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 37%);opacity:0}`,
     `.tces-burst i:nth-child(3){width:8px;height:8px;margin:-4px}`,
-    `.tces-knob-motion{position:absolute;inset:0 ${KNOB_RADIUS}px;pointer-events:none;transition:transform 170ms cubic-bezier(0.25,1.15,0.5,1)}`,
-    `.tces-knob{position:absolute;top:50%;left:0;width:${KNOB_SIZE}px;height:${KNOB_SIZE}px;margin:${-KNOB_RADIUS}px 0 0 ${-KNOB_RADIUS}px;border-radius:50%;background:#ffffff;box-shadow:0 1px 5px rgba(0,0,0,.34),0 0 0 .5px rgba(0,0,0,.06);pointer-events:none}`,
-    `.${WIDGET_CLASS}[data-knob="pill"] .tces-knob{width:${KNOB_SIZE}px;height:${KNOB_SIZE - 2}px;margin:${-(KNOB_RADIUS - 1)}px 0 0 ${-KNOB_RADIUS}px;border-radius:10px}`,
-    `.${WIDGET_CLASS}[data-knob="diamond"] .tces-knob{width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:5px;transform:rotate(45deg)}`,
+    `.tces-knob-motion{position:absolute;z-index:1;inset:50% ${KNOB_RADIUS}px}`,
+    `.tces-knob{position:absolute;top:0;left:0;translate:-50% -50%;width:${EFFORT_KNOB.size}px;height:${EFFORT_KNOB.size}px;border-radius:50%;background:#ffffff;box-shadow:0 1px 5px rgba(0,0,0,.34),0 0 0 .5px rgba(0,0,0,.06);transition:scale 150ms ease-out}`,
+    `@media (hover:hover) and (pointer:fine){.tces-knob:hover{scale:1.08}}`,
+    `@media (prefers-reduced-motion:reduce){.tces-tick,.tces-knob,.tces-persistent-btn{transition:none}.${WIDGET_CLASS}[data-infinity-phase="hold"] .tces-ink{animation:none;stroke-dashoffset:.5}}`,
+    `.${WIDGET_CLASS}[data-knob="pill"] .tces-knob{border-radius:${EFFORT_KNOB.pillRadius}px}`,
+    `.${WIDGET_CLASS}[data-knob="diamond"] .tces-knob{width:${EFFORT_KNOB.diamondSize}px;height:${EFFORT_KNOB.diamondSize}px;border-radius:${EFFORT_KNOB.diamondRadius}px;transform:rotate(45deg)}`,
+    `.${WIDGET_CLASS}[data-knob="circle"] .tces-knob{corner-shape:round}`,
+    `.${WIDGET_CLASS}[data-dragging] .tces-knob{scale:1.08}`,
+    `.${WIDGET_CLASS}[data-infinity-phase] .tces-knob{width:${EFFORT_KNOB.size}px;height:${EFFORT_KNOB.size}px;border-radius:50%;corner-shape:round;transform:none}`,
     '@keyframes tces-star-sweep{0%{transform:translate3d(0,0,0);opacity:0}6%{opacity:1}94%{opacity:1}100%{transform:translate3d(-100%,0,0);opacity:0}}',
     '@keyframes tces-sweep{0%{transform:translateX(100%)}100%{transform:translateX(-100%)}}',
     '@keyframes tces-glint{0%,68%,100%{scale:1;filter:brightness(.92)}84%{scale:1.45;filter:brightness(1.35) drop-shadow(0 0 2px #fff)}}',
@@ -393,7 +448,7 @@ export function effortSliderCss() {
 function removeEffortStyles() {
   if (typeof document === 'undefined') return
   document.head?.querySelectorAll(`style[${STYLE_ATTR}]`).forEach((el) => el.remove())
-  document.querySelectorAll(`.${WIDGET_CLASS}`).forEach((el) => el.remove())
+  document.querySelectorAll(`.${WIDGET_CLASS}`).forEach(removeEffortWidget)
   document.querySelectorAll(`[${TRACK_ATTR}]`).forEach((el) => el.removeAttribute(TRACK_ATTR))
   document.querySelectorAll(`[${PERSISTENT_TRIGGER_ATTR}]`).forEach((el) => {
     el.removeAttribute(PERSISTENT_TRIGGER_ATTR)
@@ -438,12 +493,19 @@ function extractCurrentModelAndEfforts(directory) {
   }
   if (!efforts || efforts.length < 2) return null
 
-  const currentEffort = sel.reasoningEffort ?? sel.effort ?? defaultEffort ?? efforts[0]
+  // DSH publishes pending first and keeps current at the saved stop during the request.
+  // A rescan in that interval must keep aiming at the clicked stop, even on a second click.
+  const pending = snap.pending
+  const pendingEffort = pending?.provider === sel.provider && pending.model === sel.model &&
+    efforts.includes(pending.reasoningEffort) ? pending.reasoningEffort : null
+  const currentEffort = pendingEffort ?? sel.reasoningEffort ?? sel.effort ?? defaultEffort ?? efforts[0]
   const { sliderEfforts, persistentEffort, persistentLabel } = splitPersistentEffort(efforts, effortLabels)
   return {
     provider: sel.provider,
     model: sel.model,
     currentEffort,
+    pendingEffort,
+    ready: snap.status === 'ready' && !pending,
     defaultEffort,
     efforts,
     sliderEfforts,
@@ -634,25 +696,39 @@ export function buildStarfieldWidget(manual = false) {
   const persistentBtn = document.createElement('button')
   persistentBtn.type = 'button'
   persistentBtn.className = 'tces-persistent-btn'
+  if (manual) persistentBtn.tabIndex = -1
   persistentBtn.hidden = true
   persistentBtn.setAttribute('aria-pressed', 'false')
   persistentBtn.setAttribute('aria-label', 'Persistent')
   const persistentSweep = document.createElement('span')
   persistentSweep.className = 'tces-persistent-sweep'
   persistentBtn.appendChild(persistentSweep)
+  let fusionPath = null
   if (typeof document.createElementNS === 'function') {
     const svgNS = 'http://www.w3.org/2000/svg'
+    // Anchor the outline at ∞, outside the button's clip. The button keeps its icon and hit area.
+    const fusion = document.createElementNS(svgNS, 'svg')
+    fusion.setAttribute('class', 'tces-fusion')
+    fusion.setAttribute('viewBox', `${-KNOB_RADIUS} ${-KNOB_RADIUS} ${EFFORT_KNOB.size} ${EFFORT_KNOB.size}`)
+    fusion.setAttribute('aria-hidden', 'true')
+    fusionPath = document.createElementNS(svgNS, 'path')
+    fusion.appendChild(fusionPath)
+    row.appendChild(fusion)
+
     const svg = document.createElementNS(svgNS, 'svg')
     svg.setAttribute('viewBox', '0 0 24 24')
     svg.setAttribute('aria-hidden', 'true')
-    const path = document.createElementNS(svgNS, 'path')
-    path.setAttribute('d', INFINITY_PATH_D)
-    path.setAttribute('fill', 'none')
-    path.setAttribute('stroke', 'currentColor')
-    path.setAttribute('stroke-width', '2.15')
-    path.setAttribute('stroke-linecap', 'round')
-    path.setAttribute('stroke-linejoin', 'round')
-    svg.appendChild(path)
+    svg.setAttribute('fill', 'none')
+    svg.setAttribute('stroke', 'currentColor')
+    svg.setAttribute('stroke-width', '1.7')
+    svg.setAttribute('stroke-linecap', 'round')
+    for (const name of ['tces-loop', 'tces-ink']) {
+      const path = document.createElementNS(svgNS, 'path')
+      path.setAttribute('class', name)
+      path.setAttribute('pathLength', '1')
+      path.setAttribute('d', INFINITY_PATH_D)
+      svg.appendChild(path)
+    }
     persistentBtn.appendChild(svg)
   } else {
     persistentBtn.textContent = '∞'
@@ -664,6 +740,8 @@ export function buildStarfieldWidget(manual = false) {
     row,
     track,
     persistentBtn,
+    fusionPath,
+    railSpan: 0,
     visuals,
     fill,
     energy,
@@ -681,6 +759,31 @@ export function buildStarfieldWidget(manual = false) {
     lastRate: -1,
     lastValueKey: '',
     lastIdx: null,
+    position: null,
+    reach: 0,
+    glide: null,
+  }
+
+  let hovered = null
+  function highlight(tick) {
+    if (tick === hovered) return
+    hovered?.removeAttribute('data-hovered')
+    hovered = tick
+    hovered?.setAttribute('data-hovered', '1')
+  }
+  function hoverNearest(e) {
+    if (e.pointerType === 'touch' || e.buttons) return
+    if (e.type !== 'pointerup' && widget.hasAttribute('data-dragging')) return
+    const { ticks } = widget._parts
+    const rect = track.getBoundingClientRect()
+    if (e.type === 'pointerup' && (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) return
+    highlight(ticks[effortPointerIndex(ticks, e.clientX, rect)] ?? null)
+  }
+  track.addEventListener('pointerenter', hoverNearest)
+  track.addEventListener('pointermove', hoverNearest)
+  track.addEventListener('pointerup', hoverNearest)
+  for (const type of ['pointerdown', 'pointerleave', 'pointercancel']) {
+    track.addEventListener(type, () => highlight(null))
   }
   return widget
 }
@@ -689,6 +792,128 @@ export function effortStarRates(pct) {
   const rate = speedFor(pct)
   const tFar = clamp01((pct - ENERGY_END) / (1 - ENERGY_END))
   return { rate, farRate: rate * (0.32 + 0.28 * tFar * tFar * (3 - 2 * tFar)) }
+}
+
+function cancelEffortGlide(parts) {
+  if (!parts?.glide) return
+  parts.glide.view.cancelAnimationFrame(parts.glide.frame)
+  parts.glide = null
+}
+
+function removeEffortWidget(widget) {
+  widget._parts?.cancelDrag?.()
+  cancelEffortGlide(widget._parts)
+  widget.remove()
+}
+
+function glideRemaining(elapsedMs, duration) {
+  return (1 - clamp01(elapsedMs / duration)) ** 3
+}
+
+export function persistentGlidePosition(from, elapsedMs) {
+  // Keep even the short trip from the last stop to ∞ visible across the whole glide.
+  const t = clamp01(elapsedMs / EFFORT_GLIDE_MS)
+  return from + (1 - from) * t * t * (3 - 2 * t)
+}
+
+function setPersistentLight(widget, active) {
+  const lit = active ? '1' : '0'
+  if (widget.getAttribute('data-persistent-active') === lit) return
+  widget.setAttribute('data-persistent-active', lit)
+  widget._parts.persistentBtn.setAttribute('aria-pressed', String(active))
+}
+
+// One closed contour: the two outside arcs and two inward arcs tangent to both circles.
+// The narrow neck is a passing pose. Keep drawing the same outline as the lobes press together.
+function infinityOutline(distance, swell) {
+  const spread = clamp01((distance - INFINITY_CONTACT_DISTANCE) / (INFINITY_TRAVEL - INFINITY_CONTACT_DISTANCE))
+  const squeeze = clamp01((INFINITY_CONTACT_DISTANCE - distance) / (INFINITY_CONTACT_DISTANCE - INFINITY_HOLD_DISTANCE))
+  const separation = clamp01(distance / INFINITY_HOLD_DISTANCE) ** 2
+  const right = KNOB_RADIUS - 0.5 + 0.5 * squeeze * separation + swell
+  const left = right + (3 - 1.5 * (spread + squeeze)) * separation
+  const neck = KNOB_RADIUS / 2 - 4 * spread + 8 * squeeze
+  // The neck circle's centre is (left + neck) and (right + neck) from the lobe centres.
+  const a = left + neck, b = right + neck
+  const x = (distance ** 2 + a ** 2 - b ** 2) / (2 * distance)
+  const y = Math.sqrt(a ** 2 - x ** 2)
+  const lx = -distance + x * left / a, ly = y * left / a
+  const rx = (x - distance) * right / b, ry = y * right / b
+  return `M${lx} ${-ly} A${neck} ${neck} 0 0 0 ${rx} ${-ry} A${right} ${right} 0 1 1 ${rx} ${ry} ` +
+    `A${neck} ${neck} 0 0 0 ${lx} ${ly} A${left} ${left} 0 1 1 ${lx} ${-ly} Z`
+}
+
+// The last regular stop and ∞ have separate centres. Extend the paint and thumb together,
+// without resizing the hit area, moving regular stops, or selecting an intermediate effort.
+function positionEffortKnob(widget, target, off, persistent, reach, duration, split) {
+  const parts = widget._parts
+  if (parts.glide?.target === target && parts.glide.reach === reach) {
+    // Releasing during the final merge commits ∞ without cutting the contour animation short.
+    if (parts.glide.persistent !== persistent) {
+      parts.glide.persistent = persistent
+      setPersistentLight(widget, persistent)
+    }
+    return
+  }
+  cancelEffortGlide(parts)
+  const joined = widget.hasAttribute('data-joined')
+  const fuse = split || widget.hasAttribute('data-infinity-phase') || (joined && target === 1 && reach === 0)
+  if (joined && !fuse) widget.removeAttribute('data-joined')
+  const draw = (position, extension, swell = 0) => {
+    parts.position = position
+    const extra = extension * INFINITY_TRAVEL
+    if (extension !== parts.reach) {
+      parts.reach = extension
+      parts.track.style.setProperty('--tces-extend', `${extra}px`)
+    }
+    const direct = !fuse && extension > 0 && extension < 1
+    if (direct !== widget.hasAttribute('data-infinity-glide')) {
+      if (direct) widget.setAttribute('data-infinity-glide', '1')
+      else widget.removeAttribute('data-infinity-glide')
+    }
+    const rail = `${(position * 100).toFixed(3)}%`
+    parts.knobMotion.style.transform = extra ? `translateX(calc(${rail} + ${extra}px))` : `translateX(${rail})`
+    parts.visuals.style.setProperty('--tces-fill-edge', off && position === target ? '0px' : knobOffsetOf(position, extra))
+    if (fuse && parts.fusionPath) {
+      // A fast drag may still be crossing the regular rail when the pull starts.
+      const distance = (1 - position) * parts.railSpan + INFINITY_TRAVEL - extra
+      if (distance > 0.001 && distance < INFINITY_TRAVEL) {
+        parts.fusionPath.setAttribute('d', infinityOutline(distance, swell))
+        if (!widget.hasAttribute('data-joined')) widget.setAttribute('data-joined', '1')
+      } else widget.removeAttribute('data-joined')
+    }
+  }
+  const view = widget.ownerDocument?.defaultView
+  const from = parts.position
+  const startReach = parts.reach
+  const directGlide = !fuse && (persistent || startReach > 0) && duration === EFFORT_GLIDE_MS
+  if (duration && from !== null && (from !== target || startReach !== reach) && view?.requestAnimationFrame &&
+      !view.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    const glide = { view, frame: 0, start: null, target, reach, persistent }
+    parts.glide = glide
+    setPersistentLight(widget, false)
+    const step = now => {
+      if (parts.glide !== glide) return
+      if (!widget.isConnected) { parts.glide = null; return }
+      glide.start ??= now
+      // Give the endpoint one painted frame before lighting ∞.
+      if (parts.position === target && parts.reach === reach) {
+        parts.glide = null
+        setPersistentLight(widget, glide.persistent)
+        if (glide.burstOnArrival && widget.getAttribute('data-stars-off') !== '1') triggerMaxBurst(parts.burst, target)
+        return
+      }
+      const elapsed = now - glide.start
+      const remaining = split || directGlide ? 1 - persistentGlidePosition(0, elapsed) : glideRemaining(elapsed, duration)
+      // The same contour expands and settles around the fixed icon, even if released mid-merge.
+      const swell = fuse && reach === 1 ? 4.5 * Math.sin(Math.PI * clamp01(elapsed / duration)) ** 2 : 0
+      draw(target + (from - target) * remaining, reach + (startReach - reach) * remaining, swell)
+      glide.frame = view.requestAnimationFrame(step)
+    }
+    glide.frame = view.requestAnimationFrame(step)
+    return
+  }
+  draw(target, reach)
+  setPersistentLight(widget, persistent)
 }
 
 export function createEffortPainter(getSettings, manual = false) {
@@ -703,20 +928,29 @@ export function createEffortPainter(getSettings, manual = false) {
     const pal = ACCENT_PALETTES[accent] ?? ACCENT_PALETTES.violet
     const hasPersistent = Boolean(persistentOpt?.available)
     const persistentActive = hasPersistent && persistentOpt?.active === true && typeof ratioOverride !== 'number'
+    const phase = persistentOpt?.phase
+    const previewInfinity = phase === 'hold' || phase === 'merged'
+    const dragging = widget.hasAttribute('data-dragging')
     const effort = efforts[idx]
-    const pct = typeof ratioOverride === 'number'
-      ? clamp01(ratioOverride)
-      : progressForIndex(idx, efforts.length, effort)
+    const pct = persistentActive ? 1 : typeof ratioOverride === 'number'
+      ? clamp01(ratioOverride) : progressForIndex(idx, efforts.length, effort)
     const isOff = isOffEffort(effort) && pct < 0.05
     const energy = isOff ? 0 : energyFor(pct)
     const starsEnabled = cfg.starfield !== false && !isOff && pct > 0.05
     const offset = knobOffsetOf(pct)
 
+    if (phase) setAttr(widget, 'data-infinity-phase', phase)
+    else if (widget.hasAttribute('data-infinity-phase')) widget.removeAttribute('data-infinity-phase')
+    const last = efforts.length - 1 + Number(hasPersistent)
+    const showPersistent = persistentActive || previewInfinity
+    setAttr(parts.track, 'aria-valuemin', '0')
+    setAttr(parts.track, 'aria-valuemax', String(last))
+    setAttr(parts.track, 'aria-valuenow', String(showPersistent ? last : idx))
+    setAttr(parts.track, 'aria-valuetext', (showPersistent ? persistentOpt.label : effortLabels?.[effort]) || effort)
     setAttr(widget, 'data-energy', energy > 0 && !persistentActive ? '1' : '0')
     setAttr(widget, 'data-stars-off', starsEnabled ? '0' : '1')
     setAttr(widget, 'data-twinkle', starsEnabled ? '1' : '0')
     setAttr(widget, 'data-knob', cfg.knobShape || 'circle')
-    setAttr(widget, 'data-persistent-active', persistentActive ? '1' : '0')
     widget.style.setProperty('--tces-energy', energy.toFixed(3))
     if (parts.lastAccent !== accent) {
       parts.lastAccent = accent
@@ -728,26 +962,25 @@ export function createEffortPainter(getSettings, manual = false) {
       parts.persistentBtn.hidden = !hasPersistent
       if (hasPersistent) {
         const label = persistentOpt.label || 'Persistent'
-        setAttr(parts.persistentBtn, 'aria-pressed', persistentActive ? 'true' : 'false')
         setAttr(parts.persistentBtn, 'aria-label', `${label} (∞)`)
         parts.persistentBtn.title = `${label} (∞)`
       }
     }
 
-    parts.visuals.style.setProperty('--tces-fill-edge', isOff ? '0px' : offset)
+    const reach = persistentActive || phase === 'merged' ? 1 : phase ? (INFINITY_TRAVEL - INFINITY_HOLD_DISTANCE) / INFINITY_TRAVEL : persistentOpt?.reach ?? 0
+    positionEffortKnob(widget, pct, isOff, persistentActive, reach, manual ? 0 : persistentOpt?.duration, persistentOpt?.split)
     parts.burstPlane.style.setProperty('--tces-live-knob', offset)
     const fillBg = fillBackgroundFor(pct, pal)
     if (parts.lastFillBg !== fillBg) {
       parts.lastFillBg = fillBg
       parts.fill.style.backgroundImage = fillBg
     }
-    parts.knobMotion.style.transform = `translateX(${(pct * 100).toFixed(3)}%)`
 
-    // Tick marks for each effort level: build once per efforts list, toggle visibility in-place.
+    // Place ticks behind the clipped fill so passed stops disappear at the live edge, even mid-drag.
     const effortsKey = efforts.join('|')
     if (parts.lastEffortsKey !== effortsKey) {
       parts.lastEffortsKey = effortsKey
-      for (const old of parts.ticks) old.el.remove()
+      for (const old of parts.ticks) old.remove()
       parts.ticks = []
       if (efforts.length > 1) {
         for (let i = 0; i < efforts.length; i++) {
@@ -755,15 +988,10 @@ export function createEffortPainter(getSettings, manual = false) {
           const tick = document.createElement('span')
           tick.className = 'tces-tick'
           tick.style.left = knobOffsetOf(p)
-          parts.track.insertBefore(tick, parts.burstPlane)
-          parts.ticks.push({ el: tick, p })
+          parts.track.insertBefore(tick, parts.visuals)
+          parts.ticks.push(tick)
         }
       }
-    }
-    for (let i = 0; i < parts.ticks.length; i++) {
-      const t = parts.ticks[i]
-      const hidden = t.p <= pct + 0.01 ? 'none' : ''
-      if (t.el.style.display !== hidden) t.el.style.display = hidden
     }
 
     // Dynamic starfield density + playbackRate speed scaling (continuous right->left sweep!)
@@ -786,23 +1014,25 @@ export function createEffortPainter(getSettings, manual = false) {
       if (updateRate) syncStarSweepRates(parts, rate, farRate)
     }
 
-    // Starburst on entering top tier
-    if (!manual && starsEnabled && parts.lastIdx !== null && parts.lastIdx !== idx && idx === efforts.length - 1 && efforts.length > 1) {
-      triggerMaxBurst(parts.burst, pct)
+    // Only burst on arrival from a lower stop, never while separating from ∞.
+    if (!dragging && !persistentActive && !persistentOpt?.split && !manual && starsEnabled && parts.lastIdx !== null && parts.lastIdx !== idx && idx === efforts.length - 1 && efforts.length > 1) {
+      if (parts.glide) parts.glide.burstOnArrival = true
+      else triggerMaxBurst(parts.burst, pct)
     }
-    parts.lastIdx = idx
+    if (!dragging && !persistentActive) parts.lastIdx = idx
 
     if (valueSpan) {
-      const labelText = typeof ratioOverride === 'number' && effortLabels && effortLabels[effort] ? effortLabels[effort] : ''
-      const tint = persistentActive ? pal.high : resolveEffortColor(effort, pct, accent)
+      const labelText = previewInfinity ? persistentOpt.label : typeof ratioOverride === 'number' ? effortLabels?.[effort] : ''
+      const tint = showPersistent ? pal.high : resolveEffortColor(effort, pct, accent)
       const rawValText = String(valueSpan.textContent || '').trim().toLowerCase()
       const persistentLabelLower = String(persistentOpt?.label || 'Persistent').trim().toLowerCase()
       const showInfinityPrefix = persistentActive && (rawValText === persistentLabelLower || rawValText === 'persistent')
-      const valueKey = `${persistentActive ? 'persistent' : effort}|${showInfinityPrefix ? '1' : '0'}|${labelText}|${tint ?? ''}`
+      const valueState = phase === 'hold' ? 'hold' : showInfinityPrefix ? '1' : ''
+      const valueKey = `${persistentActive ? 'persistent' : effort}|${valueState}|${labelText}|${tint ?? ''}`
       if (parts.lastValueKey !== valueKey) {
         parts.lastValueKey = valueKey
         if (labelText) valueSpan.textContent = labelText
-        if (showInfinityPrefix) valueSpan.setAttribute(PERSISTENT_VALUE_ATTR, '1')
+        if (valueState) valueSpan.setAttribute(PERSISTENT_VALUE_ATTR, valueState)
         else valueSpan.removeAttribute(PERSISTENT_VALUE_ATTR)
         valueSpan.style.color = tint ?? ''
         valueSpan.style.fontWeight = tint ? '600' : ''
@@ -852,10 +1082,12 @@ export function installEffortSliderEngine(ctx, effortStore) {
   let disposed = false
   let restoreSwap = null
   let activeBindings = null
+  let locked = false
   let unsubDirectory = null
   let clickListenerBound = false
   let scanTimer = null
   let scanTimerLate = null
+  let gesture = null
   const effortBeforePersistent = new Map()
   const paintWidget = createEffortPainter(() => effortStore.getSnapshot())
 
@@ -924,11 +1156,206 @@ export function installEffortSliderEngine(ctx, effortStore) {
       activeBindings = {
         directory: dir.store,
         select: (selection) => dir.select(selection),
-        locked: false,
       }
       return activeBindings
     } catch {
       return null
+    }
+  }
+
+  function paintSelection(widget, valueSpan, info, motion) {
+    const regular = trackEffortsFor(info)
+    paintWidget(widget, valueSpan, regular, sliderIndexFor(info, regular), undefined,
+      info.effortLabels, { ...persistentPaintOptions(info), ...motion })
+  }
+
+  // The RPC and the saved projection can settle on either side of the last frame.
+  // Ignore only the starting stop's ready echo in this menu, never a rejection or a new selection.
+  function afterInfinityClick(parts, info) {
+    const toggle = parts.infinityClick
+    if (!toggle || !info) return info
+    if (parts.directory === activeBindings?.directory && parts.modelKey === modelKey(info) &&
+        info.persistentEffort && info.efforts.includes(toggle.to)) {
+      if (info.pendingEffort === toggle.to) return info
+      if (info.ready && info.currentEffort === toggle.from) return { ...info, currentEffort: toggle.to }
+    }
+    parts.infinityClick = null
+    return info
+  }
+
+  function validateGesture() {
+    const d = gesture
+    if (!d) return false
+    const latest = afterInfinityClick(d.widget._parts, extractCurrentModelAndEfforts(activeBindings?.directory))
+    if (!disposed && d.widget.isConnected && !locked && activeBindings?.directory === d.directory &&
+        latest && modelKey(latest) === modelKey(d.info) && latest.currentEffort === d.info.currentEffort &&
+        latest.efforts.length === d.info.efforts.length && latest.efforts.every((id, i) => id === d.info.efforts[i])) return true
+    d.cancel(latest)
+    return false
+  }
+
+  function bindEffortGestures(widget, row) {
+    const parts = widget._parts
+    const { track, persistentBtn } = parts
+    const doc = widget.ownerDocument
+    function editableInfo() {
+      if (gesture || !widget.isConnected || !activeBindings || locked) return null
+      return afterInfinityClick(parts, extractCurrentModelAndEfforts(activeBindings.directory))
+    }
+
+    function commit(info, next, click) {
+      if (!next) return
+      // One write, regardless of how many regular stops the thumb travelled over.
+      clearScanTimers()
+      const selection = { ...info, currentEffort: next }
+      const persistent = isPersistentEffort(next)
+      rememberRegularEffort(persistent ? info : selection)
+      const merged = widget.getAttribute('data-infinity-phase') === 'merged'
+      paintSelection(widget, findValueSpan(row), selection, {
+        duration: merged ? 0 : persistent || click ? EFFORT_GLIDE_MS : EFFORT_SNAP_MS,
+        split: click === 'rail' && parts.reach === 1 && isPersistentEffort(info.currentEffort),
+      })
+      parts.infinityClick = click === 'infinity' ? { from: info.currentEffort, to: next } : null
+      syncTriggerBadge(selection)
+      if (next !== info.currentEffort) {
+        void activeBindings.select({ provider: info.provider, model: info.model, reasoningEffort: next })
+      }
+    }
+
+    persistentBtn.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const info = editableInfo()
+      if (!info?.persistentEffort) return
+      const next = resolvePersistentToggleTarget({ ...info, previousEffort: effortBeforePersistent.get(modelKey(info)) })
+      commit(info, next, 'infinity')
+    })
+
+    track.addEventListener('keydown', (e) => {
+      const info = editableInfo()
+      if (!info || e.altKey || e.ctrlKey || e.metaKey) return
+      const regular = trackEffortsFor(info)
+      const stops = info.persistentEffort ? [...regular, info.persistentEffort] : regular
+      const index = resolveEffortIndex(stops, info.currentEffort)
+      let next
+      switch (e.key) {
+        case 'Home': next = 0; break
+        case 'End': next = stops.length - 1; break
+        case 'ArrowLeft': case 'ArrowDown': next = index - 1; break
+        case 'ArrowRight': case 'ArrowUp': next = index + 1; break
+        default: return
+      }
+      e.preventDefault()
+      e.stopPropagation()
+      if (next !== index && stops[next]) commit(info, stops[next])
+    })
+
+    function release(d) {
+      gesture = null
+      clearTimeout(d.timer)
+      widget.removeAttribute('data-dragging')
+      doc.removeEventListener('keydown', onEscape, true)
+      doc.defaultView?.removeEventListener?.('blur', cancelDrag)
+      try { track.releasePointerCapture?.(d.pointerId) } catch { /* already released */ }
+    }
+
+    function cancelDrag() {
+      if (gesture?.widget === widget) gesture.cancel()
+    }
+    parts.cancelDrag = cancelDrag
+
+    function onEscape(e) {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      cancelDrag()
+    }
+
+    function preview(d, phase, duration = 0) {
+      // Unwind the contact while the pointer is over the end stop; resume direct tracking on the rail.
+      const split = !phase && d.ratio === 1 && Boolean(d.phase) && (widget.hasAttribute('data-joined') || parts.reach === 1)
+      d.phase = phase
+      const idx = effortIndexFromRatio(d.regular, d.ratio)
+      paintWidget(widget, d.valueSpan, d.regular, idx, d.ratio, d.info.effortLabels,
+        { ...persistentPaintOptions(d.info), phase, split, duration: split ? EFFORT_GLIDE_MS : duration })
+    }
+
+    function previewAt(e) {
+      const d = gesture
+      if (d?.widget !== widget || e.pointerId !== d.pointerId) return
+      const { left, top, width, height } = d.rect
+      const scale = height / TRACK_HEIGHT
+      // A stationary press (including small hand jitter) must leave the glide origin intact.
+      if (d.ratio === null) {
+        if (Math.abs(e.clientX - d.startX) < 3 * scale) return
+        widget.setAttribute('data-dragging', '1')
+      }
+      // Enter just before the button edge. Allow 5px of jitter once charging.
+      const near = d.info.persistentEffort && e.clientX >= left + width + (INFINITY_GAP - 4 - (d.phase ? 5 : 0)) * scale &&
+        Math.abs(e.clientY - top - height / 2) <= 33 * scale
+      if (near) {
+        if (d.phase) return
+        d.ratio = 1
+        preview(d, 'pull', INFINITY_PULL_MS)
+        d.timer = setTimeout(() => {
+          if (gesture !== d || !validateGesture()) return
+          preview(d, 'hold')
+          d.timer = setTimeout(() => {
+            if (gesture === d && validateGesture()) preview(d, 'merged', INFINITY_MERGE_MS)
+          }, INFINITY_HOLD_MS)
+        }, INFINITY_PULL_MS)
+        return
+      }
+      const ratio = effortPointerRatio(e.clientX, d.rect, d.grip)
+      if (!d.phase && ratio === d.ratio) return
+      if (d.phase) clearTimeout(d.timer)
+      d.ratio = ratio
+      preview(d, null)
+    }
+
+    track.addEventListener('pointerdown', (e) => {
+      if (e.isPrimary === false || (e.button !== undefined && e.button !== 0)) return
+      const info = editableInfo()
+      if (!info) return
+      e.preventDefault()
+      e.stopPropagation()
+      cancelEffortGlide(parts)
+      const rect = track.getBoundingClientRect()
+      parts.railSpan = Math.max(0, rect.width * TRACK_HEIGHT / (rect.height || TRACK_HEIGHT) - EFFORT_KNOB.size)
+      const valueSpan = findValueSpan(row)
+      const originalLabel = valueSpan?.textContent
+      const d = gesture = {
+        widget, rect, info, valueSpan, regular: trackEffortsFor(info),
+        pointerId: e.pointerId, directory: activeBindings.directory,
+        startX: e.clientX, ratio: null,
+        grip: parts.reach ? 0 : effortGripOffset(e.clientX, rect, parts.position),
+        cancel(latest) {
+          release(d)
+          cancelEffortGlide(parts)
+          if (valueSpan) valueSpan.textContent = latest?.effortLabels[latest.currentEffort] ?? originalLabel
+          paintSelection(widget, valueSpan, latest || info)
+        },
+      }
+      doc.addEventListener('keydown', onEscape, true)
+      doc.defaultView?.addEventListener?.('blur', cancelDrag)
+      track.focus?.({ preventScroll: true })
+      try { track.setPointerCapture?.(e.pointerId) } catch { cancelDrag(); return }
+    })
+    track.addEventListener('pointermove', previewAt)
+    track.addEventListener('pointerup', (e) => {
+      const d = gesture
+      if (d?.widget !== widget || d.pointerId !== e.pointerId || !validateGesture()) return
+      const dragged = d.ratio !== null
+      if (dragged) previewAt(e)
+      const ratio = d.ratio ?? effortPointerRatio(e.clientX, d.rect)
+      const next = d.phase === 'merged' ? d.info.persistentEffort : d.regular[effortIndexFromRatio(d.regular, ratio)]
+      release(d)
+      // An early release during the stroke must also restore the title if the effort didn't change.
+      if (d.valueSpan) d.valueSpan.textContent = d.info.effortLabels[next]
+      commit(d.info, next, dragged ? undefined : 'rail')
+    })
+    for (const type of ['pointercancel', 'lostpointercapture']) {
+      track.addEventListener(type, (e) => { if (gesture?.pointerId === e.pointerId) cancelDrag() })
     }
   }
 
@@ -948,13 +1375,10 @@ export function installEffortSliderEngine(ctx, effortStore) {
     if (!row || !row.parentElement) return
 
     ensureEffortStyles()
-    const trackEfforts = trackEffortsFor(info)
-    const currentIdx = sliderIndexFor(info, trackEfforts)
-
     const nextEl = row.nextElementSibling
     let widget = nextEl && nextEl.classList?.contains(WIDGET_CLASS) ? nextEl : null
     if (!widget) {
-      row.parentElement.querySelectorAll(`.${WIDGET_CLASS}`).forEach((el) => el.remove())
+      row.parentElement.querySelectorAll(`.${WIDGET_CLASS}`).forEach(removeEffortWidget)
       widget = buildStarfieldWidget()
       row.insertAdjacentElement('afterend', widget)
 
@@ -965,167 +1389,32 @@ export function installEffortSliderEngine(ctx, effortStore) {
       if (typeof MutationObserver === 'function' && parent) {
         const obs = new MutationObserver(() => {
           if (!row.isConnected) {
-            widget.remove()
+            removeEffortWidget(widget)
             obs.disconnect()
           }
         })
         obs.observe(parent, { childList: true })
       }
 
-      const { track, knobMotion, persistentBtn } = widget._parts
-      let dragState = null
-      const pctFromClientX = (clientX, rect) => {
-        const usable = Math.max(1, rect.width - KNOB_SIZE)
-        return clamp01((clientX - rect.left - KNOB_RADIUS) / usable)
-      }
-
-      persistentBtn?.addEventListener('click', (e) => {
-        e.preventDefault()
-        e.stopPropagation()
-        if (activeBindings?.locked) return
-        const latest = extractCurrentModelAndEfforts(activeBindings.directory)
-        if (!latest?.persistentEffort) return
-        const key = modelKey(latest)
-        const latestTrackEfforts = trackEffortsFor(latest)
-        const nextEffort = resolvePersistentToggleTarget({
-          currentEffort: latest.currentEffort,
-          sliderEfforts: latestTrackEfforts,
-          persistentEffort: latest.persistentEffort,
-          previousEffort: effortBeforePersistent.get(key),
-          defaultEffort: latest.defaultEffort,
-        })
-        if (!nextEffort || nextEffort === latest.currentEffort) return
-        if (!isPersistentEffort(latest.currentEffort)) {
-          effortBeforePersistent.set(key, latest.currentEffort)
-        }
-        const optimistic = { ...latest, currentEffort: nextEffort }
-        paintWidget(
-          widget,
-          findValueSpan(row),
-          latestTrackEfforts,
-          sliderIndexFor(optimistic, latestTrackEfforts),
-          undefined,
-          latest.effortLabels,
-          persistentPaintOptions(optimistic),
-        )
-        syncTriggerBadge(optimistic)
-        if (typeof activeBindings?.select === 'function') {
-          void activeBindings.select({
-            provider: latest.provider,
-            model: latest.model,
-            reasoningEffort: nextEffort,
-          })
-        }
-      })
-
-      track.addEventListener('pointerdown', (e) => {
-        if (e.button !== undefined && e.button !== 0) return
-        e.preventDefault()
-        e.stopPropagation()
-        if (activeBindings?.locked) return
-        const latest = extractCurrentModelAndEfforts(activeBindings.directory)
-        if (!latest) return
-        const latestTrackEfforts = trackEffortsFor(latest)
-        const rect = track.getBoundingClientRect()
-        const ratio = pctFromClientX(e.clientX, rect)
-        const nextIdx = effortIndexFromRatio(latestTrackEfforts, ratio)
-        const valueSpan = findValueSpan(row)
-        dragState = {
-          active: true,
-          pointerId: e.pointerId,
-          rect,
-          info: latest,
-          trackEfforts: latestTrackEfforts,
-          chosenIdx: nextIdx,
-          valueSpan,
-          rafId: 0,
-          latestClientX: e.clientX,
-        }
-        widget.setAttribute('data-dragging', '1')
-        try { track.setPointerCapture?.(e.pointerId) } catch { /* ignore */ }
-        knobMotion.style.transition = 'none'
-        paintWidget(
-          widget,
-          valueSpan,
-          latestTrackEfforts,
-          nextIdx,
-          ratio,
-          latest.effortLabels,
-          persistentPaintOptions(latest),
-        )
-      })
-
-      track.addEventListener('pointermove', (e) => {
-        if (!dragState || !dragState.active) return
-        dragState.latestClientX = e.clientX
-        if (dragState.rafId) return
-        const flush = () => {
-          if (!dragState || !dragState.active) return
-          dragState.rafId = 0
-          const ratio = pctFromClientX(dragState.latestClientX, dragState.rect)
-          const nextIdx = effortIndexFromRatio(dragState.trackEfforts, ratio)
-          dragState.chosenIdx = nextIdx
-          paintWidget(
-            widget,
-            dragState.valueSpan,
-            dragState.trackEfforts,
-            nextIdx,
-            ratio,
-            dragState.info.effortLabels,
-            persistentPaintOptions(dragState.info),
-          )
-        }
-        dragState.rafId = typeof requestAnimationFrame === 'function'
-          ? requestAnimationFrame(flush)
-          : (flush(), 0)
-      })
-
-      const finish = () => {
-        if (!dragState || !dragState.active) return
-        const d = dragState
-        dragState = null
-        if (d.rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(d.rafId)
-        widget.removeAttribute('data-dragging')
-        try { track.releasePointerCapture?.(d.pointerId) } catch { /* ignore */ }
-        knobMotion.style.transition = 'transform 170ms cubic-bezier(0.25,1.15,0.5,1)'
-        const chosenEffort = d.trackEfforts[d.chosenIdx]
-        if (chosenEffort && !isPersistentEffort(chosenEffort)) {
-          effortBeforePersistent.set(modelKey(d.info), chosenEffort)
-        }
-        const optimistic = { ...d.info, currentEffort: chosenEffort ?? d.info.currentEffort }
-        paintWidget(
-          widget,
-          d.valueSpan,
-          d.trackEfforts,
-          d.chosenIdx,
-          undefined,
-          d.info.effortLabels,
-          persistentPaintOptions(optimistic),
-        )
-        syncTriggerBadge(optimistic)
-        if (chosenEffort && chosenEffort !== d.info.currentEffort && typeof activeBindings?.select === 'function') {
-          void activeBindings.select({
-            provider: d.info.provider,
-            model: d.info.model,
-            reasoningEffort: chosenEffort,
-          })
-        }
-      }
-      track.addEventListener('pointerup', finish)
-      track.addEventListener('pointercancel', finish)
+      bindEffortGestures(widget, row)
     }
 
-    if (widget.getAttribute('data-dragging') !== '1') {
-      paintWidget(
-        widget,
-        findValueSpan(row),
-        trackEfforts,
-        currentIdx,
-        undefined,
-        info.effortLabels,
-        persistentPaintOptions(info),
-      )
-    }
+    const parts = widget._parts
+    const { track, persistentBtn } = parts
+    track.tabIndex = locked ? -1 : 0
+    track.setAttribute('aria-disabled', String(locked))
+    persistentBtn.disabled = locked
+    if (gesture?.widget === widget) return
+    // A late projection or a rejected selection can also change the ∞ endpoint.
+    // Animate that correction from the visible thumb, but never across models or sessions.
+    const key = modelKey(info)
+    const sameModel = parts.modelKey === key && parts.directory === bindings.directory
+    if (!sameModel) cancelEffortGlide(parts)
+    const display = afterInfinityClick(parts, info)
+    parts.modelKey = key
+    parts.directory = bindings.directory
+    const crossesInfinity = sameModel && display.persistentEffort && (parts.reach > 0 || isPersistentEffort(display.currentEffort))
+    paintSelection(widget, findValueSpan(row), display, { duration: crossesInfinity ? EFFORT_GLIDE_MS : 0 })
   }
 
   function scheduleScan() {
@@ -1153,6 +1442,7 @@ export function installEffortSliderEngine(ctx, effortStore) {
     if (directory && typeof directory.subscribe === 'function') {
       unsubDirectory = directory.subscribe(() => {
         if (!disposed && effortStore.getSnapshot().enabled === true) {
+          if (gesture) validateGesture()
           scheduleScan()
         }
       })
@@ -1168,12 +1458,17 @@ export function installEffortSliderEngine(ctx, effortStore) {
     if (typeof React === 'undefined' || !React || typeof React.createElement !== 'function') return Inner
     const h = React.createElement
     return function TweakerooModelSelectWrapper(props) {
+      // Current DSH supplies `locked` even when the directory comes from modelDirectories.
+      const lockChanged = locked !== Boolean(props?.locked)
+      locked = Boolean(props?.locked)
       if (props && props.directory && typeof props.select === 'function') {
         const directoryChanged = activeBindings?.directory !== props.directory
         bindDirectory(props.directory)
-        activeBindings = { directory: props.directory, select: props.select, locked: Boolean(props.locked) }
+        activeBindings = { directory: props.directory, select: props.select }
         if (directoryChanged) scheduleScan()
       }
+      if (gesture && (locked || activeBindings?.directory !== gesture.directory)) validateGesture()
+      if (lockChanged) scheduleScan()
       return h(Inner, props)
     }
   }
@@ -1182,6 +1477,7 @@ export function installEffortSliderEngine(ctx, effortStore) {
     if (disposed) return
     const enabled = effortStore.getSnapshot().enabled === true
     if (!enabled) {
+      gesture?.cancel()
       if (clickListenerBound && typeof document !== 'undefined') {
         document.removeEventListener('click', onDocClick, true)
         clickListenerBound = false
@@ -1197,6 +1493,7 @@ export function installEffortSliderEngine(ctx, effortStore) {
         r()
       }
       activeBindings = null
+      locked = false
       removeEffortStyles()
       return
     }
@@ -1240,6 +1537,7 @@ export function installEffortSliderEngine(ctx, effortStore) {
   return () => {
     if (disposed) return
     disposed = true
+    gesture?.cancel()
     unsubStore()
     if (typeof offChanged === 'function') offChanged()
     if (typeof unsubInject === 'function') unsubInject()

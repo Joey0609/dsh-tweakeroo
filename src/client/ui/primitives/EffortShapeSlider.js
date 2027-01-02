@@ -1,16 +1,8 @@
 import { t } from '../../core/i18n.js'
 import {
-  EFFORT_KNOB_SHAPES, buildStarfieldWidget, createEffortPainter, effortIndexFromRatio, effortSliderCss, resolveEffortColor,
+  EFFORT_KNOB, EFFORT_KNOB_SHAPES, buildStarfieldWidget, createEffortPainter,
+  effortGripOffset, effortIndexFromRatio, effortPointerRatio, effortSliderCss, resolveEffortColor,
 } from '../../features/composer/effort-slider.js'
-
-// The track and thumb have the same height. Measure both in client coordinates so
-// the thumb centre stays under the pointer even when the settings panel is zoomed.
-export function effortShapePointerRatio(clientX, { left, width, height }) {
-  const travel = Math.max(1, width - height)
-  const ratio = Math.max(0, Math.min(1, (clientX - left - height / 2) / travel))
-  const stop = effortIndexFromRatio(EFFORT_KNOB_SHAPES, ratio) / 2
-  return Math.abs(stop - ratio) * travel <= height / 4 ? stop : ratio
-}
 
 export function effortShapeKeyIndex(index, key) {
   switch (key) {
@@ -27,17 +19,17 @@ export function effortShapeKeyIndex(index, key) {
 export function effortShapeFrame(ratio) {
   const square = Math.max(0, 1 - 2 * ratio)
   const diamond = Math.max(0, 2 * ratio - 1)
-  const width = 28 - 8 * diamond
-  const height = width - 2 * square
+  const { size, pillRadius, diamondSize, diamondRadius } = EFFORT_KNOB
+  const side = size + (diamondSize - size) * diamond
+  const radius = size / 2 + (pillRadius - size / 2) * square + (diamondRadius - size / 2) * diamond
   return {
     index: effortIndexFromRatio(EFFORT_KNOB_SHAPES, ratio),
     // The painter normally fills to the thumb centre. At the stops, expose
     // the entire rounded end behind the diamond, or none behind the squircle.
     fillEdge: ratio === 0 ? '0%' : ratio === 1 ? '100%' : null,
     knobStyle: {
-      width: `${width}px`, height: `${height}px`,
-      margin: `${-height / 2}px 0 0 ${-width / 2}px`,
-      borderRadius: `${14 - 4 * square - 9 * diamond}px`,
+      width: `${side}px`, height: `${side}px`,
+      borderRadius: `${radius}px`,
       transform: diamond ? 'rotate(45deg)' : 'none',
     },
   }
@@ -49,8 +41,8 @@ function mountEffortShapePreview(host) {
   const root = host.shadowRoot || host.attachShadow({ mode: 'open' })
   const style = document.createElement('style')
   style.textContent = effortSliderCss() + `
-    .dsh-tweakeroo-effort-widget { padding:0; pointer-events:none }
-    .tces-knob-motion { transition:none }
+    .dsh-tweakeroo-effort-widget { padding:0 }
+    .tces-track { cursor:inherit }
     .tces-visuals { overflow:hidden }
     .dsh-tweakeroo-effort-widget[data-stars-off="1"] .tces-track { box-shadow:none }
     @media (prefers-reduced-motion:reduce) {
@@ -92,7 +84,6 @@ export const EFFORT_SHAPE_CSS = `
   .dsh-tk-shapes { flex:0 1 230px; min-width:0; max-width:100%; margin-inline-start:auto; user-select:none }
   .dsh-tk-shapes [role=slider] { height:28px; border-radius:14px; cursor:grab; touch-action:pan-y }
   .dsh-tk-shapes [role=slider]:active { cursor:grabbing }
-  .dsh-tk-shapes [aria-hidden] { pointer-events:none }
   .dsh-tk-shapes :focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:2px }
   .dsh-tk-shape-labels { display:grid; grid-template-columns:1fr auto 1fr; margin-top:3px }
   .dsh-tk-shape-labels button { display:flex; align-items:center; gap:4px; font:inherit; font-size:11px;
@@ -123,7 +114,7 @@ export function createEffortShapeSlider(R) {
     const [draft, setDraft] = R.useState(null)
     const saved = Math.max(0, EFFORT_KNOB_SHAPES.indexOf(settings.knobShape))
     const ratio = draft ?? saved / 2
-    const active = effortIndexFromRatio(EFFORT_KNOB_SHAPES, ratio)
+    const active = draft === null ? saved : effortIndexFromRatio(EFFORT_KNOB_SHAPES, draft)
     const labels = EFFORT_KNOB_SHAPES.map(shape => t(`general.effort.knob.${shape}`))
 
     useLayout(() => {
@@ -145,11 +136,10 @@ export function createEffortShapeSlider(R) {
       if (index !== saved) onChange(EFFORT_KNOB_SHAPES[index])
     }
     function cancel(e) {
-      if (pointer.current !== e.pointerId) return
+      if (pointer.current?.id !== e.pointerId) return
       pointer.current = null
       setDraft(null)
     }
-    const at = e => effortShapePointerRatio(e.clientX, e.currentTarget.getBoundingClientRect())
     return h('div', {
       className: 'dsh-tk-shapes',
       style: { '--tk-shape-accent': resolveEffortColor('medium', .5, settings.accent) },
@@ -158,14 +148,22 @@ export function createEffortShapeSlider(R) {
         role: 'slider', tabIndex: 0, 'aria-label': t('general.effort.knob'),
         'aria-valuemin': 0, 'aria-valuemax': 2, 'aria-valuenow': active, 'aria-valuetext': labels[active],
         onPointerDown(e) {
-          if (e.button !== 0 || pointer.current !== null) return
+          if (e.isPrimary === false || e.button !== 0 || pointer.current !== null) return
+          const rect = e.currentTarget.getBoundingClientRect()
+          const grip = effortGripOffset(e.clientX, rect, ratio)
+          const startRatio = effortPointerRatio(e.clientX, rect, grip)
           e.currentTarget.setPointerCapture(e.pointerId)
-          pointer.current = e.pointerId
-          setDraft(at(e))
+          pointer.current = { id: e.pointerId, grip }
+          setDraft(startRatio)
         },
-        onPointerMove(e) { if (pointer.current === e.pointerId) setDraft(at(e)) },
+        onPointerMove(e) {
+          if (pointer.current?.id !== e.pointerId) return
+          setDraft(effortPointerRatio(e.clientX, e.currentTarget.getBoundingClientRect(), pointer.current.grip))
+        },
         onPointerUp(e) {
-          if (pointer.current === e.pointerId) select(effortIndexFromRatio(EFFORT_KNOB_SHAPES, at(e)))
+          if (pointer.current?.id !== e.pointerId) return
+          const finalRatio = effortPointerRatio(e.clientX, e.currentTarget.getBoundingClientRect(), pointer.current.grip)
+          select(effortIndexFromRatio(EFFORT_KNOB_SHAPES, finalRatio))
         },
         onPointerCancel: cancel, onLostPointerCapture: cancel,
         onKeyDown(e) {

@@ -1,6 +1,6 @@
 import {
-  DEFAULT_EFFORT_SLIDER_SETTINGS, buildStarfieldWidget, createEffortPainter,
-  effortIndexFromRatio, effortSliderCss, effortStarRates, triggerMaxBurst,
+  DEFAULT_EFFORT_SLIDER_SETTINGS, EFFORT_KNOB, buildStarfieldWidget, createEffortPainter,
+  effortIndexFromRatio, effortSliderCss, effortStarRates, persistentGlidePosition,
 } from '../../features/composer/effort-slider.js'
 import {
   advanceRevealCount, STREAM_FADE_CHARS, streamFadeAlpha, streamFadeBucket,
@@ -26,26 +26,20 @@ function effortDemoSeek(root, en) {
     : { low: '低', medium: '中', high: '高', max: '最高' }
   const paint = createEffortPainter(() => DEFAULT_EFFORT_SLIDER_SETTINGS, true)
   const pointer = demoPointer(root)
-  const sparks = []
-  triggerMaxBurst(widget._parts.burst, 1, (spark, frames, duration) => {
-    const anim = spark.animate(frames, duration)
-    anim.pause()
-    sparks.push(anim)
-  })
-  widget._parts.burst.style.left = 'var(--tces-live-knob)'
-  // Integrate star & sweep clocks across the full 0..300 loop (no end-of-loop freeze),
-  // showing drag Low->Max (frames 24..132) then clicking the Codex ∞ button (frame 207).
+  // Drag to Medium, then let ∞ move the knob without showing a Max selection or burst.
   const samples = []
   const PERSISTENT_CLICK_FRAME = 207
-  let near = 0, far = 0, burstAt = null
+  let near = 0, far = 0
   for (let frame = 0; frame <= 300; frame++) {
     const t = Math.max(0, Math.min(1, (frame - 24) / 108))
-    const ratio = .25 + .75 * t * t * (3 - 2 * t)
-    const idx = effortIndexFromRatio(efforts, ratio)
-    const persistent = frame >= PERSISTENT_CLICK_FRAME
+    const pointerRatio = .25 + .25 * t * t * (3 - 2 * t)
+    const idx = effortIndexFromRatio(efforts, pointerRatio)
+    const elapsed = (frame - PERSISTENT_CLICK_FRAME) * 1000 / 60
+    const ratio = elapsed < 0 ? pointerRatio : persistentGlidePosition(pointerRatio, elapsed)
+    const reach = persistentGlidePosition(0, elapsed)
+    const persistent = samples[frame - 1]?.reach === 1
     const ms = frame * 1000 / 60
-    if (idx === efforts.length - 1 && burstAt === null) burstAt = ms
-    samples.push({ ratio, idx, persistent, ms, near, far })
+    samples.push({ pointerRatio, ratio, reach, idx, persistent, ms, near, far })
     const { rate, farRate } = effortStarRates(ratio)
     near += rate * 1000 / 60
     far += farRate * 1000 / 60
@@ -55,8 +49,8 @@ function effortDemoSeek(root, en) {
     const clampedP = Math.max(0, Math.min(1, p))
     const frame = Math.round(clampedP * 300)
     const sample = samples[frame]
-    const { ratio, idx, persistent, ms } = sample
-    const key = `${ratio}|${persistent ? 1 : 0}`
+    const { ratio, reach, idx, persistent } = sample
+    const key = `${ratio}|${reach}|${persistent ? 1 : 0}`
     if (previousKey !== key) {
       if (persistent) value.textContent = 'Persistent'
       paint(
@@ -66,7 +60,7 @@ function effortDemoSeek(root, en) {
         idx,
         persistent ? undefined : ratio,
         labels,
-        { available: true, active: persistent, label: 'Persistent' },
+        { available: true, active: persistent, label: 'Persistent', reach },
       )
       previousKey = key
     }
@@ -79,23 +73,22 @@ function effortDemoSeek(root, en) {
       })
     }
     for (const { anim, clock } of animations) anim.currentTime = sample[clock]
-    for (const spark of sparks) spark.currentTime = Math.max(0, ms - burstAt)
 
-    // Pointer path: approach Low knob (x=107) -> drag to Max (x=263) -> glide to ∞ button (x=301) -> click -> leave.
-    const knobX = 55 + 208 * ratio
-    const infinityX = 301
+    // On the 360px demo stage the track runs from x=41 to x=277.
+    const pointerX = 41 + EFFORT_KNOB.size / 2 + (236 - EFFORT_KNOB.size) * sample.pointerRatio
+    const infinityX = 302
     let px, py, press, opacity
     if (frame <= 156) {
       const approach = Math.max(0, 1 - clampedP / .08) ** 2
-      px = knobX - 28 * approach
-      py = 104 + 34 * approach
+      px = pointerX - 28 * approach
+      py = 107 + 34 * approach
       press = Math.max(0, Math.min(1, (clampedP - .07) / .03, (.47 - clampedP) / .03))
       opacity = 1 - approach * .85
     } else if (frame <= 228) {
       const moveT = Math.max(0, Math.min(1, (frame - 156) / 36))
       const smoothMove = moveT * moveT * (3 - 2 * moveT)
-      px = 263 + (infinityX - 263) * smoothMove
-      py = 104 - 5 * Math.sin(smoothMove * Math.PI)
+      px = pointerX + (infinityX - pointerX) * smoothMove
+      py = 107 - 5 * Math.sin(smoothMove * Math.PI)
       const clickDist = Math.abs(frame - PERSISTENT_CLICK_FRAME)
       press = clickDist <= 10 ? 1 - clickDist / 10 : 0
       opacity = 1
@@ -103,7 +96,7 @@ function effortDemoSeek(root, en) {
       const leave = Math.max(0, Math.min(1, (frame - 228) / 36))
       const ease = leave * leave
       px = infinityX + 14 * ease
-      py = 104 + 34 * ease
+      py = 107 + 34 * ease
       press = 0
       opacity = 1 - ease
     }

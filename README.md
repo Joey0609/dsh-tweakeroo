@@ -135,7 +135,7 @@
 <tbody>
 <tr>
   <td width="50%" align="center"><strong>模型列表折叠分组与收藏</strong><br><img src="./assets/demos/model-groups.gif" alt="模型列表折叠分组与收藏演示" width="360"></td>
-  <td width="50%" align="center"><strong>推理等级连续滑条</strong><br><img src="./assets/demos/effort-slider.gif" alt="推理等级连续滑条演示" width="360"></td>
+  <td width="50%" align="center"><strong>推理等级滑条</strong><br><img src="./assets/demos/effort-slider.gif" alt="推理等级滑条演示" width="360"></td>
 </tr>
 </tbody>
 <tbody>
