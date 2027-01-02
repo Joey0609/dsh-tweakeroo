@@ -30,6 +30,7 @@ const CLIENT_MODULES = [
   'src/client/features/workspace/pin-ui.js',
   'src/client/features/workspace/appearance.js',
   'src/client/features/message-time.js',
+  'src/client/features/answer-stats.js',
   'src/client/features/composer/prompt-stash.js',
   'src/client/features/composer/composer-tools.js',
   'src/client/features/workspace/temp-workspace.js',
@@ -68,6 +69,7 @@ const CLIENT_MODULES = [
   'src/client/ui/demos/lan.js',
   'src/client/ui/demos/general.js',
   'src/client/ui/demos/skill-picker.js',
+  'src/client/ui/demos/answer-stats.js',
   'src/client/ui/demos/player.js',
   'src/client/ui/demos/tooltip.js',
 

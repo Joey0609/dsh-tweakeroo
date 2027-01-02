@@ -6,6 +6,7 @@ export const TWEAK_OPTIONS = Object.freeze([
   ['skillPicker', 'skill-picker', '输入框 技能 搜索 拼音 快速选择 skill picker search pinyin composer'],
   ['composerFullscreen', 'composer-fullscreen', '输入框 高度 展开 收起 编辑 放大 editor composer expand height'],
   ['messageTimestamp', 'message-timestamp', '消息 时间戳 日期 秒 timestamp date time'],
+  ['answerStats', 'answer-stats', '增强回答统计 模型与输出 首字 延迟 用时 耗时 输出速度 工具明细 time speed TTFT tok/s'],
 ])
 
 export function readTweakSwitches(source, previous) {

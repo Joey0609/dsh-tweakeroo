@@ -7,7 +7,7 @@ import { contextComposition, contextMessageWeights, contextReading, contextUsage
 
 // Only swap the native header, bar and legend while our content is mounted.
 // DSH owns the dialog surface, positioning and all trigger states.
-const METER_STYLES = `
+export const METER_STYLES = `
   div[role="dialog"]:has(> .tw-context-popover) {
     width: max-content; min-width: min(300px, calc(100vw - 24px)); max-width: min(440px, calc(100vw - 24px));
     padding: 16px;
