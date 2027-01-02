@@ -4,6 +4,7 @@ import { createPromptsScene } from './prompts.js'
 import { createWorkspaceScene } from './workspace.js'
 import { createLanScene } from './lan.js'
 import { createGeneralScene } from './general.js'
+import { createSkillPickerScene } from './skill-picker.js'
 
 const DEMO_LOOP_MS = 2500
 
@@ -13,6 +14,7 @@ export const FEATURE_SCENES = Object.freeze({
   'prompt-stash': createGeneralScene,
   'composer-fullscreen': createGeneralScene,
   'message-timestamp': createGeneralScene,
+  'skill-picker': createSkillPickerScene,
   'effort-slider': createEffectsScene,
   'model-groups': createComposerScene,
   'smooth-stream': createEffectsScene,

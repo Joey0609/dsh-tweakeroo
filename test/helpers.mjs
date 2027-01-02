@@ -85,3 +85,30 @@ export function createMemoryStorage() {
   }
   return { storage: Object.create(proto), proto, map }
 }
+
+export function makeDemoHost() {
+  const doc = new EventTarget()
+  const motion = Object.assign(new EventTarget(), { matches: false })
+  let tick = null
+  let writes = 0
+  doc.defaultView = Object.assign(new EventTarget(), {
+    requestAnimationFrame(fn) { assert.equal(tick, null); tick = fn; return 1 },
+    cancelAnimationFrame() { tick = null },
+    matchMedia() { return motion },
+  })
+  doc.createElement = doc.createElementNS = () => ({
+    style: {}, ownerDocument: doc, children: [], setAttribute() {},
+    get textContent() { return this.text ?? '' },
+    set textContent(value) { this.text = value; writes++ },
+    appendChild(el) { this.children.push(el); el.parent = this; return el },
+    append(...nodes) { nodes.forEach(node => this.appendChild(node)) },
+    replaceChildren(...nodes) { this.children = []; this.append(...nodes) },
+    get firstElementChild() { return this.children[0] },
+    remove() { this.parent.children = this.parent.children.filter(el => el !== this) },
+  })
+  const host = doc.createElement()
+  host.clientWidth = 270
+  const step = time => { const cb = tick; tick = null; cb(time) }
+  const visible = node => node.style.opacity === '0' ? '' : [node.textContent, ...node.children.map(visible)].join(' ')
+  return { doc, host, step, motion, pending: () => tick, textWrites: () => writes, visibleText: () => visible(host) }
+}

@@ -36,6 +36,8 @@ const CLIENT_MODULES = [
   'src/client/features/workspace/session-find.js',
   'src/client/features/workspace/archive-delete.js',
   'src/client/features/composer/quick-attach.js',
+  'src/client/features/composer/skill-search.js',
+  'src/client/features/composer/skill-picker.js',
   'src/client/features/composer/smart-list.js',
   'src/client/features/composer/easter-eggs.js',
   'src/client/features/composer/cache-hit.js',
@@ -65,6 +67,7 @@ const CLIENT_MODULES = [
   'src/client/ui/demos/workspace.js',
   'src/client/ui/demos/lan.js',
   'src/client/ui/demos/general.js',
+  'src/client/ui/demos/skill-picker.js',
   'src/client/ui/demos/player.js',
   'src/client/ui/demos/tooltip.js',
 

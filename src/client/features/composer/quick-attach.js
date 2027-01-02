@@ -1,7 +1,6 @@
 // Quick Attach (Paperclip) circular button engine for dsh-tweakeroo (MIT).
 // - Default OFF (`quickAttachButton: false`): zero slot registrations, zero style tags, zero listeners.
-// - Registers a circular paperclip button in `conversation.input.left`, ordered directly to the LEFT
-//   of DSH's `+` button (`order: -3` vs `+` at `order: -2`), sized identically to `+`, and wired to
+// - Registers a circular paperclip button in `conversation.input.left`, sized to `+` and wired to
 //   trigger DSH's native hidden `<input type="file" multiple>` upload flow on click.
 
 import { serviceOf } from '../../core/services.js'
@@ -15,11 +14,15 @@ function ensureAttachStyles() {
   if (document.getElementById(ATTACH_STYLE_ID)) return
   const style = document.createElement('style')
   style.id = ATTACH_STYLE_ID
-  style.textContent = [
-    // Keep DSH's `+` button first (-3), paperclip upload right after `+` (-2), and prompt presets at (-1).
-    'div:has(> input[type="file"]):has(.dsh-tk-attach-btn) > button:first-of-type { order: -3; }',
-    '.dsh-tk-attach-btn {',
-    '  order: -2;',
+  style.textContent = 'div:has(> input[type="file"]):has(.dsh-tk-attach-btn) > button:first-of-type { order: -3; }\n' + composerCircleCss('.dsh-tk-attach-btn', -2)
+  document.head.appendChild(style)
+}
+
+export function composerCircleCss(selector, order) {
+  const fallback = `${selector}:not([data-tw-native-circle])`
+  return [
+    `${selector} { order: ${order}; }`,
+    `${fallback} {`,
     '  display: grid;',
     '  place-items: center;',
     '  flex: none;',
@@ -35,15 +38,14 @@ function ensureAttachStyles() {
     '  transition: background-color 140ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease, opacity 140ms ease;',
     '}',
     '@media (hover: hover) {',
-    '  .dsh-tk-attach-btn:hover:not(:disabled) {',
+    `  ${fallback}:hover:not(:disabled) {`,
     '    background: var(--dsw-alias-interactive-bg-hover-solid, rgba(128, 128, 128, 0.2));',
     '  }',
     '}',
-    '.dsh-tk-attach-btn:active:not(:disabled) { transform: scale(0.93); }',
-    '.dsh-tk-attach-btn:disabled { opacity: 0.5; cursor: default; }',
-    '.dsh-tk-attach-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #2563eb)); }',
+    `${fallback}:active:not(:disabled) { transform: scale(0.93); }`,
+    `${fallback}:disabled { opacity: 0.5; cursor: default; }`,
+    `${fallback}:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #2563eb)); }`,
   ].join('\n')
-  document.head.appendChild(style)
 }
 
 function removeAttachStyles() {
@@ -89,17 +91,60 @@ function findComposerFileInput(btnEl) {
 function findSiblingPlusButton(btnEl) {
   const parent = btnEl?.parentElement
   if (!parent || typeof parent.querySelectorAll !== 'function') return null
-  const buttons = parent.querySelectorAll('button')
+  const buttons = parent.querySelectorAll(':scope > button')
   for (const cand of buttons) {
     if (
       cand !== btnEl
       && !cand.classList?.contains('dsh-tk-attach-btn')
       && !cand.classList?.contains('dsh-tk-preset-btn')
+      && !cand.classList?.contains('dsh-tk-skill-btn')
     ) {
       return cand
     }
   }
   return null
+}
+
+export function syncComposerCircle(btn) {
+  const plus = findSiblingPlusButton(btn)
+  if (!plus) return
+  // Share the native CSS module class, not a frozen computed style. Never
+  // duplicate the plus button's action, id, accessibility state or handlers.
+  if (plus.classList?.length && btn.classList) {
+    const nativeClass = () => Array.from(plus.classList).find(c => /(^|[_-])add([_-]|$)/i.test(c)) || plus.classList[0]
+    let applied
+    const syncClass = () => {
+      const next = nativeClass()
+      if (applied === next) return
+      if (applied) btn.classList.remove(applied)
+      if (next) btn.classList.add(next)
+      btn.toggleAttribute('data-tw-native-circle',!!next)
+      applied = next
+    }
+    syncClass()
+    const observer = typeof MutationObserver === 'function' ? new MutationObserver(syncClass) : null
+    observer?.observe(plus,{attributes:true,attributeFilter:['class']})
+    return () => {
+      observer?.disconnect()
+      if (applied) btn.classList.remove(applied)
+      btn.removeAttribute('data-tw-native-circle')
+    }
+  }
+  const win = btn.ownerDocument?.defaultView || window
+  if (typeof win.getComputedStyle !== 'function') return
+  const sync = () => {
+    const cs = win.getComputedStyle(plus)
+    for (const key of ['width','height']) {
+      const px = parseFloat(cs[key])
+      if (px >= 20 && px <= 64) btn.style[key] = `${px}px`
+    }
+    if (cs.borderRadius) btn.style.borderRadius = cs.borderRadius
+  }
+  sync()
+  if (typeof ResizeObserver !== 'function') return
+  const observer = new ResizeObserver(sync)
+  observer.observe(plus)
+  return () => observer.disconnect()
 }
 
 export function installQuickAttachButton(ctx, settingsStore) {
@@ -134,25 +179,7 @@ export function installQuickAttachButton(ctx, settingsStore) {
           const btn = triggerRef.current
           if (!btn || typeof window === 'undefined') return
 
-          const syncSize = () => {
-            if (typeof window.getComputedStyle !== 'function') return
-            const plusBtn = findSiblingPlusButton(btn)
-            if (!plusBtn) return
-            const cs = window.getComputedStyle(plusBtn)
-            const w = parseFloat(cs.width)
-            const hPx = parseFloat(cs.height)
-            if (Number.isFinite(w) && w >= 20 && w <= 64) btn.style.width = `${w}px`
-            if (Number.isFinite(hPx) && hPx >= 20 && hPx <= 64) btn.style.height = `${hPx}px`
-            if (cs.borderRadius) btn.style.borderRadius = cs.borderRadius
-          }
-          syncSize()
-
-          let ro = null
-          const plusBtn = findSiblingPlusButton(btn)
-          if (plusBtn && typeof ResizeObserver === 'function') {
-            ro = new ResizeObserver(syncSize)
-            ro.observe(plusBtn)
-          }
+          const stopSize = syncComposerCircle(btn)
 
           const fileInput = findComposerFileInput(btn)
           const syncDisabled = () => {
@@ -168,7 +195,7 @@ export function installQuickAttachButton(ctx, settingsStore) {
           }
 
           return () => {
-            if (ro) ro.disconnect()
+            stopSize?.()
             if (mo) mo.disconnect()
           }
         }, [state.quickAttachButton])

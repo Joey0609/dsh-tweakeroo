@@ -10,6 +10,7 @@ import {
   apply as applyHost,
 } from '../lib/index.js'
 import { createMemoryStorage, loadClientModule } from './helpers.mjs'
+import { TWEAK_OPTIONS } from '../src/client/core/tweak-options.js'
 import { followupOptions } from '../src/host/services/followup-options.js'
 const followupDefaults = { suggestionOptions: followupOptions(), selectionOptions: followupOptions(null, true) }
 
@@ -33,8 +34,8 @@ test('client.js registers cleanly with DSH __ModuleLoader__ contract as dsh-twea
 })
 
 const portableDefaults = {
-  workspaceAppearanceMap: {}, workspaceEmojiSlots: [], workspaceColors: false, workspaceIcons: false, promptStash: false,
-  composerFullscreen: false, messageTimestamp: false,
+  workspaceAppearanceMap: {}, workspaceEmojiSlots: [],
+  ...Object.fromEntries(TWEAK_OPTIONS.map(([key]) => [key, false])),
 }
 
 test('v1.4 opt-ins, workspace icons and existing toggles survive partial updates and reload', () => {
@@ -347,6 +348,7 @@ test('createHostSyncedStorage syncs all client tweak settings between Desktop an
     desktopRaw.storage.setItem('dsh-tweakeroo:settings', JSON.stringify({ workspaceRecentSort: true, quickAttachButton: true, smartList: true, enterForNewline: true, contextPanel: true, workspaceEmojiSlots: ['', '🚀'] }))
     desktopRaw.storage.setItem('dsh-tweakeroo:prompt-presets', JSON.stringify({ enabled: true, customPresets: [{ id: 'custom:1', name: 'MyPreset', category: 'custom', body: 'Hello' }] }))
     desktopRaw.storage.setItem('dsh-tweakeroo:pinned-workspaces', JSON.stringify(['ws-top']))
+    desktopRaw.storage.setItem('dsh-tweakeroo:pinned-skills', JSON.stringify(['dsh-doc']))
 
     const desktopSync = clientMod.createHostSyncedStorage(desktopRaw.storage, null, hostFetch)
     const desktopSettings = clientMod.createSettingsStore(desktopSync.storage, desktopSync.win, hostFetch)
@@ -366,6 +368,7 @@ test('createHostSyncedStorage syncs all client tweak settings between Desktop an
     await lanSync.hydrateFromHost()
 
     assert.equal(lanSettings.getSnapshot().workspaceRecentSort, true, 'LAN inherits workspaceRecentSort')
+    assert.equal(lanSync.storage.getItem('dsh-tweakeroo:pinned-skills'), '["dsh-doc"]')
     assert.equal(lanSettings.getSnapshot().quickAttachButton, true, 'LAN inherits quickAttachButton')
     assert.equal(lanSettings.getSnapshot().smartList, true)
     assert.deepEqual(lanSettings.getSnapshot().workspaceEmojiSlots, ['', '🚀'])

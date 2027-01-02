@@ -115,6 +115,7 @@ import {
   parsePromptPresetsSettings,
 } from './features/prompts/presets-engine.js'
 import { installQuickAttachButton } from './features/composer/quick-attach.js'
+import { installSkillPicker } from './features/composer/skill-picker.js'
 import { installSmartList } from './features/composer/smart-list.js'
 import { installPromptStash } from './features/composer/prompt-stash.js'
 import { installComposerTools } from './features/composer/composer-tools.js'
@@ -185,6 +186,7 @@ function apply(ctx) {
     const disposeSelection = installSelectionFollowup(ctx, settingsStore)
     const disposePresets = installPromptPresetsEngine(ctx, presetsStore)
     const disposeQuickAttach = installQuickAttachButton(ctx, settingsStore)
+    const disposeSkillPicker = installSkillPicker(ctx, settingsStore, storage, win)
     const disposeSmartList = installSmartList(ctx, settingsStore)
     const disposeStash = installPromptStash(ctx, settingsStore, pasteStashBridge)
     const disposeComposerTools = installComposerTools(ctx, settingsStore)
@@ -202,6 +204,7 @@ function apply(ctx) {
     return () => {
       safeDispose(disposeAttachCards)
       safeDispose(disposeQuickAttach)
+      safeDispose(disposeSkillPicker)
       safeDispose(disposeEasterEggs)
       safeDispose(disposeSmartList)
       safeDispose(disposeStash)

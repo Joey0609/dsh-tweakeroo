@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createFakeReact } from './helpers.mjs'
+import { createFakeReact, makeDemoHost } from './helpers.mjs'
+import { TWEAK_OPTIONS } from '../src/client/core/tweak-options.js'
 import { createBasicPrimitives } from '../src/client/ui/primitives/controls.js'
 import { createGeneralTab } from '../src/client/ui/tabs/GeneralTab.js'
 import { createContextRulesTab } from '../src/client/ui/tabs/ContextRulesTab.js'
@@ -14,7 +15,8 @@ import { bindLocale, t } from '../src/client/core/i18n.js'
 test('General roots and Context preferences have localized demos; child rows have none', () => {
   const expected = SETTINGS_SEARCH_INDEX.filter(item => item.tab === 'general' && !item.group).map(item => item.id).sort()
   const context = ['context-panel', 'time-context']
-  assert.equal(expected.length, 30)
+  assert.equal(expected.length, 25 + TWEAK_OPTIONS.length)
+  for (const [, id] of TWEAK_OPTIONS) assert.ok(expected.includes(id), id)
   assert.ok(!expected.includes('session-search'))
   for (const id of context) assert.deepEqual(SETTINGS_SEARCH_INDEX.filter(item => item.id === id).map(item => item.tab), ['context'])
   assert.deepEqual(Object.keys(FEATURE_SCENES).sort(), [...expected, 'taskbar-badge', ...context].sort())
@@ -155,32 +157,6 @@ test('demo placement flips, clamps horizontally, and limits height without cover
     }
   }
 })
-
-function makeDemoHost() {
-  const doc = new EventTarget()
-  const motion = Object.assign(new EventTarget(), { matches: false })
-  let tick = null
-  let writes = 0
-  doc.defaultView = Object.assign(new EventTarget(), {
-    requestAnimationFrame(fn) { assert.equal(tick, null); tick = fn; return 1 },
-    cancelAnimationFrame() { tick = null },
-    matchMedia() { return motion },
-  })
-  doc.createElement = doc.createElementNS = () => ({
-    style: {}, ownerDocument: doc, children: [], setAttribute() {},
-    get textContent() { return this.text ?? '' },
-    set textContent(value) { this.text = value; writes++ },
-    appendChild(el) { this.children.push(el); el.parent = this; return el },
-    append(...nodes) { nodes.forEach(node => this.appendChild(node)) },
-    replaceChildren(...nodes) { this.children = []; this.append(...nodes) },
-    get firstElementChild() { return this.children[0] },
-    remove() { this.parent.children = this.parent.children.filter(el => el !== this) },
-  })
-  const host = doc.createElement()
-  host.clientWidth = 270
-  const step = time => { const cb = tick; tick = null; cb(time) }
-  return { doc, host, step, motion, pending: () => tick, textWrites: () => writes }
-}
 
 test('demo opens with a complete stage and no synchronous geometry reads; first layout positions and scales it', () => {
   const { doc, host, step, pending } = makeDemoHost()

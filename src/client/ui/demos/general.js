@@ -10,21 +10,13 @@ import { stashArchivePath, stashTrashPath } from '../../features/composer/prompt
 import { LOCALE_EN } from '../../locales/en.js'
 import { LOCALE_ZH } from '../../locales/zh.js'
 import { composerDemoCards, composerDemoGlyph } from './composer.js'
-import { demoPointer, setDemoText } from './shared.js'
+import { createDemoStage, setDemoText } from './shared.js'
 
 // Miniatures use only fixed sample data. Playback never mounts the live feature,
 // opens a picker, reads a draft, calls a model or touches the filesystem.
 export function createGeneralScene(stage, id, en) {
-  const accent = 'var(--ds-accent-primary,#4d6bfe)'
-  const tint = `color-mix(in srgb,${accent} 15%,transparent)`
-  const muted = 'color:var(--dsw-alias-label-secondary,inherit);font-size:12px;'
-  const surface = 'background:var(--dsw-alias-bg-layer-2,Canvas);'
-  const box = 'border:1px solid var(--dsw-alias-border-l2,#8884);border-radius:12px;'
-  const popup = `${surface}${box}box-shadow:0 5px 20px #0002;`
+  const { root, add, at, pointer, ease, reveal, press, accent, tint, muted, surface, box, popup, center } = createDemoStage(stage)
   const primary = `color:white;background:var(--dsw-static-deepseek-500,#3162da);border-radius:8px;`
-  const center = 'display:grid;place-items:center;'
-  const pointer = demoPointer(stage)
-  const root = add(stage, 'position:absolute;inset:0;white-space:nowrap;')
   const contextHeight = 288
   let stageWidth = 360
   const scenes = {
@@ -51,27 +43,6 @@ export function createGeneralScene(stage, id, en) {
   }
   return { seek }
 
-  function add(parent, css, text = '') {
-    const node = stage.ownerDocument.createElement('div')
-    node.style.cssText = `box-sizing:border-box;${css}`
-    node.textContent = text
-    parent.appendChild(node)
-    return node
-  }
-  function at(parent, x, y, css, text) {
-    return add(parent, `position:absolute;left:${x}px;top:${y}px;${css}`, text)
-  }
-  function ease(p, a, b) {
-    const t = Math.max(0, Math.min(1, (p - a) / (b - a)))
-    return t * t * (3 - 2 * t)
-  }
-  function reveal(node, amount) {
-    node.style.opacity = String(amount)
-    node.style.transform = `translateY(${(1 - amount) * 7}px)`
-  }
-  function press(p, when) {
-    return ease(p, when - .05, when) - ease(p, when, when + .08)
-  }
   function tabs(x, y, width, labels) {
     const bar = at(root, x, y, 'display:flex;padding:3px;background:#8882;border-radius:9px;font-size:12px')
     const cell = `${center}width:${width}px;height:25px;`

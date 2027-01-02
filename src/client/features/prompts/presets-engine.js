@@ -7,6 +7,7 @@
 
 import { serviceOf } from '../../core/services.js'
 import { t, useLocaleRevision } from '../../core/i18n.js'
+import { composerCircleCss, syncComposerCircle } from '../composer/quick-attach.js'
 
 export const TWEAKEROO_PROMPT_PRESETS_KEY = 'dsh-tweakeroo:prompt-presets'
 
@@ -221,34 +222,7 @@ function ensurePresetStyles() {
     // Keep DSH's `+` button first (-3), optional paperclip at (-2), and Prompt Presets at (-1),
     // before the permission/plan mode chips inside InputBar's `.tools` flex row.
     'div:has(> input[type="file"]):has(.dsh-tk-preset-btn) > button:first-of-type { order: -3; }',
-    '.dsh-tk-preset-btn {',
-    '  order: -1;',
-    '  display: grid;',
-    '  place-items: center;',
-    '  flex: none;',
-    '  width: 32px;',
-    '  height: 32px;',
-    '  padding: 0;',
-    '  border: none;',
-    '  border-radius: 999px;',
-    '  corner-shape: round;',
-    '  background: var(--dsw-specific-selector, rgba(128, 128, 128, 0.12));',
-    '  color: var(--dsw-alias-label-primary, inherit);',
-    '  cursor: pointer;',
-    '  transition: background-color 140ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease, color 140ms ease;',
-    '}',
-    '@media (hover: hover) {',
-    '  .dsh-tk-preset-btn:hover:not(:disabled) {',
-    '    background: var(--dsw-alias-interactive-bg-hover-solid, rgba(128, 128, 128, 0.2));',
-    '  }',
-    '}',
-    '.dsh-tk-preset-btn:active:not(:disabled) { transform: scale(0.93); }',
-    '.dsh-tk-preset-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #2563eb)); }',
-    '.dsh-tk-preset-btn[data-open="true"] {',
-    '  background: var(--dsw-alias-interactive-bg-hover-solid, rgba(128, 128, 128, 0.22));',
-    '  color: var(--dsw-alias-state-business-primary, #2563eb);',
-    '  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 22%, transparent);',
-    '}',
+    composerCircleCss('.dsh-tk-preset-btn',-1),
     '.dsh-tk-preset-pop-list { scrollbar-width: thin; scrollbar-color: var(--dsw-alias-scrollbar-bg-l2, rgba(128,128,128,0.28)) transparent; }',
     '.dsh-tk-preset-pop-list::-webkit-scrollbar { width: 6px; }',
     '.dsh-tk-preset-pop-list::-webkit-scrollbar-thumb { background: var(--dsw-alias-scrollbar-bg-l2, rgba(128,128,128,0.28)); border-radius: 999px; }',
@@ -408,46 +382,9 @@ export function installPromptPresetsEngine(ctx, presetsStore) {
 
       const isEn = t('tab.general') === 'General'
 
-      // Sync exact pixel dimensions with DSH's sibling `+` button so both circles match across all versions/DPIs.
       const useEffectOrLayout = typeof R.useLayoutEffect === 'function' ? R.useLayoutEffect : R.useEffect
       if (typeof useEffectOrLayout === 'function') {
-        useEffectOrLayout(() => {
-          const btn = triggerRef.current
-          if (!btn || typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') return
-          const parent = btn.parentElement
-          if (!parent) return
-          const findPlusButton = () => {
-            const buttons = parent.querySelectorAll('button')
-            for (const cand of buttons) {
-              if (
-                cand !== btn
-                && !cand.classList.contains('dsh-tk-preset-btn')
-                && !cand.classList.contains('dsh-tk-attach-btn')
-              ) {
-                return cand
-              }
-            }
-            return null
-          }
-          const syncSize = () => {
-            const plusBtn = findPlusButton()
-            if (!plusBtn) return
-            const cs = window.getComputedStyle(plusBtn)
-            const w = parseFloat(cs.width)
-            const hPx = parseFloat(cs.height)
-            if (Number.isFinite(w) && w >= 20 && w <= 64) btn.style.width = `${w}px`
-            if (Number.isFinite(hPx) && hPx >= 20 && hPx <= 64) btn.style.height = `${hPx}px`
-            if (cs.borderRadius) btn.style.borderRadius = cs.borderRadius
-          }
-          syncSize()
-          const plusBtn = findPlusButton()
-          let ro = null
-          if (plusBtn && typeof ResizeObserver === 'function') {
-            ro = new ResizeObserver(syncSize)
-            ro.observe(plusBtn)
-          }
-          return () => { if (ro) ro.disconnect() }
-        }, [cfg.enabled])
+        useEffectOrLayout(() => syncComposerCircle(triggerRef.current), [cfg.enabled])
       }
 
       const computePosition = () => {

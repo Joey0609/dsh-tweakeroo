@@ -3,6 +3,42 @@ export function setDemoText(node, value) {
   if (node.textContent !== value) node.textContent = value
 }
 
+// Each offline preview owns its elements and its clock; only the drawing helpers are shared.
+export function createDemoStage(stage) {
+  const accent = 'var(--ds-accent-primary,#4d6bfe)'
+  const tint = `color-mix(in srgb,${accent} 15%,transparent)`
+  const muted = 'color:var(--dsw-alias-label-secondary,inherit);font-size:12px;'
+  const surface = 'background:var(--dsw-alias-bg-layer-2,Canvas);'
+  const box = 'border:1px solid var(--dsw-alias-border-l2,#8884);border-radius:12px;'
+  const popup = `${surface}${box}box-shadow:0 5px 20px #0002;`
+  const center = 'display:grid;place-items:center;'
+  const pointer = demoPointer(stage)
+  const root = add(stage, 'position:absolute;inset:0;white-space:nowrap;')
+
+  function add(parent, css, text = '') {
+    const node = stage.ownerDocument.createElement('div')
+    node.style.cssText = `box-sizing:border-box;${css}`
+    node.textContent = text
+    parent.appendChild(node)
+    return node
+  }
+  function at(parent, x, y, css, text) {
+    return add(parent, `position:absolute;left:${x}px;top:${y}px;${css}`, text)
+  }
+  function ease(p, a, b) {
+    const t = Math.max(0, Math.min(1, (p - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+  }
+  function reveal(node, amount) {
+    node.style.opacity = String(amount)
+    node.style.transform = `translateY(${(1 - amount) * 7}px)`
+  }
+  function press(p, when) {
+    return ease(p, when - .05, when) - ease(p, when, when + .08)
+  }
+  return { root, add, at, pointer, ease, reveal, press, accent, tint, muted, surface, box, popup, center }
+}
+
 // Deliberately local to the preview. The pointer never dispatches input.
 export function demoPointer(root) {
   const pointer = root.ownerDocument.createElement('div')

@@ -10,6 +10,7 @@ export const HOST_PREFS_ROUTE = '/plugins/tweakeroo/settings'
 export const SYNCED_PREF_KEYS = Object.freeze([
   'dsh-tweakeroo:settings',
   'dsh-tweakeroo:pinned-workspaces',
+  'dsh-tweakeroo:pinned-skills',
   'dsh-tweakeroo:smooth-stream',
   'dsh-tweakeroo:paste-dock',
   'dsh-tweakeroo:effort-slider',
@@ -27,7 +28,7 @@ function isAllDefaultPrefSnapshot(key, rawValue) {
   if (typeof rawValue !== 'string' || rawValue.trim() === '') return true
   try {
     const parsed = JSON.parse(rawValue)
-    if (key === 'dsh-tweakeroo:pinned-workspaces') {
+    if (key === 'dsh-tweakeroo:pinned-workspaces' || key === 'dsh-tweakeroo:pinned-skills') {
       return !Array.isArray(parsed) || parsed.length === 0
     }
     if (!parsed || typeof parsed !== 'object') return true
